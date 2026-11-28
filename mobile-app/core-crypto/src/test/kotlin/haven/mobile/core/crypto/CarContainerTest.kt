@@ -417,4 +417,47 @@ class CarContainerTest {
         // Monotonic.
         assertTrue(reports.zipWithNext().all { (a, b) -> b.first >= a.first && b.second >= a.second })
     }
+
+    private fun rootlessCarHeader(): ByteArray {
+        val header = byteArrayOf(0xA2.toByte(), 0x67.toByte()) +
+            "version".toByteArray(Charsets.US_ASCII) + byteArrayOf(0x01) +
+            byteArrayOf(0x65.toByte()) + "roots".toByteArray(Charsets.US_ASCII) +
+            byteArrayOf(0x80.toByte())
+        return varint(header.size.toLong()) + header
+    }
+
+    @Test
+    fun `rootless flat multi-block car infers root and reassembles`() = runBlocking {
+        val a = ByteArray(100) { 1 }
+        val b = ByteArray(120) { 2 }
+        val c = ByteArray(80) { 3 }
+        val cidA = byteArrayOf(0x01, 0x55, 0x12, 0x20) + sha256(a)
+        val cidB = byteArrayOf(0x01, 0x55, 0x12, 0x20) + sha256(b)
+        val cidC = byteArrayOf(0x01, 0x55, 0x12, 0x20) + sha256(c)
+        val (rootCid, rootData) = dagPbRoot(listOf(cidA, cidB, cidC))
+        val car = rootlessCarHeader() + frame(cidA, a) + frame(cidB, b) + frame(cidC, c) + frame(rootCid, rootData)
+        val out = flow { split(car, listOf(5, 19, 31, 64, 512)).forEach { emit(it) } }
+            .stripCarContainer().toList().fold(ByteArray(0)) { acc, bytes -> acc + bytes }
+        assertArrayEquals(a + b + c, out)
+    }
+
+    @Test
+    fun `rootless multi-level dag-pb tree infers root and reassembles`() = runBlocking {
+        val a = ByteArray(90) { 10 }
+        val b = ByteArray(110) { 20 }
+        val c = ByteArray(70) { 30 }
+        val cidA = byteArrayOf(0x01, 0x55, 0x12, 0x20) + sha256(a)
+        val cidB = byteArrayOf(0x01, 0x55, 0x12, 0x20) + sha256(b)
+        val cidC = byteArrayOf(0x01, 0x55, 0x12, 0x20) + sha256(c)
+        val (mid1Cid, mid1Data) = dagPbRoot(listOf(cidA, cidB))
+        val (mid2Cid, mid2Data) = dagPbRoot(listOf(cidC))
+        val (topCid, topData) = dagPbRoot(listOf(mid1Cid, mid2Cid))
+        val car = rootlessCarHeader() +
+            frame(cidA, a) + frame(cidB, b) + frame(mid1Cid, mid1Data) +
+            frame(cidC, c) + frame(mid2Cid, mid2Data) +
+            frame(topCid, topData)
+        val out = flow { split(car, listOf(7, 23, 64, 256)).forEach { emit(it) } }
+            .stripCarContainer().toList().fold(ByteArray(0)) { acc, bytes -> acc + bytes }
+        assertArrayEquals(a + b + c, out)
+    }
 }

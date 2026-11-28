@@ -216,12 +216,40 @@ private fun verifyRoot(
         }
         return
     }
-    if (headerRoots.size != 1) {
-        throw HavenError.PlaybackDecryptFailed(
+    val rootCidKey = when (headerRoots.size) {
+        1 -> headerRoots.single().toHexKey()
+        0 -> {
+            // Streaming UnixFS CAR builders (e.g. filecoin-pin) write a rootless CARv1
+            // header (`roots: []`) before the final root CID is known. Infer the unique
+            // root as the single dag-pb node not referenced by any other dag-pb node.
+            val referenced = mutableSetOf<String>()
+            for (nodeData in dagPb.values) {
+                for (link in parseDagPbLinks(nodeData)) {
+                    val parsedCid = parseCid(link, 0)
+                    if (parsedCid != null && parsedCid.second == link.size) {
+                        if (parsedCid.first == DAG_PB_CODEC) {
+                            referenced += link.toHexKey()
+                        }
+                    } else {
+                        val dagPbChildKey = cidWithCodec(DAG_PB_CODEC, link).toHexKey()
+                        if (dagPbChildKey in dagPb) {
+                            referenced += dagPbChildKey
+                        }
+                    }
+                }
+            }
+            val candidates = dagPb.keys.filter { it !in referenced }
+            if (candidates.size != 1) {
+                throw HavenError.PlaybackDecryptFailed(
+                    "CAR container must declare a single root",
+                )
+            }
+            candidates.single()
+        }
+        else -> throw HavenError.PlaybackDecryptFailed(
             "CAR container must declare a single root",
         )
     }
-    val rootCidKey = headerRoots.single().toHexKey()
     if (rootCidKey !in dagPb) {
         throw HavenError.PlaybackDecryptFailed(
             "CAR root block is missing from dag-pb nodes",
