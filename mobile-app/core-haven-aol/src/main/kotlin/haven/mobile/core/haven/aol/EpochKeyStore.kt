@@ -12,7 +12,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
-import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -184,10 +183,14 @@ class KeystoreEpochStore @Inject constructor(
     }
 
     private fun encrypt(plain: ByteArray): ByteArray {
-        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
-        return iv + cipher.doFinal(plain)
+        // AndroidKeyStore keys default to randomizedEncryptionRequired=true and
+        // reject caller-provided IVs; let Keystore generate the 12-byte GCM IV.
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val ciphertext = cipher.doFinal(plain)
+        val iv = cipher.iv
+        require(iv.size == 12) { "unexpected GCM IV length: ${iv.size}" }
+        return iv + ciphertext
     }
 
     private fun decrypt(sealed: ByteArray): ByteArray {
