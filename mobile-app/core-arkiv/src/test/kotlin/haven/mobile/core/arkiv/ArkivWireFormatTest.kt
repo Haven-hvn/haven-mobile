@@ -55,6 +55,15 @@ class ArkivWireFormatTest {
         val options = client.buildArkivQueryBody("q", limit = 1, cursor = "opaque")
             .optJSONArray("params")!!.optJSONObject(1)!!
         assertEquals("opaque", options.optString("cursor"))
+        assertFalse(options.has("atBlock"))
+    }
+
+    @Test
+    fun `atBlock rides along as hex quantity when present`() {
+        val options = client.buildArkivQueryBody("q", limit = 1, cursor = "opaque", atBlock = 0x1a2bL)
+            .optJSONArray("params")!!.optJSONObject(1)!!
+        assertEquals("opaque", options.optString("cursor"))
+        assertEquals("0x1a2b", options.optString("atBlock"))
     }
 
     @Test
