@@ -2,7 +2,7 @@ import java.util.Properties
 
 plugins {
     id("haven.android.application")
-    id("org.jetbrains.kotlin.plugin.compose") version "2.3.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
     id("com.google.devtools.ksp")
     id("com.google.dagger.hilt.android")
 }

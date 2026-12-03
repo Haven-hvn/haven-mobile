@@ -1,6 +1,6 @@
 plugins {
     id("haven.android.compose")
-    id("org.jetbrains.kotlin.plugin.compose") version "2.3.21"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
 }
 
 android {
