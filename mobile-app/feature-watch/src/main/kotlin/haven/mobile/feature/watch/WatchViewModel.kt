@@ -11,12 +11,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.PlaintextSpool
+import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.collections.GateAccessChecker
 import haven.mobile.core.collections.gateKeyOrNull
 import haven.mobile.core.crypto.AesKeyCache
 import haven.mobile.core.crypto.HavenCipher
-import haven.mobile.core.crypto.decryptOnStore
 import haven.mobile.core.crypto.stripCarContainer
 import haven.mobile.core.domain.ContentCacheStatus
 import haven.mobile.core.domain.HavenChain
@@ -125,6 +125,7 @@ sealed interface WatchUiState {
 class WatchViewModel @Inject constructor(
     private val havenAol: HavenAol,
     private val havenCache: HavenCache,
+    private val unlockedStore: UnlockedStore,
     private val havenCipher: HavenCipher,
     private val plaintextSpool: PlaintextSpool,
     private val aesKeyCache: AesKeyCache,
@@ -312,11 +313,11 @@ class WatchViewModel @Inject constructor(
         viewModelScope.launch { stage(media) }
     }
 
-    /** Staged file, piece cache, or session gate key — any hit means no signature needed. */
+    /** Staged file, unlocked store, or session gate key — any hit means no signature needed. */
     private suspend fun hasUnlockKey(media: MediaItem): Boolean {
         val cid = media.pieceRef?.pieceCid ?: return false
+        if (havenCache.storesUnlocked() && unlockedStore.exists(cid)) return true
         if (plaintextSpool.find(cid) != null) return true
-        if (havenCache.storesUnlocked() && havenCache.exists(cid)) return true
         if (aesKeyCache.getSuspend(haven.mobile.core.haven.aol.walletPieceKey(walletSession.address.value, cid)) != null) return true
         return havenAol.hasCachedKey(media)
     }
@@ -340,78 +341,73 @@ class WatchViewModel @Inject constructor(
             return fail("WALLET_NOT_CONNECTED", "Connect a wallet to open this item.")
         }
 
-        // Already staged from an earlier open in this session.
+        val keepUnlocked = havenCache.storesUnlocked()
+
+        // Stage 0: Already materialized as playable plaintext on disk?
+        if (keepUnlocked) {
+            unlockedStore.find(piece.pieceCid)?.let { return markReady(media, it) }
+        }
         plaintextSpool.find(piece.pieceCid)?.let { staged ->
             return markReady(media, staged)
         }
 
-        // "Keep unlocked content on this device": foc stores the decrypted file and serves it from
-        // then on. No spool, and no key or canister call unless the piece isn't on the device yet.
-        if (havenCache.storesUnlocked()) return stageUnlocked(media, piece)
-
-        // 1. Key, if the item is gated. Cached per piece CID for the session (FR-ACL-2), so a repeat
-        //    open never re-signs or re-hits the canister.
-        //
-        //    The suspend accessors matter: `AesKeyCache.get`/`put` wrap a Mutex in `runBlocking`, and
-        //    this runs on `viewModelScope` (main dispatcher), where that would block the UI thread.
+        // Stage 1: Acquire key first (when gated), so a signature rejection or canister failure
+        // fails fast before spending bandwidth, while skipping the remote availability probe when
+        // the raw piece is already cached on disk.
         var key: ByteArray? = null
         if (media.isEncrypted) {
-            // Gate before acquireKey: its Haven-AOL canister call burns ICP cycles
-            // (and may prompt a signature) even for a piece no provider can serve
-            // anymore. A cached session key costs no cycles, so skip the probe then.
-            val verdict = gateKeyAcquisition(
-                items = listOf(media),
-                isKeyCached = { havenAol.hasSessionKey(it, aesKeyCache, walletSession.address.value) },
-                isAvailable = havenCache::isAvailable,
-            ).single().second
-            // Point-in-time only — the fetch below can still fail, and surfaces it.
-            // Logged so the diagnostics trail shows why a key call did or did not happen.
-            logStage("gate id=${media.id} verdict=$verdict")
-            if (verdict == KeyGateVerdict.UNAVAILABLE) {
-                val failure = HavenError.PieceUnavailable(
-                    "This item's content is no longer available from any provider, so it can't be unlocked right now.",
-                )
-                logStage("failed code=${failure.code} msg=${failure.message}")
-                content.value = failure.toFailure("")
-                return Result.failure(failure)
+            if (!havenCache.exists(piece.pieceCid)) {
+                val verdict = gateKeyAcquisition(
+                    items = listOf(media),
+                    isKeyCached = { havenAol.hasSessionKey(it, aesKeyCache, walletSession.address.value) },
+                    isAvailable = havenCache::isAvailable,
+                ).single().second
+                logStage("gate id=${media.id} verdict=$verdict")
+                if (verdict == KeyGateVerdict.UNAVAILABLE) {
+                    val failure = HavenError.PieceUnavailable(
+                        "This item's content is no longer available from any provider, so it can't be unlocked right now.",
+                    )
+                    logStage("failed code=${failure.code} msg=${failure.message}")
+                    content.value = failure.toFailure("")
+                    return Result.failure(failure)
+                }
             }
             key = acquireKey(media, piece).getOrElse { return Result.failure(it) }
         }
 
-        // 2. Stream: ciphertext chunks from foc (which owns provider selection, the hedged race and
-        //    PDP proofs) through the cipher, into the staging file. Nothing here holds the payload.
+        // Stage 2: Ensure the raw CAR piece is cached in HavenCache independently of decryption,
+        // so a later cancellation or failure never discards downloaded bytes.
         val expectedBytes = media.sizeBytes ?: piece.size.takeIf { it > 0 }
         val contentKey = key
-        // Ungated items have no key and nothing to decrypt — label the fetch
-        // honestly instead of borrowing the decrypting copy.
         val fetchStage = if (contentKey != null) UnlockStage.STREAMING else UnlockStage.LOADING
-        // foc emits nothing until the piece is on disk, so the whole download happens
-        // before the first spool callback. Claim LOADING with no fraction until bytes
-        // actually move — a determinate 0% here would sit frozen for the entire fetch.
-        content.value = fetchStartedState()
+        if (!havenCache.exists(piece.pieceCid)) {
+            content.value = fetchStartedState()
+            havenCache.fetch(piece).getOrElse { throwable ->
+                val failure = throwable.toStageFailure("This item could not be fetched.")
+                logStage("fetch failed id=${media.id} code=${failure.code} msg=${failure.message}")
+                content.value = failure
+                return Result.failure(throwable)
+            }
+        }
 
-        // Byte counters survive failure: a GCM bad_decrypt on full-length bytes means
-        // the key is wrong, on short bytes means the fetch truncated — the trail must
-        // tell those apart instead of printing one opaque cipher error.
+        // Stage 3: Materialize playable plaintext from HavenCache into UnlockedStore or PlaintextSpool.
         var cipherBytes = 0L
         var plainBytes = 0L
-        val ciphertext = havenCache.stream(piece)
+        val ciphertext = havenCache.stream(piece).onEach { cipherBytes += it.size }.stripCarContainer()
         val plaintext = if (contentKey == null) {
             ciphertext
         } else {
-            // Retrieval serves the stored CAR file; the cipher expects the raw chunked
-            // ciphertext inside it. Non-CAR bytes pass through untouched.
-            havenCipher.decryptStream(
-                contentKey,
-                ciphertext.onEach { cipherBytes += it.size }.stripCarContainer(),
-                null,
-            )
+            havenCipher.decryptStream(contentKey, ciphertext, null)
         }
 
-        val staged = plaintextSpool.write(piece.pieceCid, plaintext) { written ->
+        val onProgress: (Long) -> Unit = { written ->
             plainBytes = written
-            // First bytes on disk: the silent fetch is over, decrypting runs from here.
             content.value = streamingState(fetchStage, expectedBytes, written)
+        }
+        val staged = if (keepUnlocked) {
+            unlockedStore.write(piece.pieceCid, plaintext, onProgress)
+        } else {
+            plaintextSpool.write(piece.pieceCid, plaintext, onProgress)
         }
 
         staged.exceptionOrNull()?.let { throwable ->
@@ -446,41 +442,6 @@ class WatchViewModel @Inject constructor(
         // Playing is caching: the stream just filled the piece cache, so touch
         // the mirror row and every residency label (here, library, community)
         // recomputes live instead of going stale until the next refresh.
-        runCatching { mediaRepository.noteAccessed(media.id) }
-        return Result.success(file)
-    }
-
-    /**
-     * Unlocked mode. Gated pieces always go through [decryptOnStore], even when they're probably on
-     * the device already: the transform only runs on a miss, so a hit costs nothing, and a piece
-     * evicted in between is never stored as ciphertext under the unlocked store's name.
-     */
-    private suspend fun stageUnlocked(media: MediaItem, piece: cloud.filecoin.foc.cache.PieceRef): Result<File> {
-        val expectedBytes = media.sizeBytes ?: piece.size.takeIf { it > 0 }
-        var keyFailure: Throwable? = null
-        // The transform — and the key fetch inside it — runs after foc lands the piece,
-        // so the download phase is indeterminate LOADING, same as the locked path.
-        // acquireKey still publishes UNLOCKING when it genuinely runs.
-        content.value = fetchStartedState()
-        val transform = if (!media.isEncrypted) null else havenCipher.decryptOnStore(
-            key = {
-                acquireKey(media, piece).getOrElse { keyFailure = it; throw it }
-                    .also { content.value = streamingState(UnlockStage.STREAMING, expectedBytes, 0) }
-            },
-            onBytesWritten = { written ->
-                content.value = streamingState(UnlockStage.STREAMING, expectedBytes, written)
-            },
-        )
-        val file = havenCache.file(piece, transform).getOrElse { throwable ->
-            // acquireKey has already published the specific failure (dry canister, drip, …).
-            if (keyFailure != null) return Result.failure(keyFailure!!)
-            val failure = throwable.toStageFailure("This item could not be decrypted.")
-            logStage("unlocked fetch failed id=${media.id} code=${failure.code} msg=${failure.message}")
-            content.value = failure
-            return Result.failure(throwable)
-        }
-        logStage("ready (kept unlocked) id=${media.id} bytes=${file.length()}")
-        markReady(media, file)
         runCatching { mediaRepository.noteAccessed(media.id) }
         return Result.success(file)
     }
@@ -564,14 +525,15 @@ class WatchViewModel @Inject constructor(
         }
     }
 
-    /** Global shuffle over albums already staged on this device (their tags can be read locally). */
+    /** Global shuffle over albums already staged or unlocked on this device (their tags can be read locally). */
     fun startGlobalShuffle() {
         viewModelScope.launch {
+            val keepUnlocked = havenCache.storesUnlocked()
             val albums = mutableListOf<AlbumTracks>()
             for (item in mediaRepository.observeAccessible().first()) {
                 if (item.kind != MediaKind.AUDIO) continue
                 val cid = item.pieceRef?.pieceCid ?: continue
-                val file = plaintextSpool.find(cid) ?: continue
+                val file = (if (keepUnlocked) unlockedStore.find(cid) else null) ?: plaintextSpool.find(cid) ?: continue
                 albums += albumTracks(item, file, resolveChapters(item, file))
             }
             if (albums.isEmpty()) return@launch
@@ -762,7 +724,10 @@ internal fun Throwable.isOutOfCycles(): Boolean {
     val haystack = ((message ?: "") + " " + (cause?.message ?: "")).lowercase()
     return "out of cycles" in haystack ||
         "out-of-cycles" in haystack ||
-        "insufficient cycles" in haystack
+        "insufficient cycles" in haystack ||
+        "could not perform remote call" in haystack ||
+        "ic0504" in haystack ||
+        "ic0207" in haystack
 }
 
 /** Map a pipeline throwable onto a stable code the Settings event log can also show. */

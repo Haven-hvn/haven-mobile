@@ -116,13 +116,25 @@ class ArkivClientImpl @Inject constructor(
      * they arrive inside the `attributes` array rather than as selectable columns — the node
      * rejects them as `select` keys.
      */
-    private fun arkivQuery(query: String, limit: Int, cursor: String?, atBlock: Long? = null): JSONObject =
-        callGate.call("q:$limit:${atBlock ?: ""}:${cursor.orEmpty()}:$query") {
-            arkivQueryUngated(query, limit, cursor, atBlock)
+    private fun arkivQuery(
+        query: String,
+        limit: Int,
+        cursor: String?,
+        atBlock: Long? = null,
+        offset: Int? = null,
+    ): JSONObject =
+        callGate.call("q:$limit:${atBlock ?: ""}:${offset ?: ""}:${cursor.orEmpty()}:$query") {
+            arkivQueryUngated(query, limit, cursor, atBlock, offset)
         }
 
-    private fun arkivQueryUngated(query: String, limit: Int, cursor: String?, atBlock: Long? = null): JSONObject {
-        val body = buildArkivQueryBody(query, limit, cursor, atBlock)
+    private fun arkivQueryUngated(
+        query: String,
+        limit: Int,
+        cursor: String?,
+        atBlock: Long? = null,
+        offset: Int? = null,
+    ): JSONObject {
+        val body = buildArkivQueryBody(query, limit, cursor, atBlock, offset)
             .toString()
             .toRequestBody("application/json".toMediaType())
         httpClient.newCall(Request.Builder().url(config.endpointUrl).post(body).apply { if (config.apiKey.isNotBlank()) header("X-API-KEY", config.apiKey) }.build()).execute().use { response ->
@@ -174,7 +186,12 @@ class ArkivClientImpl @Inject constructor(
         limit: Int,
         cursor: String?,
         atBlock: Long? = null,
+        offset: Int? = null,
     ): JSONObject {
+        val parsedOffset = parseOffsetToken(cursor)
+        val effectiveOffset = offset ?: parsedOffset
+        val effectiveCursor = if (parsedOffset != null || offset != null) null else cursor
+        val effectiveAtBlock = if (effectiveOffset != null) null else atBlock
         val options = JSONObject()
             .put("select", JSONObject()
                 .put("key", true)
@@ -187,14 +204,21 @@ class ArkivClientImpl @Inject constructor(
                 .put("attributeSchema", false)
                 .put("attributes", true))
             .put("limit", "0x" + limit.toString(16))
-            .apply { cursor?.let { put("cursor", it) } }
-            .apply { atBlock?.let { put("atBlock", "0x" + it.toString(16)) } }
+            .apply { effectiveOffset?.takeIf { it > 0 }?.let { put("offset", "0x" + it.toString(16)) } }
+            .apply { effectiveCursor?.let { put("cursor", it) } }
+            .apply { effectiveAtBlock?.let { put("atBlock", "0x" + it.toString(16)) } }
         return JSONObject()
             .put("jsonrpc", "2.0")
             .put("id", 1)
             .put("method", "arkiv_query")
             .put("params", JSONArray().put(query).put(options))
     }
+
+    internal fun parseOffsetToken(token: String?): Int? =
+        token?.takeIf { it.startsWith(OFFSET_TOKEN_PREFIX) }
+            ?.removePrefix(OFFSET_TOKEN_PREFIX)
+            ?.toIntOrNull()
+            ?.takeIf { it >= 0 }
 
     /**
      * `key = str('value')` predicate, exactly like the SDK serializes `eq(name, string)`.
@@ -392,18 +416,42 @@ class ArkivClientImpl @Inject constructor(
         }
     }
 
-    /** One page of normalized entities plus the next cursor (null when iteration ends). */
+    /**
+     * One page of normalized entities plus the next continuation token (null when iteration ends).
+     *
+     * Pruned Arkiv RPC nodes retain zero historical blocks, rejecting `cursor + atBlock` with
+     * `-32006 state for this block is not retained` as soon as a new block arrives (~1s), and
+     * rejecting `cursor` without `atBlock` with `-32005`. Using `offset:<n>` tokens steps cleanly
+     * through head state without pinning a pruned block.
+     */
     private fun queryPage(
         query: String,
         pageSize: Int,
         cursor: String?,
         atBlock: Long? = null,
     ): Triple<List<JSONObject>, String?, Long?> {
-        val result = arkivQuery(query, pageSize, cursor, atBlock)
+        val currentOffset = parseOffsetToken(cursor)
+        val useOffset = cursor == null || currentOffset != null
+        val offset = currentOffset ?: 0
+        val result = arkivQuery(
+            query = query,
+            limit = pageSize,
+            cursor = if (useOffset) null else cursor,
+            atBlock = if (useOffset) null else atBlock,
+            offset = if (useOffset) offset else null,
+        )
         val data = result.optJSONArray("data") ?: JSONArray()
         val items = List(data.length()) { idx -> normalizeRpcEntity(data.getJSONObject(idx)) }
-        return Triple(items, nextCursorOrNull(result, items.size, pageSize), headBlockOrNull(result))
+        val nextToken = if (useOffset) {
+            nextOffsetTokenOrNull(offset, items.size, pageSize)
+        } else {
+            nextCursorOrNull(result, items.size, pageSize)
+        }
+        return Triple(items, nextToken, headBlockOrNull(result))
     }
+
+    internal fun nextOffsetTokenOrNull(currentOffset: Int, received: Int, pageSize: Int): String? =
+        if (received >= pageSize) "$OFFSET_TOKEN_PREFIX${currentOffset + received}" else null
 
     /**
      * Chain head from an `arkiv_query` result, or null when the node omits it.
@@ -557,11 +605,9 @@ class ArkivClientImpl @Inject constructor(
                 // against the query head, so expired rows contribute no gate.
                 val gates = mutableListOf<TokenGate>()
                 var cursor: String? = null
-                var atBlock: Long? = null
                 var pages = 0
                 do {
-                    val (items, next, head) = queryPage(HAVEN_GROUPS_QUERY, SCAN_PAGE_SIZE, cursor, atBlock)
-                    if (atBlock == null) atBlock = head
+                    val (items, next, head) = queryPage(HAVEN_GROUPS_QUERY, SCAN_PAGE_SIZE, cursor, atBlock = null)
                     for (item in items) {
                         val media = runCatching { item.toMediaItem() }.getOrNull() ?: continue
                         if (isExpired(media.expiresAtBlock, head)) continue
@@ -615,7 +661,9 @@ class ArkivClientImpl @Inject constructor(
             "payloadJson", "createdAtBlock", "expiresAtBlock",
         )
         /** Entities per scan page; discovery pages the listing, it never loads the archive. */
-        const val SCAN_PAGE_SIZE = 50
+        const val SCAN_PAGE_SIZE = 100
+        /** Prefix for head-safe offset pagination tokens (avoids pruned-node `-32006`/`-32005`). */
+        const val OFFSET_TOKEN_PREFIX = "offset:"
         /**
          * Runaway guard only (200 × 50 = 10k rows). The previous cap of 10 pages
          * silently hid gates recorded past the newest ~500 entities, so a holder's
@@ -671,17 +719,20 @@ class ArkivClientImpl @Inject constructor(
                 // Drip PARTs, walked whole: the gap rule needs every stage of a launch before it
                 // can tell a hole from a cut-off page, so the parts query pages (bounded, like
                 // `discoverGates`) instead of taking one capped list like the dapp's `limit(24)`.
-                val parts = mutableListOf<JSONObject>()
+                val partsByKey = LinkedHashMap<String, JSONObject>()
                 var cursor: String? = null
-                var atBlock: Long? = null
                 var pages = 0
                 do {
-                    val (items, next, head) = queryPage(DRIP_PARTS_QUERY, SCAN_PAGE_SIZE, cursor, atBlock)
-                    if (atBlock == null) atBlock = head
-                    parts += items.filter { it.optString("grp", null) == DRIP_PART_GROUP }
+                    val (items, next, _) = queryPage(DRIP_PARTS_QUERY, SCAN_PAGE_SIZE, cursor, atBlock = null)
+                    for (item in items) {
+                        if (item.optString("grp", null) != DRIP_PART_GROUP) continue
+                        val key = item.optString("key", null)?.takeIf { it.isNotEmpty() } ?: continue
+                        partsByKey.putIfAbsent(key, item)
+                    }
                     cursor = next
                     pages++
                 } while (cursor != null && pages < MAX_SCAN_PAGES)
+                val parts = partsByKey.values.toList()
                 // One series fetch per distinct drip_id — shared facts live on the header, never
                 // on the part. A single `drip_id` equality plus a client-side `grp` check, exactly
                 // like the dapp's find-or-create lookup.
@@ -736,20 +787,24 @@ class ArkivClientImpl @Inject constructor(
             try {
                 // The whole catalogue in one paged walk of the Haven groups (see HAVEN_GROUPS_QUERY).
                 // Rows are kept raw until the end so drip PARTs can be joined to their SERIES header.
-                val rows = mutableListOf<JSONObject>()
+                val rowsByKey = LinkedHashMap<String, JSONObject>()
                 var head: Long? = null
                 var cursor: String? = null
                 var pages = 0
                 do {
-                    val (items, next, pageHead) = queryPage(HAVEN_GROUPS_QUERY, SCAN_PAGE_SIZE, cursor, head)
-                    rows += items
-                    if (head == null && pageHead != null) head = pageHead
+                    val (items, next, pageHead) = queryPage(HAVEN_GROUPS_QUERY, SCAN_PAGE_SIZE, cursor, atBlock = null)
+                    for (item in items) {
+                        val key = item.optString("key", null)?.takeIf { it.isNotEmpty() }
+                            ?: "row-${rowsByKey.size}"
+                        rowsByKey.putIfAbsent(key, item)
+                    }
+                    if (pageHead != null) head = pageHead
                     cursor = next
                     pages++
                 } while (cursor != null && pages < maxPages)
                 Result.success(
                     ArkivScan(
-                        items = catalogItems(rows, head),
+                        items = catalogItems(rowsByKey.values.toList(), head),
                         headBlock = head,
                         complete = cursor == null,
                         pages = pages,

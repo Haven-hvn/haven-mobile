@@ -5,6 +5,7 @@ import androidx.work.WorkManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.PlaintextSpool
+import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.cache.mirror.SettingsRepository
 import haven.mobile.core.domain.error.HavenError
@@ -37,6 +38,7 @@ class SecurityCleanupImpl @Inject constructor(
     private val walletSession: WalletSession,
     private val havenAol: HavenAol,
     private val havenCache: HavenCache,
+    private val unlockedStore: UnlockedStore,
     private val plaintextSpool: PlaintextSpool,
     private val mediaRepository: MediaRepository,
     private val settingsRepository: SettingsRepository,
@@ -62,7 +64,10 @@ class SecurityCleanupImpl @Inject constructor(
         // user is asking for when they tick that box.
         steps += runStep("plaintext_spool") { plaintextSpool.clearFor(walletAddress) }
         // Same reasoning for content kept unlocked on the device: it goes with the wallet, always.
-        steps += runStep("unlocked_content") { havenCache.clearUnlockedFor(walletAddress) }
+        steps += runStep("unlocked_content") {
+            unlockedStore.clearFor(walletAddress)
+            havenCache.clearUnlockedFor(walletAddress)
+        }
 
         if (clearOnDisconnect) {
             steps += runStep("content_cache") { havenCache.clearFor(walletAddress) }
@@ -85,7 +90,10 @@ class SecurityCleanupImpl @Inject constructor(
         }
         steps += runStep("haven_aol_keys") { havenAol.clearFor(walletAddress) }
         steps += runStep("plaintext_spool") { plaintextSpool.clearFor(walletAddress) }
-        steps += runStep("unlocked_content") { havenCache.clearUnlockedFor(walletAddress) }
+        steps += runStep("unlocked_content") {
+            unlockedStore.clearFor(walletAddress)
+            havenCache.clearUnlockedFor(walletAddress)
+        }
         steps += runStep("content_cache") { havenCache.clearFor(walletAddress) }
         steps += runStep("media_mirror") { mediaRepository.clearFor(walletAddress) }
         steps += runStep("identity_settings") { settingsRepository.clearFor(walletAddress) }

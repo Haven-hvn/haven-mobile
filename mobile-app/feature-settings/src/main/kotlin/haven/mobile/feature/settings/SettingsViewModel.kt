@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import haven.mobile.core.cache.AUTOMATIC_QUOTA
 import haven.mobile.core.cache.HavenCache
+import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.SettingsRepository
 import haven.mobile.core.domain.HavenChain
 import cloud.filecoin.foc.cache.FocChain
@@ -59,6 +60,7 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val havenCache: HavenCache,
+    private val unlockedStore: UnlockedStore,
     private val securityCleanup: SecurityCleanup,
     private val walletSession: WalletSession,
 ) : ViewModel() {
@@ -132,8 +134,9 @@ class SettingsViewModel @Inject constructor(
     fun refreshUsage() {
         viewModelScope.launch {
             val space = runCatching { havenCache.space() }.getOrNull() ?: return@launch
+            val unlockedBytes = runCatching { unlockedStore.usedBytes() }.getOrDefault(0L)
             usage.value = CacheUsage(
-                usedBytes = space.usedBytes,
+                usedBytes = space.usedBytes + unlockedBytes,
                 quotaBytes = space.quotaBytes,
                 itemCount = space.itemCount,
             )
@@ -163,7 +166,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.setKeepUnlocked(enabled)
             record("cache.keep_unlocked = $enabled")
-            if (!enabled) walletSession.address.value?.let { runCatching { havenCache.clearUnlockedFor(it) } }
+            if (!enabled) {
+                walletSession.address.value?.let {
+                    runCatching { unlockedStore.clearFor(it) }
+                    runCatching { havenCache.clearUnlockedFor(it) }
+                }
+            }
             refreshUsage()
             message.value = if (enabled) {
                 "Unlocked content will be kept on this device"
@@ -232,8 +240,10 @@ class SettingsViewModel @Inject constructor(
         val address = walletSession.address.value ?: return
         viewModelScope.launch {
             working.value = true
-            runCatching { havenCache.clearFor(address) }
-                .onFailure { record("CLEAR_CACHE_FAILED ${it.message}") }
+            runCatching {
+                havenCache.clearFor(address)
+                unlockedStore.clearFor(address)
+            }.onFailure { record("CLEAR_CACHE_FAILED ${it.message}") }
             working.value = false
             refreshUsage()
             message.value = "Cached content cleared"

@@ -700,8 +700,10 @@ open class HavenAolImpl @Inject constructor(
             val transport = dev.ic.kotlin.agent.OkHttpTransport(config.icHost, icHttp)
             when (val reply = IcCallWithPolling(transport).call(principal, method, candidArg)) {
                 is dev.ic.kotlin.agent.Reply.Replied -> Result.success(reply.arg)
-                is dev.ic.kotlin.agent.Reply.Rejected ->
-                    Result.failure(HavenError.CanisterCallFailed("Canister rejected $method: ${reply.message}"))
+                is dev.ic.kotlin.agent.Reply.Rejected -> {
+                    val codePart = reply.errorCode?.takeIf { it.isNotBlank() }?.let { " [$it]" }.orEmpty()
+                    Result.failure(HavenError.CanisterCallFailed("Canister rejected $method$codePart: ${reply.message}"))
+                }
             }
         } catch (e: Exception) {
             timber.log.Timber.w(e, "HavenAol call failed (method=%s)", method)

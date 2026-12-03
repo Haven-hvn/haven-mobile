@@ -54,7 +54,6 @@ class HavenCacheImpl @Inject constructor(
         val walletAddress: String,
         val quotaBytes: Long,
         val ttlDays: Int,
-        val keepUnlocked: Boolean,
     )
 
     private val lock = Mutex()
@@ -76,18 +75,17 @@ class HavenCacheImpl @Inject constructor(
             walletAddress = walletAddress.lowercase(),
             quotaBytes = settings.quotaBytes.first(),
             ttlDays = settings.ttlDays.first(),
-            keepUnlocked = settings.keepUnlocked.first(),
         )
 
         lock.withLock {
             val existing = focCache
             if (existing != null && key == desired) return existing
 
-            // One directory per storage mode, so ciphertext and decrypted copies of a piece can never
-            // share a name. Switching mode deletes the other directory: gated content re-downloads
-            // on next open, and turning "keep unlocked" off leaves no decrypted file behind.
-            val cacheDir = dirFor(walletAddress, desired.keepUnlocked)
-            deleteModeDir(walletAddress, !desired.keepUnlocked)
+            // Raw pieces always live in `cacheDir/foc/<wallet>/`; decrypted durable copies live
+            // separately in [UnlockedStore] so a failed unlock or mode switch never loses raw
+            // downloaded bytes. Clean up any legacy `foc-unlocked` directory left by older builds.
+            val cacheDir = dirFor(walletAddress, keepUnlocked = false)
+            deleteModeDir(walletAddress, keepUnlocked = true)
             cacheDir.mkdirs()
             val automatic = desired.quotaBytes == AUTOMATIC_QUOTA
             // The SP registry listing changes slowly and the HEAD probe below still runs per
@@ -211,11 +209,6 @@ class HavenCacheImpl @Inject constructor(
             lock.withLock {
                 runCatching {
                     deleteModeDir(walletAddress, keepUnlocked = true)
-                    if (key?.walletAddress == walletAddress.lowercase() && key?.keepUnlocked == true) {
-                        runCatching { focCache?.close() }
-                        focCache = null
-                        key = null
-                    }
                 }
             }
         }

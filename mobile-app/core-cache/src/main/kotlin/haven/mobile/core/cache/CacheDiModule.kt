@@ -17,6 +17,10 @@ abstract class CacheDiModule {
     @Binds
     @Singleton
     abstract fun bindPlaintextSpool(impl: PlaintextSpoolImpl): PlaintextSpool
+
+    @Binds
+    @Singleton
+    abstract fun bindUnlockedStore(impl: UnlockedStoreImpl): UnlockedStore
 }
 
 @Module

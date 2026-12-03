@@ -4,10 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import haven.mobile.core.cache.HavenCache
+import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.crypto.AesKeyCache
 import haven.mobile.core.crypto.HavenCipher
-import haven.mobile.core.crypto.decryptOnStore
+import haven.mobile.core.crypto.stripCarContainer
 import haven.mobile.core.domain.ContentCacheStatus
 import haven.mobile.core.domain.KeyGateVerdict
 import haven.mobile.core.domain.gateKeyAcquisition
@@ -102,7 +103,7 @@ internal data class Filters(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class LibraryViewModel @Inject constructor(
+class LibraryViewModel(
     private val mediaRepository: MediaRepository,
     private val walletSession: WalletSession,
     private val havenAol: HavenAol,
@@ -110,7 +111,29 @@ class LibraryViewModel @Inject constructor(
     private val havenCipher: HavenCipher,
     private val aesKeyCache: AesKeyCache,
     private val hiddenItems: HiddenItemsStore,
+    private val unlockedStore: UnlockedStore = UnlockedStore.NoOp,
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        mediaRepository: MediaRepository,
+        walletSession: WalletSession,
+        havenAol: HavenAol,
+        havenCache: HavenCache,
+        havenCipher: HavenCipher,
+        aesKeyCache: AesKeyCache,
+        hiddenItems: HiddenItemsStore,
+        unlockedStore: UnlockedStore,
+    ) : this(
+        mediaRepository = mediaRepository,
+        walletSession = walletSession,
+        havenAol = havenAol,
+        havenCache = havenCache,
+        havenCipher = havenCipher,
+        aesKeyCache = aesKeyCache,
+        hiddenItems = hiddenItems,
+        unlockedStore = unlockedStore,
+    )
 
     private val query = MutableStateFlow("")
     private val category = MutableStateFlow(LibraryCategory.ALL)
@@ -505,12 +528,22 @@ class LibraryViewModel @Inject constructor(
                 val fetched = if (ref != null && (keyOkById[item.id] ?: true)) {
                     try {
                         val key = keysById[item.id]
-                        if (keepUnlocked && item.isEncrypted) {
-                            // Every gated piece goes through the transform in this mode; without
-                            // a key it can't be stored decrypted, so it isn't stored at all.
-                            key != null && havenCache.file(ref, havenCipher.decryptOnStore(key = { key })).isSuccess
+                        // Always fetch raw piece into HavenCache first so downloaded bytes are
+                        // preserved regardless of decryption or storage mode.
+                        val rawOk = havenCache.exists(ref.pieceCid) || havenCache.fetch(ref).isSuccess
+                        if (!rawOk) {
+                            false
+                        } else if (keepUnlocked && item.isEncrypted) {
+                            if (key == null) {
+                                false
+                            } else if (unlockedStore.exists(ref.pieceCid)) {
+                                true
+                            } else {
+                                val plain = havenCipher.decryptStream(key, havenCache.stream(ref).stripCarContainer(), null)
+                                unlockedStore.write(ref.pieceCid, plain).isSuccess
+                            }
                         } else {
-                            havenCache.fetch(ref).isSuccess
+                            true
                         }
                     } catch (e: CancellationException) {
                         throw e
