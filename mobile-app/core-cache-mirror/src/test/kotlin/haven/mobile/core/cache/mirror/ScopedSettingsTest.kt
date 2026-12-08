@@ -1,5 +1,6 @@
 package haven.mobile.core.cache.mirror
 
+import haven.mobile.core.domain.MediaKind
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -27,5 +28,22 @@ class ScopedSettingsTest {
         assertEquals(5L, resolveScoped(5L, 9L, 0L))
         assertEquals(9L, resolveScoped(null, 9L, 0L))
         assertEquals(0L, resolveScoped(null, null, 0L))
+    }
+
+    @Test
+    fun `stored media kinds parse back to the selection`() {
+        assertEquals(
+            setOf(MediaKind.VIDEO, MediaKind.AUDIO),
+            parseFeedMediaKinds("VIDEO,AUDIO"),
+        )
+    }
+
+    @Test
+    fun `missing or unreadable media kinds default to everything`() {
+        // The default is the whole catalogue: a bad write must not empty the feed.
+        val all = MediaKind.entries.toSet()
+        assertEquals(all, parseFeedMediaKinds(null))
+        assertEquals(all, parseFeedMediaKinds(""))
+        assertEquals(all, parseFeedMediaKinds("NOPE"))
     }
 }

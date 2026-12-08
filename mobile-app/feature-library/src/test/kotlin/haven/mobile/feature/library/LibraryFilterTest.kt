@@ -150,6 +150,8 @@ class LibraryFilterTest {
         favouritesOnly: Boolean = false,
         hiddenIds: Set<String> = emptySet(),
         showHidden: Boolean = false,
+        onlyHeld: Boolean = false,
+        allowedKinds: Set<MediaKind> = MediaKind.entries.toSet(),
     ) = Filters(
         query = query,
         category = category,
@@ -157,7 +159,46 @@ class LibraryFilterTest {
         favouritesOnly = favouritesOnly,
         hiddenIds = hiddenIds,
         showHidden = showHidden,
+        onlyHeld = onlyHeld,
+        allowedKinds = allowedKinds,
     )
+
+    @Test
+    fun `holdings-only feed hides locked rows entirely`() {
+        // The Settings switch: off by default the whole catalogue shows, locked
+        // included; on, only what the wallet holds remains — even a locked row
+        // the reader hearted earlier, which Favourites alone would keep.
+        val locked = item(id = "L", title = "Secret screening", kind = MediaKind.VIDEO, day = 6, locked = true, favourite = true)
+        val open = item(id = "O", title = "Open screening", kind = MediaKind.VIDEO, day = 5)
+        val both = listOf(locked, open)
+
+        assertEquals(2, applyFilters(both, filters()).size)
+        assertEquals(
+            listOf("O"),
+            applyFilters(both, filters(onlyHeld = true)).map { it.id },
+        )
+        assertEquals(
+            emptyList<String>(),
+            applyFilters(both, filters(onlyHeld = true, favouritesOnly = true)).map { it.id },
+        )
+    }
+
+    @Test
+    fun `media-kind setting narrows the feed and composes with the chip`() {
+        // Default is everything on. Switching AUDIO off in Settings removes the
+        // audio row even under ALL, and the Audio chip then finds nothing —
+        // the setting is a ceiling, the chip a narrowing within it.
+        val kinds = setOf(MediaKind.VIDEO, MediaKind.DOCUMENT, MediaKind.FILE)
+        assertEquals(4, applyFilters(all, filters()).size)
+        assertEquals(
+            listOf("1", "4", "3"),
+            applyFilters(all, filters(allowedKinds = kinds)).map { it.id },
+        )
+        assertEquals(
+            emptyList<String>(),
+            applyFilters(all, filters(category = LibraryCategory.AUDIO, allowedKinds = kinds)).map { it.id },
+        )
+    }
 
     @Test
     fun `hidden items leave the list by default`() {

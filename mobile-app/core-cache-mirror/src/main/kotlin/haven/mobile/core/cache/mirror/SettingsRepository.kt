@@ -2,6 +2,7 @@ package haven.mobile.core.cache.mirror
 
 import cloud.filecoin.foc.cache.FocChain
 import haven.mobile.core.domain.HavenChain
+import haven.mobile.core.domain.MediaKind
 import kotlinx.coroutines.flow.Flow
 
 interface SettingsRepository {
@@ -12,6 +13,22 @@ interface SettingsRepository {
 
     /** Store gated content decrypted so it opens without a key or network. Off by default. */
     val keepUnlocked: Flow<Boolean>
+
+    /**
+     * Feed shows only what this wallet holds — locked rows are hidden instead of
+     * rendered as type-only cards. Off by default: the feed is the whole catalogue,
+     * locked items included, and this is a reader choice on top of it.
+     */
+    val onlyHeldInFeed: Flow<Boolean>
+
+    /**
+     * Which media kinds the feed shows. Defaults to every kind — the feed is the
+     * whole catalogue unless the reader narrows it in Settings.
+     *
+     * Like [enabledChains], a missing, empty or unreadable stored value reads as
+     * "everything", so a bad write cannot silently empty the feed.
+     */
+    val feedMediaKinds: Flow<Set<MediaKind>>
 
     /**
      * Which of Haven-AOL's chains to check for access.
@@ -29,6 +46,8 @@ interface SettingsRepository {
     suspend fun setCacheTtlDays(days: Int)
     suspend fun setClearOnDisconnect(enabled: Boolean)
     suspend fun setKeepUnlocked(enabled: Boolean)
+    suspend fun setOnlyHeldInFeed(enabled: Boolean)
+    suspend fun setFeedMediaKinds(kinds: Set<MediaKind>)
     suspend fun setEnabledChains(chains: Set<HavenChain>)
 
     /**

@@ -49,11 +49,21 @@ import haven.mobile.core.design.component.SettingSliderRow
 import haven.mobile.core.design.component.SettingSwitchRow
 import haven.mobile.core.design.component.formatBytes
 import haven.mobile.core.domain.HavenChain
+import haven.mobile.core.domain.MediaKind
 import haven.mobile.feature.identity.IdentityRow
 import haven.mobile.feature.identity.IdentityViewModel
 
 /** Which destructive confirmation is open, if any. Hoisted so scrolling cannot lose it. */
 private enum class PendingAction { NONE, CLEAR_CACHE, DISCONNECT }
+
+/** Display label for a media-kind switch in the Feed section. */
+private fun MediaKind.feedKindLabel(): String = when (this) {
+    MediaKind.VIDEO -> "Video"
+    MediaKind.AUDIO -> "Audio"
+    MediaKind.IMAGE -> "Images"
+    MediaKind.DOCUMENT -> "Documents"
+    MediaKind.FILE -> "Files"
+}
 
 /**
  * Settings.
@@ -326,6 +336,40 @@ fun SettingsScreen(
                     selected = state.focNetwork == FocNetworkChoice.MAINNET,
                     onSelect = { viewModel.setFocNetwork(FocNetworkChoice.MAINNET) },
                 )
+            }
+
+            item {
+                SectionHeader(label = "Feed")
+                Spacer(Modifier.height(HavenSpacing.sm))
+                SettingSwitchRow(
+                    title = "Show only what I hold",
+                    supporting = "Hide locked items from the feed. Only media your wallet can " +
+                        "open — your uploads, ungated posts, and anything whose gate asset " +
+                        "you hold — is shown.",
+                    checked = state.onlyHeldInFeed,
+                    onCheckedChange = viewModel::setOnlyHeldInFeed,
+                )
+                Spacer(Modifier.height(HavenSpacing.lg))
+                Text(
+                    text = "Media types shown in the feed. Everything is on by default — " +
+                        "switch one off to keep that kind out of the feed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(HavenSpacing.md))
+                MediaKind.entries.forEach { kind ->
+                    SettingSwitchRow(
+                        title = kind.feedKindLabel(),
+                        checked = kind in state.feedMediaKinds,
+                        onCheckedChange = { viewModel.toggleFeedMediaKind(kind) },
+                    )
+                    Spacer(Modifier.height(HavenSpacing.sm))
+                }
+                if (state.feedMediaKinds.size < MediaKind.entries.size) {
+                    TextButton(onClick = viewModel::showAllFeedMediaKinds) {
+                        Text("Show all types")
+                    }
+                }
             }
 
             item {

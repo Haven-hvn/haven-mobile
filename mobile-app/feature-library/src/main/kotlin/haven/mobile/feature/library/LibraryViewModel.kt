@@ -7,6 +7,7 @@ import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.FavouritesStore
 import haven.mobile.core.cache.mirror.MediaRepository
+import haven.mobile.core.cache.mirror.SettingsRepository
 import haven.mobile.core.crypto.AesKeyCache
 import haven.mobile.core.crypto.HavenCipher
 import haven.mobile.core.crypto.stripCarContainer
@@ -71,6 +72,10 @@ sealed interface LibraryUiState {
         val favouritesOnly: Boolean,
         /** How many mirrored items carry a heart — the Favourites chip's count. */
         val favouriteCount: Int,
+        /** Holdings-only switch is on: locked rows are hidden, counts follow what is shown. */
+        val onlyHeld: Boolean,
+        /** Media kinds shown (Settings); restricted sets hide other kinds entirely. */
+        val feedMediaKinds: Set<MediaKind>,
         /** True only for a refresh the user asked for (pull / refresh button). */
         val isRefreshing: Boolean,
         /** True while a silent background sync checks Arkiv. Never drives a spinner. */
@@ -100,6 +105,10 @@ internal data class Filters(
     val offlineOnly: Boolean = false,
     /** Narrows to hearted items. Hearts are local bookmarks stamped onto items before filtering. */
     val favouritesOnly: Boolean = false,
+    /** Holdings-only feed (Settings): locked rows leave the list entirely. */
+    val onlyHeld: Boolean = false,
+    /** Media kinds the feed shows (Settings); every kind by default. */
+    val allowedKinds: Set<MediaKind> = MediaKind.entries.toSet(),
     val hiddenIds: Set<String> = emptySet(),
     val showHidden: Boolean = false,
 )
@@ -116,6 +125,7 @@ class LibraryViewModel @Inject constructor(
     private val hiddenItems: HiddenItemsStore,
     private val favouritesStore: FavouritesStore,
     private val unlockedStore: UnlockedStore,
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
@@ -139,6 +149,18 @@ class LibraryViewModel @Inject constructor(
     /** Ids the reader hearted on this device; stamped onto items before filtering. */
     private val favouriteIds: StateFlow<Set<String>> = favouritesStore.favouriteIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+
+    /** Holdings-only feed switch (Settings); when on, locked rows never reach the screen. */
+    private val onlyHeldInFeed: StateFlow<Boolean> = settingsRepository.onlyHeldInFeed
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    /** Media kinds the feed shows (Settings); every kind by default. */
+    private val feedMediaKinds: StateFlow<Set<MediaKind>> = settingsRepository.feedMediaKinds
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            MediaKind.entries.toSet(),
+        )
 
     /**
      * Ids whose unlock key this session holds. Fed by batch results, so rows
@@ -183,7 +205,10 @@ class LibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     private val filters: StateFlow<Filters> =
-        combine(query, category, offlineOnly, showHidden, hiddenIds, favouritesOnly) { args ->
+        combine(
+            query, category, offlineOnly, showHidden, hiddenIds, favouritesOnly,
+            onlyHeldInFeed, feedMediaKinds,
+        ) { args ->
             @Suppress("UNCHECKED_CAST")
             Filters(
                 query = args[0] as String,
@@ -192,6 +217,8 @@ class LibraryViewModel @Inject constructor(
                 showHidden = args[3] as Boolean,
                 hiddenIds = args[4] as Set<String>,
                 favouritesOnly = args[5] as Boolean,
+                onlyHeld = args[6] as Boolean,
+                allowedKinds = args[7] as Set<MediaKind>,
             )
         }.stateIn(
             viewModelScope,
@@ -212,6 +239,8 @@ class LibraryViewModel @Inject constructor(
             batch,
             keyReadyIds,
             favouriteIds,
+            onlyHeldInFeed,
+            feedMediaKinds,
         ) { args ->
             @Suppress("UNCHECKED_CAST")
             val rawItems = args[0] as List<MediaItem>?
@@ -225,20 +254,31 @@ class LibraryViewModel @Inject constructor(
             val batchState = args[8] as SelectionBatch?
             val keyReady = args[9] as Set<String>
             val favourites = args[10] as Set<String>
+            val onlyHeld = args[11] as Boolean
+            val allowedKinds = args[12] as Set<MediaKind>
             // Hearts are local state: stamp them here so filters, chips and cards all
             // read one stamped list. Locked rows carry the flag too — a hearted item
             // whose gate later slips still belongs in Favourites, as a locked card.
             val items = rawItems?.map { it.copy(isFavourite = it.id in favourites) }
+            val counted: List<MediaItem> = when {
+                items == null -> emptyList()
+                else -> items.filter { it.kind in allowedKinds && (!onlyHeld || !it.feedLocked) }
+            }
             when {
                 hardError != null -> LibraryUiState.Error(hardError)
                 items == null -> LibraryUiState.Disconnected
                 else -> LibraryUiState.Ready(
                     items = applyFilters(items, f),
                     totalCount = items.size,
-                    offlineCount = items.count { it.isOnDevice() },
+                    // Chip counts describe what the feed can show: with holdings-only on,
+                    // locked rows are out of the denominator too, so a chip never promises
+                    // items the filter then hides. totalCount stays the full catalogue.
+                    offlineCount = counted.count { it.isOnDevice() },
                     favouritesOnly = f.favouritesOnly,
-                    favouriteCount = items.count { it.isFavourite },
-                    counts = countByCategory(items),
+                    favouriteCount = counted.count { it.isFavourite },
+                    onlyHeld = onlyHeld,
+                    feedMediaKinds = allowedKinds,
+                    counts = countByCategory(counted),
                     query = f.query,
                     category = f.category,
                     offlineOnly = f.offlineOnly,
@@ -248,7 +288,7 @@ class LibraryViewModel @Inject constructor(
                     selecting = isSelecting,
                     selectedIds = checked,
                     batch = batchState,
-                    hiddenCount = items.count { it.id in f.hiddenIds },
+                    hiddenCount = counted.count { it.id in f.hiddenIds },
                     showHidden = f.showHidden,
                     hiddenIds = f.hiddenIds,
                     keyReadyIds = keyReady,
@@ -293,6 +333,16 @@ class LibraryViewModel @Inject constructor(
                 refreshError.value = throwable.message ?: "Refresh failed"
             }
         }
+    }
+
+    /** Turns the holdings-only setting off — the empty feed's escape hatch. */
+    fun showEverything() {
+        viewModelScope.launch { settingsRepository.setOnlyHeldInFeed(false) }
+    }
+
+    /** Restores every media kind in the feed — the other empty-feed escape hatch. */
+    fun showAllMediaTypes() {
+        viewModelScope.launch { settingsRepository.setFeedMediaKinds(MediaKind.entries.toSet()) }
     }
 
     fun toggleOfflineOnly() {
@@ -671,8 +721,14 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
     val needle = filters.query.trim().lowercase()
     return items.asSequence()
         .filter { kind == null || it.kind == kind }
+        // Media kinds shown (Settings): a kind switched off leaves the feed entirely,
+        // whatever the chip says. The chip still composes — it narrows within the kinds.
+        .filter { it.kind in filters.allowedKinds }
         .filter { !filters.offlineOnly || it.isOnDevice() }
         .filter { !filters.favouritesOnly || it.isFavourite }
+        // Holdings-only (Settings): the reader asked to see only what the wallet can
+        // open, so locked rows leave the list instead of rendering redacted.
+        .filter { !filters.onlyHeld || !it.feedLocked }
         .filter { filters.showHidden || it.id !in filters.hiddenIds }
         .filter { item ->
             needle.isEmpty() || if (item.feedLocked) {

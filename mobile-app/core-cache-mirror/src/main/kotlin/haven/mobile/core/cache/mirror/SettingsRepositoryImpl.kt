@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import cloud.filecoin.foc.cache.FocChain
 import haven.mobile.core.domain.HavenChain
+import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.wallet.WalletSession
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +24,17 @@ internal fun scopedSettingsKey(walletLower: String?, base: String): String =
 /** Per-identity value wins, then the legacy global value, then the default. */
 internal fun <T> resolveScoped(scoped: T?, legacy: T?, default: T): T = scoped ?: legacy ?: default
 
+/**
+ * Parses a stored media-kind list. Missing, empty or unreadable reads as every kind:
+ * a stored value that no longer parses must not leave the feed showing nothing.
+ */
+internal fun parseFeedMediaKinds(raw: String?): Set<MediaKind> =
+    raw?.split(",")
+        ?.mapNotNull { name -> MediaKind.entries.firstOrNull { it.name == name.trim() } }
+        ?.toSet()
+        ?.takeIf { it.isNotEmpty() }
+        ?: MediaKind.entries.toSet()
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class SettingsRepositoryImpl @Inject constructor(
@@ -36,6 +48,8 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val CLEAR_BASE = "cache.clear_on_disconnect"
         private const val CHAINS_BASE = "access.enabled_chains"
         private const val KEEP_BASE = "cache.keep_unlocked"
+        private const val ONLY_HELD_BASE = "feed.only_held"
+        private const val MEDIA_KINDS_BASE = "feed.media_kinds"
         private const val FOC_NETWORK_KEY = "foc.network"
         private const val FOC_NETWORK_CALIBRATION = "calibration"
         private const val FOC_NETWORK_MAINNET = "mainnet"
@@ -85,6 +99,17 @@ class SettingsRepositoryImpl @Inject constructor(
     override val keepUnlocked: Flow<Boolean> =
         scopedFlow(KEEP_BASE, false) { it.toBooleanStrictOrNull() }
 
+    override val onlyHeldInFeed: Flow<Boolean> =
+        scopedFlow(ONLY_HELD_BASE, false) { it.toBooleanStrictOrNull() }
+
+    override val feedMediaKinds: Flow<Set<MediaKind>> =
+        walletSession.address.flatMapLatest { address ->
+            val lower = address?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+            context.settingsDataStore.data.map { prefs ->
+                parseFeedMediaKinds(prefs[keyFor(MEDIA_KINDS_BASE, lower)] ?: prefs[legacyKeyFor(MEDIA_KINDS_BASE)])
+            }
+        }
+
     override val enabledChains: Flow<Set<HavenChain>> =
         walletSession.address.flatMapLatest { address ->
             val lower = address?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
@@ -124,6 +149,11 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setCacheTtlDays(days: Int) = write(TTL_BASE, days.toString())
 
     override suspend fun setKeepUnlocked(enabled: Boolean) = write(KEEP_BASE, enabled.toString())
+
+    override suspend fun setOnlyHeldInFeed(enabled: Boolean) = write(ONLY_HELD_BASE, enabled.toString())
+
+    override suspend fun setFeedMediaKinds(kinds: Set<MediaKind>) =
+        write(MEDIA_KINDS_BASE, kinds.joinToString(SEPARATOR) { it.name })
 
     override suspend fun setClearOnDisconnect(enabled: Boolean) = write(CLEAR_BASE, enabled.toString())
 

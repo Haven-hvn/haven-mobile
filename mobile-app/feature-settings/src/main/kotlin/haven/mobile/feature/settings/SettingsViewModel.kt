@@ -8,6 +8,7 @@ import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.SettingsRepository
 import haven.mobile.core.domain.HavenChain
+import haven.mobile.core.domain.MediaKind
 import cloud.filecoin.foc.cache.FocChain
 import haven.mobile.core.security.SecurityCleanup
 import haven.mobile.core.wallet.WalletSession
@@ -38,6 +39,10 @@ data class SettingsUiState(
     val clearOnDisconnect: Boolean,
     /** Gated content is stored decrypted on this device. */
     val keepUnlocked: Boolean = false,
+    /** The feed hides locked items; only what this wallet holds is shown. */
+    val onlyHeldInFeed: Boolean = false,
+    /** Media kinds the feed shows; every kind by default. */
+    val feedMediaKinds: Set<MediaKind> = MediaKind.entries.toSet(),
     /** Which of Haven-AOL's chains are checked for access. */
     val enabledChains: Set<HavenChain>,
     /** Application-wide Filecoin network for piece retrieval. */
@@ -89,18 +94,25 @@ class SettingsViewModel @Inject constructor(
         TransientState(u, isWorking, msg, log)
     }
 
-    private val withFocNetwork = combine(preferences, settingsRepository.focNetwork) { prefs, foc ->
-        prefs to foc
+    private val withFocNetwork = combine(
+        preferences,
+        settingsRepository.focNetwork,
+        settingsRepository.onlyHeldInFeed,
+        settingsRepository.feedMediaKinds,
+    ) { prefs, foc, onlyHeld, kinds ->
+        FeedPreferences(prefs, foc, onlyHeld, kinds)
     }
 
     val uiState: StateFlow<SettingsUiState> =
-        combine(withFocNetwork, walletSession.address, transient) { (prefs, foc), address, t ->
+        combine(withFocNetwork, walletSession.address, transient) { (prefs, foc, onlyHeld, kinds), address, t ->
             SettingsUiState(
                 walletAddress = address,
                 quotaBytes = prefs.quotaBytes,
                 ttlDays = prefs.ttlDays,
                 clearOnDisconnect = prefs.clearOnDisconnect,
                 keepUnlocked = prefs.keepUnlocked,
+                onlyHeldInFeed = onlyHeld,
+                feedMediaKinds = kinds,
                 enabledChains = prefs.chains,
                 focNetwork = when (foc) {
                     FocChain.CALIBRATION -> FocNetworkChoice.CALIBRATION
@@ -181,6 +193,39 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setOnlyHeldInFeed(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setOnlyHeldInFeed(enabled)
+            record("feed.only_held = $enabled")
+        }
+    }
+
+    /**
+     * Turn a media kind on or off in the feed. Refuses to leave the set empty for
+     * the same reason [toggleChain] does: an empty feed with no explanation is a
+     * mis-tap, not a preference.
+     */
+    fun toggleFeedMediaKind(kind: MediaKind) {
+        viewModelScope.launch {
+            val current = uiState.value.feedMediaKinds
+            val next = if (kind in current) current - kind else current + kind
+            if (next.isEmpty()) {
+                message.value = "At least one media type has to stay on"
+                return@launch
+            }
+            settingsRepository.setFeedMediaKinds(next)
+            record("feed.media_kinds = ${next.joinToString(",") { it.name }}")
+        }
+    }
+
+    /** Back to the default: every media kind in the feed. */
+    fun showAllFeedMediaKinds() {
+        viewModelScope.launch {
+            settingsRepository.setFeedMediaKinds(MediaKind.entries.toSet())
+            record("feed.media_kinds = ALL")
+        }
+    }
+
     fun setTtlDays(days: Int) {
         viewModelScope.launch {
             settingsRepository.setCacheTtlDays(days)
@@ -227,6 +272,13 @@ class SettingsViewModel @Inject constructor(
             record("access.enabled_chains = ${next.joinToString(",") { it.aolVariant }}")
         }
     }
+
+    private data class FeedPreferences(
+        val prefs: Preferences,
+        val focNetwork: FocChain?,
+        val onlyHeldInFeed: Boolean,
+        val feedMediaKinds: Set<MediaKind>,
+    )
 
     private data class Preferences(
         val quotaBytes: Long,

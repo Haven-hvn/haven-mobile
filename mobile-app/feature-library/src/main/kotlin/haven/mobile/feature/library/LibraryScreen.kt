@@ -66,6 +66,7 @@ import haven.mobile.core.design.component.LockedMediaCard
 import haven.mobile.core.design.component.MediaCard
 import haven.mobile.core.domain.FEED_LAUNCH_QUERY_KEY
 import haven.mobile.core.domain.MediaItem
+import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.WATCH_UNAVAILABLE_NOTICE_KEY
 import haven.mobile.core.domain.WatchUnavailableNotice
 import haven.mobile.core.domain.artworkFileFor
@@ -297,6 +298,13 @@ fun LibraryScreen(
                     // room in this Column, otherwise it is pushed off-screen.
                     modifier = Modifier.weight(1f),
                 ) {
+                // Empty because the holdings-only setting hid every locked row.
+                val holdingsEmpty = state.onlyHeld && state.query.isBlank() &&
+                    !state.offlineOnly && !state.favouritesOnly
+                // Empty because Settings switched the remaining kinds off.
+                val typesEmpty = state.feedMediaKinds.size < MediaKind.entries.size &&
+                    state.query.isBlank() && !state.offlineOnly && !state.favouritesOnly &&
+                    !holdingsEmpty
                 when {
                     state.totalCount == 0 -> EmptyState(
                         icon = Icons.Default.LibraryAddCheck,
@@ -309,6 +317,13 @@ fun LibraryScreen(
                         icon = Icons.Default.SearchOff,
                         title = "No matches",
                         body = when {
+                            holdingsEmpty ->
+                                "Your wallet doesn't hold anything here yet, and locked items " +
+                                    "are hidden. Turn off \u201cShow only what I hold\u201d in Settings " +
+                                    "to browse the full feed."
+                            typesEmpty ->
+                                "Nothing here matches the media types shown in Settings. " +
+                                    "Enable more types there, or show all of them here."
                             state.favouritesOnly && state.query.isBlank() && !state.offlineOnly ->
                                 "Nothing hearted yet. Tap the heart on anything in the feed " +
                                     "and it is kept here, on this device only."
@@ -320,12 +335,22 @@ fun LibraryScreen(
                             else ->
                                 "Nothing matches \u201c${state.query}\u201d in ${state.category.label.lowercase()}."
                         },
-                        actionLabel = "Clear filters",
+                        actionLabel = when {
+                            holdingsEmpty -> "Show everything"
+                            typesEmpty -> "Show all types"
+                            else -> "Clear filters"
+                        },
                         onAction = {
-                            viewModel.setQuery("")
-                            viewModel.selectCategory(LibraryCategory.ALL)
-                            if (state.offlineOnly) viewModel.toggleOfflineOnly()
-                            if (state.favouritesOnly) viewModel.toggleFavouritesOnly()
+                            if (holdingsEmpty) {
+                                viewModel.showEverything()
+                            } else if (typesEmpty) {
+                                viewModel.showAllMediaTypes()
+                            } else {
+                                viewModel.setQuery("")
+                                viewModel.selectCategory(LibraryCategory.ALL)
+                                if (state.offlineOnly) viewModel.toggleOfflineOnly()
+                                if (state.favouritesOnly) viewModel.toggleFavouritesOnly()
+                            }
                         },
                     )
 
