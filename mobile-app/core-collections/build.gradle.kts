@@ -39,6 +39,6 @@ dependencies {
     implementation(project(":core-wallet"))
     implementation(libs.kotlinx.coroutines)
     implementation(libs.okhttp)
-    implementation("com.google.dagger:hilt-android:2.60.1")
-    ksp("com.google.dagger:hilt-compiler:2.60.1")
+    implementation("com.google.dagger:hilt-android:2.61")
+    ksp("com.google.dagger:hilt-compiler:2.61")
 }

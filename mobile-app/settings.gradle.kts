@@ -10,7 +10,7 @@
         id("org.jetbrains.kotlin.android") version "2.5.0"
         id("org.jetbrains.kotlin.jvm") version "2.5.0"
         id("com.google.devtools.ksp") version "2.3.12"
-        id("com.google.dagger.hilt.android") version "2.60.1"
+        id("com.google.dagger.hilt.android") version "2.61"
     }
 }
 

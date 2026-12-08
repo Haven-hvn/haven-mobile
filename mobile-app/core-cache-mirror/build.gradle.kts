@@ -23,9 +23,9 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime)
     implementation("com.jakewharton.timber:timber:5.0.1")
-    implementation("com.google.dagger:hilt-android:2.60.1")
+    implementation("com.google.dagger:hilt-android:2.61")
     ksp(libs.androidx.room.compiler)
-    ksp("com.google.dagger:hilt-compiler:2.60.1")
+    ksp("com.google.dagger:hilt-compiler:2.61")
     // Real org.json on the JVM test classpath: android.jar stubs throw RuntimeException("Stub!").
     testImplementation("org.json:json:20231013")
 }

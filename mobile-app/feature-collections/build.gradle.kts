@@ -10,7 +10,7 @@ android {
 }
 
 dependencies {
-    ksp("com.google.dagger:hilt-compiler:2.60.1")
+    ksp("com.google.dagger:hilt-compiler:2.61")
     implementation(project(":core-design"))
     implementation(project(":core-collections"))
     // SettingsRepository: the reader's per-network opt-outs apply here too.

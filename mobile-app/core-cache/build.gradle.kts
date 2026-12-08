@@ -13,7 +13,7 @@ dependencies {
     implementation(project(":core-wallet"))
     implementation("io.github.haven-hvn:foc-cache:0.8.0")
     implementation(libs.okhttp)
-    implementation("com.google.dagger:hilt-android:2.60.1")
+    implementation("com.google.dagger:hilt-android:2.61")
     implementation("com.jakewharton.timber:timber:5.0.1")
-    ksp("com.google.dagger:hilt-compiler:2.60.1")
+    ksp("com.google.dagger:hilt-compiler:2.61")
 }
