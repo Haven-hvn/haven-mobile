@@ -21,9 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -172,6 +175,12 @@ fun MediaCard(
     keyReady: Boolean = false,
     /** Extracted cover-art slot file; null (or an empty slot) falls back to the kind plate. */
     artworkFile: File? = null,
+    /**
+     * Heart toggle; null hides the heart. State comes from [MediaItem.isFavourite], so a
+     * caller that never stamps it never shows state either. The heart yields the top-start
+     * corner to the selection checkbox while selecting.
+     */
+    onToggleFavourite: (() -> Unit)? = null,
 ) {
     val pressModifier = if (onLongClick != null) {
         Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -250,32 +259,60 @@ fun MediaCard(
                     CacheStatusChip(status = item.contentCacheStatus, compact = true)
                 }
             }
-            // Selection wins the corner while it lasts; otherwise the status chips live here.
-            if (selected != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(HavenSpacing.xs),
-                    contentAlignment = Alignment.TopStart,
-                ) {
-                    Checkbox(checked = selected, onCheckedChange = null)
-                }
-            } else if (keyReady || attestation != null) {
+            // Selection wins the corner while it lasts; otherwise the heart and status
+            // chips stack here, heart first.
+            if (selected != null || onToggleFavourite != null || keyReady || attestation != null) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(HavenSpacing.sm),
+                        .padding(HavenSpacing.xs),
                     verticalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
                 ) {
-                    if (keyReady) {
-                        KeyStatusChip(compact = true)
-                    }
-                    if (attestation != null) {
-                        AttestationBadge(state = attestation, compact = true)
+                    if (selected != null) {
+                        Checkbox(checked = selected, onCheckedChange = null)
+                    } else {
+                        if (onToggleFavourite != null) {
+                            FavouriteButton(
+                                isFavourite = item.isFavourite,
+                                onToggle = onToggleFavourite,
+                            )
+                        }
+                        if (keyReady) {
+                            KeyStatusChip(compact = true)
+                        }
+                        if (attestation != null) {
+                            AttestationBadge(state = attestation, compact = true)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * The heart, Instagram-style: filled when hearted, outline when not. Sits on a scrim disc
+ * so it reads over any artwork. The button consumes its own taps; the card underneath stays
+ * the tap target everywhere else.
+ */
+@Composable
+fun FavouriteButton(
+    isFavourite: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(
+        onClick = onToggle,
+        modifier = modifier
+            .size(40.dp)
+            .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large),
+    ) {
+        Icon(
+            imageVector = if (isFavourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = if (isFavourite) "Remove from favourites" else "Favourite",
+            tint = if (isFavourite) MaterialTheme.colorScheme.error else Color.White,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 

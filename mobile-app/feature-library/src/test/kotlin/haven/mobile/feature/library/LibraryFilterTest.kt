@@ -122,16 +122,39 @@ class LibraryFilterTest {
         assertFalse(item(id = "d", title = "D", kind = MediaKind.VIDEO, day = 1, cache = ContentCacheStatus.EXPIRED).isOnDevice())
     }
 
+    @Test
+    fun `favourites filter narrows to hearted items only`() {
+        // Hearts are a reader choice, like Offline: off by default, exact when on.
+        val hearted = item(id = "h", title = "Hearted", kind = MediaKind.VIDEO, day = 4, favourite = true)
+        val plain = item(id = "p", title = "Plain", kind = MediaKind.AUDIO, day = 5)
+        val both = listOf(plain, hearted)
+
+        assertEquals(2, applyFilters(both, filters()).size)
+        assertEquals(
+            listOf("h"),
+            applyFilters(both, filters(favouritesOnly = true)).map { it.id },
+        )
+        // A hearted item whose gate later slips stays in Favourites, as a locked row:
+        // the flag rides on the stamped item, the lock only governs its presentation.
+        val slipped = hearted.copy(feedLocked = true)
+        assertEquals(
+            listOf("h"),
+            applyFilters(listOf(slipped), filters(favouritesOnly = true)).map { it.id },
+        )
+    }
+
     private fun filters(
         query: String = "",
         category: LibraryCategory = LibraryCategory.ALL,
         offlineOnly: Boolean = false,
+        favouritesOnly: Boolean = false,
         hiddenIds: Set<String> = emptySet(),
         showHidden: Boolean = false,
     ) = Filters(
         query = query,
         category = category,
         offlineOnly = offlineOnly,
+        favouritesOnly = favouritesOnly,
         hiddenIds = hiddenIds,
         showHidden = showHidden,
     )
@@ -188,6 +211,7 @@ class LibraryFilterTest {
         cache: ContentCacheStatus = ContentCacheStatus.CACHED,
         locked: Boolean = false,
         block: Long? = null,
+        favourite: Boolean = false,
     ) = MediaItem(
         id = id,
         kind = kind,
@@ -214,5 +238,6 @@ class LibraryFilterTest {
         contentCacheStatus = cache,
         lastAccessedAt = null,
         feedLocked = locked,
+        isFavourite = favourite,
     )
 }

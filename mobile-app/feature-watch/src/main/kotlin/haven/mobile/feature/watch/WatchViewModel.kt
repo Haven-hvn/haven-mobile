@@ -12,6 +12,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.PlaintextSpool
 import haven.mobile.core.cache.UnlockedStore
+import haven.mobile.core.cache.mirror.FavouritesStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.collections.GateAccessChecker
 import haven.mobile.core.collections.gateKeyOrNull
@@ -139,6 +140,7 @@ class WatchViewModel @Inject constructor(
     private val plaintextSpool: PlaintextSpool,
     private val aesKeyCache: AesKeyCache,
     private val mediaRepository: MediaRepository,
+    private val favouritesStore: FavouritesStore,
     private val gateAccessChecker: GateAccessChecker,
     private val nowPlaying: NowPlayingRepository,
     private val playbackSession: PlaybackSession,
@@ -184,16 +186,31 @@ class WatchViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
-    val uiState: StateFlow<WatchUiState> = combine(itemId, item, content) { id, media, contentState ->
+    /** Local hearts for the connected wallet; stamped onto the item below. */
+    private val favouriteIds: StateFlow<Set<String>> = favouritesStore.favouriteIds
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+
+    val uiState: StateFlow<WatchUiState> = combine(itemId, item, content, favouriteIds) { id, media, contentState, favourites ->
         when {
             id == null -> WatchUiState.Loading
             // A feed-locked item is not this wallet's to open — and its metadata is not
             // theirs either, so deep links and stale queues land on the same generic
             // not-found screen as a missing item instead of rendering its title.
             media == null || media.feedLocked -> WatchUiState.NotFound
-            else -> WatchUiState.Ready(item = media, content = contentState)
+            else -> WatchUiState.Ready(
+                item = media.copy(isFavourite = media.id in favourites),
+                content = contentState,
+            )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), WatchUiState.Loading)
+
+    /** Heart or un-heart [media] on this device only. Locked items never reach a viewer. */
+    fun toggleFavourite(media: MediaItem) {
+        if (media.feedLocked) return
+        viewModelScope.launch {
+            favouritesStore.setFavourite(media.id, !media.isFavourite)
+        }
+    }
 
     /** Called once per screen entry; also refreshes the entity from Arkiv in the background. */
     fun open(id: String) {

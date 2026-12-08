@@ -80,6 +80,14 @@ data class MediaItem(
      * so this flag is a presentation rule enforced at the viewer too, not just the feed.
      */
     val feedLocked: Boolean = false,
+
+    /**
+     * Whether the reader hearted this item, Instagram-style. Purely local: derived from the
+     * favourites store at observation time, never from the chain and never written back to
+     * Arkiv. The default is un-hearted so fixtures and surfaces that do not stamp it
+     * (Community) simply show no heart state.
+     */
+    val isFavourite: Boolean = false,
 )
 
 /**
@@ -91,3 +99,17 @@ data class MediaItem(
  */
 fun feedLockedFor(isEncrypted: Boolean, accessible: Boolean): Boolean =
     isEncrypted && !accessible
+
+/** Web home of the reader-facing dapp; share links point here, not at the phone app. */
+const val HAVEN_DAPP_ORIGIN: String = "https://haven-dapp.pinme.dev"
+
+/**
+ * The share link for this item: the dapp's watch route keyed by the Arkiv entity address,
+ * `/watch?v=<entityKey>`.
+ *
+ * That route is the dapp's own convention (its publish handoff copies
+ * `<origin>/watch?v=<firstEntityKey>`), and the watch page resolves `v` as the entity key
+ * and routes audio/video to their players. The id is the entity's `0x` key, which is public
+ * catalogue data — sharing leaks nothing the catalogue does not already say.
+ */
+fun MediaItem.shareUrl(): String = "$HAVEN_DAPP_ORIGIN/watch?v=$id"

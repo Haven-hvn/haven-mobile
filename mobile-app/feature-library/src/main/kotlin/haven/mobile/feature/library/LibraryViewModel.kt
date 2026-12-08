@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.UnlockedStore
+import haven.mobile.core.cache.mirror.FavouritesStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.crypto.AesKeyCache
 import haven.mobile.core.crypto.HavenCipher
@@ -66,6 +67,10 @@ sealed interface LibraryUiState {
         val query: String,
         val category: LibraryCategory,
         val offlineOnly: Boolean,
+        /** Favourites-only filter: hearted items (local hearts, see [Filters.favouritesOnly]). */
+        val favouritesOnly: Boolean,
+        /** How many mirrored items carry a heart — the Favourites chip's count. */
+        val favouriteCount: Int,
         /** True only for a refresh the user asked for (pull / refresh button). */
         val isRefreshing: Boolean,
         /** True while a silent background sync checks Arkiv. Never drives a spinner. */
@@ -93,6 +98,8 @@ internal data class Filters(
     val query: String,
     val category: LibraryCategory,
     val offlineOnly: Boolean = false,
+    /** Narrows to hearted items. Hearts are local bookmarks stamped onto items before filtering. */
+    val favouritesOnly: Boolean = false,
     val hiddenIds: Set<String> = emptySet(),
     val showHidden: Boolean = false,
 )
@@ -107,12 +114,14 @@ class LibraryViewModel @Inject constructor(
     private val havenCipher: HavenCipher,
     private val aesKeyCache: AesKeyCache,
     private val hiddenItems: HiddenItemsStore,
+    private val favouritesStore: FavouritesStore,
     private val unlockedStore: UnlockedStore,
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
     private val category = MutableStateFlow(LibraryCategory.ALL)
     private val offlineOnly = MutableStateFlow(false)
+    private val favouritesOnly = MutableStateFlow(false)
     private val refreshing = MutableStateFlow(false)
     private val syncing = MutableStateFlow(false)
     private val refreshError = MutableStateFlow<String?>(null)
@@ -125,6 +134,10 @@ class LibraryViewModel @Inject constructor(
 
     /** Ids the reader hid via the long-press menu; persisted in DataStore. */
     private val hiddenIds: StateFlow<Set<String>> = hiddenItems.hiddenIds
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+
+    /** Ids the reader hearted on this device; stamped onto items before filtering. */
+    private val favouriteIds: StateFlow<Set<String>> = favouritesStore.favouriteIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
 
     /**
@@ -170,7 +183,7 @@ class LibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     private val filters: StateFlow<Filters> =
-        combine(query, category, offlineOnly, showHidden, hiddenIds) { args ->
+        combine(query, category, offlineOnly, showHidden, hiddenIds, favouritesOnly) { args ->
             @Suppress("UNCHECKED_CAST")
             Filters(
                 query = args[0] as String,
@@ -178,6 +191,7 @@ class LibraryViewModel @Inject constructor(
                 offlineOnly = args[2] as Boolean,
                 showHidden = args[3] as Boolean,
                 hiddenIds = args[4] as Set<String>,
+                favouritesOnly = args[5] as Boolean,
             )
         }.stateIn(
             viewModelScope,
@@ -197,9 +211,10 @@ class LibraryViewModel @Inject constructor(
             selectedIds,
             batch,
             keyReadyIds,
+            favouriteIds,
         ) { args ->
             @Suppress("UNCHECKED_CAST")
-            val items = args[0] as List<MediaItem>?
+            val rawItems = args[0] as List<MediaItem>?
             val f = args[1] as Filters
             val isRefreshing = args[2] as Boolean
             val isSyncing = args[3] as Boolean
@@ -209,6 +224,11 @@ class LibraryViewModel @Inject constructor(
             val checked = args[7] as Set<String>
             val batchState = args[8] as SelectionBatch?
             val keyReady = args[9] as Set<String>
+            val favourites = args[10] as Set<String>
+            // Hearts are local state: stamp them here so filters, chips and cards all
+            // read one stamped list. Locked rows carry the flag too — a hearted item
+            // whose gate later slips still belongs in Favourites, as a locked card.
+            val items = rawItems?.map { it.copy(isFavourite = it.id in favourites) }
             when {
                 hardError != null -> LibraryUiState.Error(hardError)
                 items == null -> LibraryUiState.Disconnected
@@ -216,6 +236,8 @@ class LibraryViewModel @Inject constructor(
                     items = applyFilters(items, f),
                     totalCount = items.size,
                     offlineCount = items.count { it.isOnDevice() },
+                    favouritesOnly = f.favouritesOnly,
+                    favouriteCount = items.count { it.isFavourite },
                     counts = countByCategory(items),
                     query = f.query,
                     category = f.category,
@@ -275,6 +297,16 @@ class LibraryViewModel @Inject constructor(
 
     fun toggleOfflineOnly() {
         offlineOnly.value = !offlineOnly.value
+    }
+
+    fun toggleFavouritesOnly() {
+        favouritesOnly.value = !favouritesOnly.value
+    }
+
+    /** Heart or un-heart [id] on this device only; the stamped list re-emits from the store. */
+    fun toggleFavourite(id: String) {
+        val favourite = id !in favouriteIds.value
+        viewModelScope.launch { favouritesStore.setFavourite(id, favourite) }
     }
 
     fun setQuery(value: String) {
@@ -640,6 +672,7 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
     return items.asSequence()
         .filter { kind == null || it.kind == kind }
         .filter { !filters.offlineOnly || it.isOnDevice() }
+        .filter { !filters.favouritesOnly || it.isFavourite }
         .filter { filters.showHidden || it.id !in filters.hiddenIds }
         .filter { item ->
             needle.isEmpty() || if (item.feedLocked) {

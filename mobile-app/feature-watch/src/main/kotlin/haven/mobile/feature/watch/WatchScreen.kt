@@ -31,8 +31,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -88,6 +92,7 @@ import haven.mobile.core.domain.SIGN_DISCLOSURE_WHY_BODY
 import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.captionLine
+import haven.mobile.core.domain.shareUrl
 import haven.mobile.core.domain.gateRequirementLine
 import haven.mobile.core.domain.isCreatorVerifiable
 import haven.mobile.core.domain.signDisclosureGateLine
@@ -122,6 +127,7 @@ fun WatchScreen(
     viewModel: WatchViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val watchContext = LocalContext.current
     val diagnostics by viewModel.diagnostics.collectAsState()
     val chapters by viewModel.chapters.collectAsState()
     val shuffleMode by viewModel.shuffleMode.collectAsState()
@@ -215,6 +221,8 @@ fun WatchScreen(
                             streamUri = content.uri,
                             walletAddress = walletAddress,
                             diagnostics = diagnostics,
+                            onToggleFavourite = { viewModel.toggleFavourite(media) },
+                            onShare = { shareMedia(watchContext, media) },
                         )
 
                         // Only reachable when the item has no drip facts to show the sheet with.
@@ -260,6 +268,8 @@ fun WatchScreen(
                                 file = content.file,
                                 walletAddress = walletAddress,
                                 diagnostics = diagnostics,
+                                onToggleFavourite = { viewModel.toggleFavourite(media) },
+                                onShare = { shareMedia(watchContext, media) },
                             )
                             MediaKind.AUDIO -> AudioViewer(
                                 media = media,
@@ -271,18 +281,24 @@ fun WatchScreen(
                                 shuffleMode = shuffleMode,
                                 onToggleAlbumShuffle = { viewModel.toggleAlbumShuffle() },
                                 onGlobalShuffle = { viewModel.startGlobalShuffle() },
+                                onToggleFavourite = { viewModel.toggleFavourite(media) },
+                                onShare = { shareMedia(watchContext, media) },
                             )
                             MediaKind.IMAGE -> ImageViewer(
                                 media = media,
                                 file = content.file,
                                 walletAddress = walletAddress,
                                 diagnostics = diagnostics,
+                                onToggleFavourite = { viewModel.toggleFavourite(media) },
+                                onShare = { shareMedia(watchContext, media) },
                             )
                             MediaKind.DOCUMENT -> DocumentViewer(
                                 media = media,
                                 file = content.file,
                                 walletAddress = walletAddress,
                                 diagnostics = diagnostics,
+                                onToggleFavourite = { viewModel.toggleFavourite(media) },
+                                onShare = { shareMedia(watchContext, media) },
                             )
                             MediaKind.FILE -> FileViewer(
                                 media = media,
@@ -321,6 +337,8 @@ private fun PlayerViewer(
     streamUri: Uri? = null,
     walletAddress: String? = null,
     diagnostics: List<String> = emptyList(),
+    onToggleFavourite: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
 ) {
     val controller by if (streamUri != null) {
         rememberPlaybackController(streamUri = streamUri)
@@ -371,7 +389,13 @@ private fun PlayerViewer(
                 )
             }
         }
-        MediaMeta(media = media, walletAddress = walletAddress, diagnostics = diagnostics)
+        MediaMeta(
+            media = media,
+            walletAddress = walletAddress,
+            diagnostics = diagnostics,
+            onToggleFavourite = onToggleFavourite,
+            onShare = onShare,
+        )
     }
 }
 
@@ -396,6 +420,8 @@ private fun AudioViewer(
     shuffleMode: WatchViewModel.ShuffleMode = WatchViewModel.ShuffleMode.OFF,
     onToggleAlbumShuffle: () -> Unit = {},
     onGlobalShuffle: () -> Unit = {},
+    onToggleFavourite: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
 ) {
     val useQueue = playQueue.isNotEmpty()
     val controller by rememberPlaybackController(file, playQueue)
@@ -481,7 +507,13 @@ private fun AudioViewer(
             )
         }
 
-        MediaMeta(media = media, walletAddress = walletAddress, diagnostics = diagnostics)
+        MediaMeta(
+            media = media,
+            walletAddress = walletAddress,
+            diagnostics = diagnostics,
+            onToggleFavourite = onToggleFavourite,
+            onShare = onShare,
+        )
     }
 }
 
@@ -564,6 +596,8 @@ private fun ImageViewer(
     file: File,
     walletAddress: String? = null,
     diagnostics: List<String> = emptyList(),
+    onToggleFavourite: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
@@ -606,7 +640,13 @@ private fun ImageViewer(
                 )
             }
         }
-        MediaMeta(media = media, walletAddress = walletAddress, diagnostics = diagnostics)
+        MediaMeta(
+            media = media,
+            walletAddress = walletAddress,
+            diagnostics = diagnostics,
+            onToggleFavourite = onToggleFavourite,
+            onShare = onShare,
+        )
     }
 }
 
@@ -648,6 +688,8 @@ private fun DocumentViewer(
     file: File,
     walletAddress: String? = null,
     diagnostics: List<String> = emptyList(),
+    onToggleFavourite: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
@@ -688,6 +730,8 @@ private fun DocumentViewer(
                     inset = false,
                     walletAddress = walletAddress,
                     diagnostics = diagnostics,
+                    onToggleFavourite = onToggleFavourite,
+                    onShare = onShare,
                 )
             }
 
@@ -885,6 +929,8 @@ private fun FileViewer(
             inset = false,
             walletAddress = walletAddress,
             diagnostics = diagnostics,
+            onToggleFavourite = { viewModel.toggleFavourite(media) },
+            onShare = { shareMedia(context, media) },
         )
     }
 
@@ -917,12 +963,28 @@ private fun FileViewer(
  * hash, and printing one under everything makes an archive look like a console. It stays reachable in
  * one tap for the rare moment somebody needs it.
  */
+/**
+ * Hands the item's dapp link (`/watch?v=<entityKey>`, see [shareUrl]) to the system
+ * share sheet. A cancelled chooser is not an error worth surfacing.
+ */
+private fun shareMedia(context: android.content.Context, media: MediaItem) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, media.shareUrl())
+    }
+    runCatching {
+        context.startActivity(Intent.createChooser(send, "Share"))
+    }
+}
+
 @Composable
 private fun MediaMeta(
     media: MediaItem,
     inset: Boolean = true,
     walletAddress: String? = null,
     diagnostics: List<String> = emptyList(),
+    onToggleFavourite: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -968,6 +1030,42 @@ private fun MediaMeta(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // The two reader actions on this item: heart it (kept on this device) and
+            // share it (the dapp watch link for its Arkiv entity). Both live here so
+            // every viewer kind gets them from the one shared block.
+            if (onToggleFavourite != null || onShare != null) {
+                Spacer(Modifier.weight(1f))
+                if (onToggleFavourite != null) {
+                    IconButton(onClick = onToggleFavourite) {
+                        Icon(
+                            imageVector = if (media.isFavourite) {
+                                Icons.Filled.Favorite
+                            } else {
+                                Icons.Outlined.FavoriteBorder
+                            },
+                            contentDescription = if (media.isFavourite) {
+                                "Remove from favourites"
+                            } else {
+                                "Favourite"
+                            },
+                            tint = if (media.isFavourite) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+                if (onShare != null) {
+                    IconButton(onClick = onShare) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = "Share",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
         media.pieceRef?.pieceCid?.let { cid ->
             Spacer(Modifier.height(HavenSpacing.md))

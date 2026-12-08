@@ -3,6 +3,7 @@ package haven.mobile.feature.library
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.CachedChapter
+import haven.mobile.core.cache.mirror.FavouritesStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.crypto.AesKeyCache
 import haven.mobile.core.crypto.HavenCipher
@@ -57,6 +58,9 @@ class LibraryRefreshTest {
         val hidden = mockk<HiddenItemsStore> {
             every { hiddenIds } returns flowOf(emptySet())
         }
+        val favourites = mockk<FavouritesStore> {
+            every { favouriteIds } returns flowOf(emptySet())
+        }
         viewModel = LibraryViewModel(
             mediaRepository = repository,
             walletSession = wallet,
@@ -65,6 +69,7 @@ class LibraryRefreshTest {
             havenCipher = mockk<HavenCipher>(relaxed = true),
             aesKeyCache = AesKeyCache(),
             hiddenItems = hidden,
+            favouritesStore = favourites,
             unlockedStore = UnlockedStore.NoOp,
         )
         collectScope = CoroutineScope(mainDispatcher)

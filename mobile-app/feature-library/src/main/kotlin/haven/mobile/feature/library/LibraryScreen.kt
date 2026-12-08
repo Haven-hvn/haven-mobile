@@ -19,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.filled.LibraryAddCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SearchOff
@@ -263,9 +265,12 @@ fun LibraryScreen(
                     selected = state.category,
                     offlineOnly = state.offlineOnly,
                     offlineCount = state.offlineCount,
+                    favouritesOnly = state.favouritesOnly,
+                    favouriteCount = state.favouriteCount,
                     onQueryChange = viewModel::setQuery,
                     onCategoryChange = viewModel::selectCategory,
                     onToggleOffline = viewModel::toggleOfflineOnly,
+                    onToggleFavourites = viewModel::toggleFavouritesOnly,
                 )
                 if (state.hiddenCount > 0) {
                     // Hidden items are out of the list, not gone: this is the way back.
@@ -301,6 +306,9 @@ fun LibraryScreen(
                         icon = Icons.Default.SearchOff,
                         title = "No matches",
                         body = when {
+                            state.favouritesOnly && state.query.isBlank() && !state.offlineOnly ->
+                                "Nothing hearted yet. Tap the heart on anything in the feed " +
+                                    "and it is kept here, on this device only."
                             state.offlineOnly && state.query.isBlank() ->
                                 "Nothing in ${state.category.label.lowercase()} is available offline yet. " +
                                     "Open something once and it stays."
@@ -314,6 +322,7 @@ fun LibraryScreen(
                             viewModel.setQuery("")
                             viewModel.selectCategory(LibraryCategory.ALL)
                             if (state.offlineOnly) viewModel.toggleOfflineOnly()
+                            if (state.favouritesOnly) viewModel.toggleFavouritesOnly()
                         },
                     )
 
@@ -340,6 +349,7 @@ fun LibraryScreen(
                                     },
                                     onLongClick = { viewModel.checkItem(item.id) },
                                     selected = if (state.selecting) item.id in state.selectedIds else null,
+                                    onToggleFavourite = { viewModel.toggleFavourite(item.id) },
                                     keyReady = item.id in state.keyReadyIds,
                                     artworkFile = artworkFileFor(LocalContext.current.cacheDir, item.id),
                                 )
@@ -376,9 +386,12 @@ private fun LibraryHeader(
     selected: LibraryCategory,
     offlineOnly: Boolean,
     offlineCount: Int,
+    favouritesOnly: Boolean,
+    favouriteCount: Int,
     onQueryChange: (String) -> Unit,
     onCategoryChange: (LibraryCategory) -> Unit,
     onToggleOffline: () -> Unit,
+    onToggleFavourites: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -411,6 +424,31 @@ private fun LibraryHeader(
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.CloudDone,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                shape = MaterialTheme.shapes.small,
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+            )
+
+            // Hearts second: a local bookmark axis, like Offline, counted on the chip.
+            FilterChip(
+                selected = favouritesOnly,
+                onClick = onToggleFavourites,
+                label = {
+                    Text(
+                        text = if (favouriteCount > 0) "Favourites $favouriteCount" else "Favourites",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (favouritesOnly) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
