@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SearchOff
@@ -78,6 +79,11 @@ fun CommunityScreen(
                 if (state.totalCount == 0) null else "$verified of ${state.totalCount} verified"
             },
             actions = {
+                IconButton(
+                    onClick = { navController.navigate(SHOUTBOX_ROUTE) },
+                ) {
+                    Icon(Icons.Default.Forum, contentDescription = "Shoutbox room")
+                }
                 IconButton(
                     onClick = { viewModel.refresh() },
                     enabled = uiState !is CommunityUiState.Loading,

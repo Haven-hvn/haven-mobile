@@ -22,6 +22,7 @@ sealed interface AppRoute {
     data object Collections : AppRoute
     data object Watch : AppRoute
     data object Community : AppRoute
+    data object Shoutbox : AppRoute
     data object Launches : AppRoute
     data object Settings : AppRoute
     data object Debug : AppRoute
@@ -34,6 +35,7 @@ fun AppRoute.route(): String = when (this) {
     AppRoute.Collections -> "collections"
     AppRoute.Watch -> "watch/{$ARG_ITEM_ID}"
     AppRoute.Community -> "community"
+    AppRoute.Shoutbox -> "shoutbox"
     AppRoute.Launches -> "launches"
     AppRoute.Settings -> "settings"
     AppRoute.Debug -> "debug"

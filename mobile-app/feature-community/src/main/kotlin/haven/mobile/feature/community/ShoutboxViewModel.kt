@@ -1,0 +1,44 @@
+package haven.mobile.feature.community
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import haven.mobile.core.xmtp.ShoutboxRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class ShoutboxViewModel @Inject constructor(
+    private val repository: ShoutboxRepository,
+) : ViewModel() {
+
+    val state: StateFlow<haven.mobile.core.xmtp.ShoutboxUiState> = repository.state
+
+    // Disconnect must outlive the ViewModel: viewModelScope is already
+    // cancelled by the time onCleared runs, so teardown goes on its own scope.
+    private val stopScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    init {
+        viewModelScope.launch { repository.connect() }
+    }
+
+    fun send(text: String) {
+        viewModelScope.launch { repository.send(text) }
+    }
+
+    fun retry() {
+        viewModelScope.launch {
+            repository.disconnect()
+            repository.connect()
+        }
+    }
+
+    override fun onCleared() {
+        stopScope.launch { repository.disconnect() }
+        super.onCleared()
+    }
+}

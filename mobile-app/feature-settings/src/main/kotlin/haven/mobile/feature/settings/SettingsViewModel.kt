@@ -6,6 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import haven.mobile.core.cache.AUTOMATIC_QUOTA
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.UnlockedStore
+import haven.mobile.core.cache.mirror.DEFAULT_SHOUTBOX_ROOM_URL
 import haven.mobile.core.cache.mirror.SettingsRepository
 import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.domain.MediaKind
@@ -43,6 +44,8 @@ data class SettingsUiState(
     val onlyHeldInFeed: Boolean = false,
     /** Media kinds the feed shows; every kind by default. */
     val feedMediaKinds: Set<MediaKind> = MediaKind.entries.toSet(),
+    /** The XMTP shoutbox room URL; the public room by default. */
+    val shoutboxRoomUrl: String = DEFAULT_SHOUTBOX_ROOM_URL,
     /** Which of Haven-AOL's chains are checked for access. */
     val enabledChains: Set<HavenChain>,
     /** Application-wide Filecoin network for piece retrieval. */
@@ -104,7 +107,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<SettingsUiState> =
-        combine(withFocNetwork, walletSession.address, transient) { (prefs, foc, onlyHeld, kinds), address, t ->
+        combine(withFocNetwork, walletSession.address, transient, settingsRepository.shoutboxRoomUrl) { (prefs, foc, onlyHeld, kinds), address, t, roomUrl ->
             SettingsUiState(
                 walletAddress = address,
                 quotaBytes = prefs.quotaBytes,
@@ -113,6 +116,7 @@ class SettingsViewModel @Inject constructor(
                 keepUnlocked = prefs.keepUnlocked,
                 onlyHeldInFeed = onlyHeld,
                 feedMediaKinds = kinds,
+                shoutboxRoomUrl = roomUrl,
                 enabledChains = prefs.chains,
                 focNetwork = when (foc) {
                     FocChain.CALIBRATION -> FocNetworkChoice.CALIBRATION
@@ -225,6 +229,18 @@ class SettingsViewModel @Inject constructor(
             record("feed.media_kinds = ALL")
         }
     }
+
+    /** Stores the shoutbox room URL verbatim; normalization happens at use. Blank stores the default. */
+    fun setShoutboxRoomUrl(url: String) {
+        viewModelScope.launch {
+            settingsRepository.setShoutboxRoomUrl(url)
+            record("xmtp.room_url = ${url.trim().ifEmpty { DEFAULT_SHOUTBOX_ROOM_URL }}")
+            message.value = "Shoutbox room saved"
+        }
+    }
+
+    /** Back to the public default room. */
+    fun resetShoutboxRoomUrl() = setShoutboxRoomUrl("")
 
     fun setTtlDays(days: Int) {
         viewModelScope.launch {

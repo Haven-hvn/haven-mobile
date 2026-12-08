@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -22,12 +23,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -86,6 +89,11 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
+    // Hoisted out of the LazyColumn item (see the screen doc): draft text that
+    // resets whenever the stored room changes, survives scrolling while typing.
+    var roomUrlDraft by remember(state.shoutboxRoomUrl) {
+        mutableStateOf(state.shoutboxRoomUrl)
+    }
     val clipboard = LocalClipboardManager.current
 
     var pending by rememberSaveable { mutableStateOf(PendingAction.NONE) }
@@ -368,6 +376,42 @@ fun SettingsScreen(
                 if (state.feedMediaKinds.size < MediaKind.entries.size) {
                     TextButton(onClick = viewModel::showAllFeedMediaKinds) {
                         Text("Show all types")
+                    }
+                }
+            }
+
+            item {
+                SectionHeader(label = "Shoutbox room")
+                Spacer(Modifier.height(HavenSpacing.sm))
+                Text(
+                    text = "The XMTP room the community chat joins. The default is the public " +
+                        "room; point this at another room URL to meet elsewhere. Asking for " +
+                        "media in the room — say \u201cfeed\u201d followed by what you're looking for — " +
+                        "gets a reply judged by your wallet's holdings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(HavenSpacing.md))
+                OutlinedTextField(
+                    value = roomUrlDraft,
+                    onValueChange = { roomUrlDraft = it },
+                    label = { Text("Room URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(HavenSpacing.sm))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { viewModel.setShoutboxRoomUrl(roomUrlDraft) },
+                        enabled = roomUrlDraft.trim() != state.shoutboxRoomUrl,
+                    ) {
+                        Text("Save room")
+                    }
+                    if (state.shoutboxRoomUrl != haven.mobile.core.cache.mirror.DEFAULT_SHOUTBOX_ROOM_URL) {
+                        Spacer(Modifier.width(HavenSpacing.sm))
+                        TextButton(onClick = viewModel::resetShoutboxRoomUrl) {
+                            Text("Reset to default")
+                        }
                     }
                 }
             }

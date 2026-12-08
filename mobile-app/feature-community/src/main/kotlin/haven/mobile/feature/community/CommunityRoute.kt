@@ -14,3 +14,14 @@ fun NavGraphBuilder.communityRoute(
         )
     }
 }
+
+/** The shoutbox room chat, reached from the Community tab — not a bottom-bar destination. */
+fun NavGraphBuilder.shoutboxRoute(
+    navController: NavController,
+) {
+    composable(SHOUTBOX_ROUTE) {
+        ShoutboxScreen(
+            navController = navController,
+        )
+    }
+}

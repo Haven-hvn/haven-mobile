@@ -20,6 +20,7 @@ dependencies {
     implementation(project(":core-arkiv"))
     implementation(project(":core-attestation"))
     implementation(project(":core-haven-aol"))
+    implementation(project(":core-xmtp"))
     implementation(libs.androidx.compose.navigation)
     implementation(libs.hilt.navigation)
 }
