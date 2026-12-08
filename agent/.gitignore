@@ -5,3 +5,5 @@ package-lock.json
 *.db3-shm
 *.db3-wal
 .env
+secrets/
+data/
