@@ -1,0 +1,66 @@
+package haven.mobile.core.xmtp
+
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * One chat message in the room, UI-ready. [feed] is non-null when the text
+ * is a `HAVEN_FEED/1` agent reply — locked lines inside it carry only id,
+ * kind and the locked flag (see [HavenFeedCodec]). [senderAddress] is the
+ * sender's wallet resolved from group membership, or null when unresolved.
+ */
+data class ShoutboxMessage(
+    val id: String,
+    val senderInboxId: String,
+    val senderAddress: String?,
+    val text: String,
+    val sentAtMs: Long,
+    val isMine: Boolean,
+    val isAgent: Boolean = false,
+    val feed: List<HavenFeedCodec.FeedLine>? = null,
+)
+
+/** Where the room session currently stands. */
+sealed interface ShoutboxStatus {
+    data object Idle : ShoutboxStatus
+
+    /** Building the XMTP client / waiting on the wallet signature. */
+    data object Connecting : ShoutboxStatus
+
+    /** XMTP ready, Gun presence live, waiting for a group (leader/window). */
+    data object WaitingForGroup : ShoutboxStatus
+
+    /** Attached to the room group and streaming. */
+    data class Joined(val groupId: String) : ShoutboxStatus
+
+    /** No wallet identity connected — the room needs one to join XMTP. */
+    data object NoWallet : ShoutboxStatus
+
+    data class Error(val message: String) : ShoutboxStatus
+}
+
+data class ShoutboxUiState(
+    val status: ShoutboxStatus = ShoutboxStatus.Idle,
+    val roomUrl: String = ShoutboxProtocol.DEFAULT_ROOM_URL,
+    val messages: List<ShoutboxMessage> = emptyList(),
+)
+
+/**
+ * The direct-to-room chat session: wallet-keyed XMTP identity, GunDB
+ * presence + group-window discovery over the relay websocket, leader
+ * election / group creation per the desktop Clippy rules, attach + stream.
+ *
+ * The room works with no standing agent present — agents are ordinary
+ * members the leader seats; nothing here depends on any of them answering.
+ */
+interface ShoutboxRepository {
+    val state: StateFlow<ShoutboxUiState>
+
+    /** Idempotent: starts the session when none is running. */
+    suspend fun connect()
+
+    /** Ends the session: presence offline, streams cancelled, socket closed. */
+    suspend fun disconnect()
+
+    /** Sends [text] to the room group. No-op when not joined. */
+    suspend fun send(text: String)
+}

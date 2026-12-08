@@ -50,6 +50,7 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val KEEP_BASE = "cache.keep_unlocked"
         private const val ONLY_HELD_BASE = "feed.only_held"
         private const val MEDIA_KINDS_BASE = "feed.media_kinds"
+        private const val ROOM_URL_BASE = "xmtp.room_url"
         private const val FOC_NETWORK_KEY = "foc.network"
         private const val FOC_NETWORK_CALIBRATION = "calibration"
         private const val FOC_NETWORK_MAINNET = "mainnet"
@@ -81,6 +82,9 @@ class SettingsRepositoryImpl @Inject constructor(
         scopedFlow(QUOTA_BASE, DEFAULT_QUOTA_BYTES) { it.toLongOrNull() }
 
     // Application-wide, not per identity: plain unscoped key, and clearFor() below must not remove it.
+    override val shoutboxRoomUrl: Flow<String> =
+        scopedFlow(ROOM_URL_BASE, DEFAULT_SHOUTBOX_ROOM_URL) { it.takeIf { s -> s.isNotBlank() } }
+
     override val focNetwork: Flow<FocChain?> =
         context.settingsDataStore.data.map { prefs ->
             when (prefs[stringPreferencesKey(FOC_NETWORK_KEY)]) {
@@ -149,6 +153,11 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setCacheTtlDays(days: Int) = write(TTL_BASE, days.toString())
 
     override suspend fun setKeepUnlocked(enabled: Boolean) = write(KEEP_BASE, enabled.toString())
+
+    override suspend fun setShoutboxRoomUrl(url: String) {
+        val clean = url.trim()
+        write(ROOM_URL_BASE, clean.ifEmpty { DEFAULT_SHOUTBOX_ROOM_URL })
+    }
 
     override suspend fun setOnlyHeldInFeed(enabled: Boolean) = write(ONLY_HELD_BASE, enabled.toString())
 

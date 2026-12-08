@@ -5,6 +5,9 @@ import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.domain.MediaKind
 import kotlinx.coroutines.flow.Flow
 
+/** The public room web3-desktop defaults to — the app's default shoutbox room. */
+const val DEFAULT_SHOUTBOX_ROOM_URL: String = "https://shoutbox.pinme.dev/default"
+
 interface SettingsRepository {
     /** Bytes, or `AUTOMATIC_QUOTA` (0) for "size automatically" — the default. */
     val cacheQuotaBytes: Flow<Long>
@@ -41,6 +44,19 @@ interface SettingsRepository {
      * silently empty someone's library.
      */
     val enabledChains: Flow<Set<HavenChain>>
+
+    /**
+     * The XMTP shoutbox room URL this wallet's chats resolve to. Per-wallet
+     * scoped like the feed settings. Defaults to the public web3-desktop
+     * room; normalization (scheme/host/path rules) happens at use in
+     * core-xmtp's ShoutboxProtocol, so the stored value may be raw user input.
+     * Defaulted here so lightweight fakes need not implement it.
+     */
+    val shoutboxRoomUrl: Flow<String>
+        get() = kotlinx.coroutines.flow.flowOf(DEFAULT_SHOUTBOX_ROOM_URL)
+
+    /** Stores [url] verbatim (trimmed); blank resets to the default room. */
+    suspend fun setShoutboxRoomUrl(url: String) = Unit
 
     suspend fun setCacheQuotaBytes(bytes: Long)
     suspend fun setCacheTtlDays(days: Int)
