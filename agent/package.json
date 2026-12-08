@@ -1,0 +1,21 @@
+{
+  "name": "haven-xmtp-agent",
+  "version": "0.1.0",
+  "description": "Haven XMTP agent: answers feed/ask queries over XMTP, judging every item by the sender wallet's holdings. Unlocked items ship full metadata; locked items ship media type only.",
+  "private": true,
+  "type": "module",
+  "main": "dist/src/agent.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/src/agent.js",
+    "test": "tsc -p tsconfig.json && node --test dist/test/"
+  },
+  "dependencies": {
+    "@xmtp/node-sdk": "6.1.1",
+    "viem": "2.21.19"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.5.0"
+  }
+}
