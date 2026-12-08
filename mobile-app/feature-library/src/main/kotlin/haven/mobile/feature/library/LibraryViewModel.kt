@@ -43,8 +43,6 @@ enum class LibraryCategory(val label: String, val kind: MediaKind?) {
     FILE("Files", MediaKind.FILE),
 }
 
-enum class LibraryLayout { GRID, LIST }
-
 /**
  * Everything the screen draws, in one object.
  *
@@ -67,7 +65,6 @@ sealed interface LibraryUiState {
         val counts: Map<LibraryCategory, Int>,
         val query: String,
         val category: LibraryCategory,
-        val layout: LibraryLayout,
         val offlineOnly: Boolean,
         /** True only for a refresh the user asked for (pull / refresh button). */
         val isRefreshing: Boolean,
@@ -95,7 +92,6 @@ sealed interface LibraryUiState {
 internal data class Filters(
     val query: String,
     val category: LibraryCategory,
-    val layout: LibraryLayout,
     val offlineOnly: Boolean = false,
     val hiddenIds: Set<String> = emptySet(),
     val showHidden: Boolean = false,
@@ -103,7 +99,7 @@ internal data class Filters(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class LibraryViewModel(
+class LibraryViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val walletSession: WalletSession,
     private val havenAol: HavenAol,
@@ -111,33 +107,11 @@ class LibraryViewModel(
     private val havenCipher: HavenCipher,
     private val aesKeyCache: AesKeyCache,
     private val hiddenItems: HiddenItemsStore,
-    private val unlockedStore: UnlockedStore = UnlockedStore.NoOp,
+    private val unlockedStore: UnlockedStore,
 ) : ViewModel() {
-
-    @Inject
-    constructor(
-        mediaRepository: MediaRepository,
-        walletSession: WalletSession,
-        havenAol: HavenAol,
-        havenCache: HavenCache,
-        havenCipher: HavenCipher,
-        aesKeyCache: AesKeyCache,
-        hiddenItems: HiddenItemsStore,
-        unlockedStore: UnlockedStore,
-    ) : this(
-        mediaRepository = mediaRepository,
-        walletSession = walletSession,
-        havenAol = havenAol,
-        havenCache = havenCache,
-        havenCipher = havenCipher,
-        aesKeyCache = aesKeyCache,
-        hiddenItems = hiddenItems,
-        unlockedStore = unlockedStore,
-    )
 
     private val query = MutableStateFlow("")
     private val category = MutableStateFlow(LibraryCategory.ALL)
-    private val layout = MutableStateFlow(LibraryLayout.GRID)
     private val offlineOnly = MutableStateFlow(false)
     private val refreshing = MutableStateFlow(false)
     private val syncing = MutableStateFlow(false)
@@ -186,7 +160,7 @@ class LibraryViewModel(
             if (address == null) {
                 flowOf(null)
             } else {
-                mediaRepository.observeAccessible()
+                mediaRepository.observeFeed()
                     .catch { throwable ->
                         fatalError.value = throwable.message ?: "Could not read the local library"
                         emit(emptyList())
@@ -196,20 +170,19 @@ class LibraryViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     private val filters: StateFlow<Filters> =
-        combine(query, category, layout, offlineOnly, showHidden, hiddenIds) { args ->
+        combine(query, category, offlineOnly, showHidden, hiddenIds) { args ->
             @Suppress("UNCHECKED_CAST")
             Filters(
                 query = args[0] as String,
                 category = args[1] as LibraryCategory,
-                layout = args[2] as LibraryLayout,
-                offlineOnly = args[3] as Boolean,
-                showHidden = args[4] as Boolean,
-                hiddenIds = args[5] as Set<String>,
+                offlineOnly = args[2] as Boolean,
+                showHidden = args[3] as Boolean,
+                hiddenIds = args[4] as Set<String>,
             )
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
-            Filters("", LibraryCategory.ALL, LibraryLayout.GRID),
+            Filters("", LibraryCategory.ALL),
         )
 
     val uiState: StateFlow<LibraryUiState> =
@@ -246,7 +219,6 @@ class LibraryViewModel(
                     counts = countByCategory(items),
                     query = f.query,
                     category = f.category,
-                    layout = f.layout,
                     offlineOnly = f.offlineOnly,
                     isRefreshing = isRefreshing,
                     isSyncing = isSyncing,
@@ -313,10 +285,6 @@ class LibraryViewModel(
         category.value = value
     }
 
-    fun toggleLayout() {
-        layout.value = if (layout.value == LibraryLayout.GRID) LibraryLayout.LIST else LibraryLayout.GRID
-    }
-
     /** Hide an item the viewer confirmed is unavailable. Uses the same persisted hidden set. */
     fun hideUnavailableItem(id: String) {
         hideItem(id)
@@ -374,6 +342,10 @@ class LibraryViewModel(
 
     fun toggleSelection(id: String) {
         if (batch.value is SelectionBatch.Working) return
+        // Locked rows are not selectable: there is nothing to unlock or download for a
+        // wallet that does not hold the gate, and selecting one would only invite a
+        // signature that cannot succeed.
+        if (mirror.value?.firstOrNull { it.id == id }?.feedLocked == true) return
         if (!selecting.value) selecting.value = true
         selectedIds.value = if (id in selectedIds.value) {
             selectedIds.value - id
@@ -388,6 +360,7 @@ class LibraryViewModel(
      */
     fun checkItem(id: String) {
         if (batch.value is SelectionBatch.Working) return
+        if (mirror.value?.firstOrNull { it.id == id }?.feedLocked == true) return
         selecting.value = true
         if (id !in selectedIds.value) selectedIds.value = selectedIds.value + id
     }
@@ -406,7 +379,7 @@ class LibraryViewModel(
     fun selectAllVisible(visible: List<MediaItem>) {
         if (batch.value is SelectionBatch.Working) return
         selecting.value = true
-        selectedIds.value = visible.map { it.id }.toSet()
+        selectedIds.value = visible.filter { !it.feedLocked }.map { it.id }.toSet()
     }
 
     fun dismissBatch() {
@@ -421,7 +394,8 @@ class LibraryViewModel(
      * from the session key cache. Ungated rows need no key and are not counted.
      */
     fun unlockSelected(visible: List<MediaItem>) {
-        val targets = selectionTargets(visible, selectedIds.value).filter { it.isEncrypted }
+        val targets = selectionTargets(visible, selectedIds.value)
+            .filter { it.isEncrypted && !it.feedLocked }
         if (targets.isEmpty() || batch.value is SelectionBatch.Working) return
         if (walletSession.address.value == null) return
         viewModelScope.launch {
@@ -475,7 +449,8 @@ class LibraryViewModel(
      * with the key just fetched, so they later open with no unlock at all.
      */
     fun downloadSelected(visible: List<MediaItem>) {
-        val targets = selectionTargets(visible, selectedIds.value).filter { it.pieceRef != null }
+        val targets = selectionTargets(visible, selectedIds.value)
+            .filter { it.pieceRef != null && !it.feedLocked }
         if (targets.isEmpty() || batch.value is SelectionBatch.Working) return
         if (walletSession.address.value == null) return
         viewModelScope.launch {
@@ -640,7 +615,25 @@ internal fun failedNamesSuffix(names: List<String>): String =
 internal fun selectionTargets(items: List<MediaItem>, ids: Set<String>): List<MediaItem> =
     items.filter { it.id in ids }
 
-/** Pure so it can be tested without Room, a wallet, or a coroutine dispatcher. */
+/** The media-type label a locked row may be searched by — the one fact a locked row shows. */
+internal fun MediaKind.feedTypeLabel(): String = when (this) {
+    MediaKind.VIDEO -> "Video"
+    MediaKind.AUDIO -> "Audio"
+    MediaKind.IMAGE -> "Image"
+    MediaKind.DOCUMENT -> "Document"
+    MediaKind.FILE -> "File"
+}
+
+/**
+ * Pure so it can be tested without Room, a wallet, or a coroutine dispatcher.
+ *
+ * The feed is sequential, newest first: block height leads (every row has one, locked
+ * rows included), resolved creation date breaks ties for rows that carry one.
+ *
+ * Search is lock-aware: an unlocked row matches on title, description or piece CID; a
+ * locked row matches only on its media type. Matching a locked title would leak it one
+ * yes/no at a time — the same oracle the redacted card exists to close.
+ */
 internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaItem> {
     val kind = filters.category.kind
     val needle = filters.query.trim().lowercase()
@@ -649,12 +642,18 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
         .filter { !filters.offlineOnly || it.isOnDevice() }
         .filter { filters.showHidden || it.id !in filters.hiddenIds }
         .filter { item ->
-            needle.isEmpty() ||
+            needle.isEmpty() || if (item.feedLocked) {
+                item.kind.feedTypeLabel().lowercase().contains(needle)
+            } else {
                 item.title.lowercase().contains(needle) ||
-                item.description?.lowercase()?.contains(needle) == true ||
-                item.pieceRef?.pieceCid?.lowercase()?.contains(needle) == true
+                    item.description?.lowercase()?.contains(needle) == true ||
+                    item.pieceRef?.pieceCid?.lowercase()?.contains(needle) == true
+            }
         }
-        .sortedByDescending { it.createdAt }
+        .sortedWith(
+            compareByDescending<MediaItem> { it.createdAtBlock ?: Long.MIN_VALUE }
+                .thenByDescending { it.createdAt },
+        )
         .toList()
 }
 

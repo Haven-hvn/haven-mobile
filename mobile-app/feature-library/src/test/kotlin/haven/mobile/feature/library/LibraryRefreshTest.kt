@@ -1,6 +1,7 @@
 package haven.mobile.feature.library
 
 import haven.mobile.core.cache.HavenCache
+import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.CachedChapter
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.crypto.AesKeyCache
@@ -64,6 +65,7 @@ class LibraryRefreshTest {
             havenCipher = mockk<HavenCipher>(relaxed = true),
             aesKeyCache = AesKeyCache(),
             hiddenItems = hidden,
+            unlockedStore = UnlockedStore.NoOp,
         )
         collectScope = CoroutineScope(mainDispatcher)
         collectScope.launch { viewModel.uiState.collect {} }

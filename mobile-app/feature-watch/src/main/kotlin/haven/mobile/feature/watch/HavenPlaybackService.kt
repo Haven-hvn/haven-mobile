@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
@@ -21,8 +22,10 @@ import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
  * The player is created here and handed to the UI through a `MediaController`, so there is exactly one
  * player: no risk of a screen and a service both holding one and fighting over the audio focus.
  *
- * Only ever plays local files — the staged, already-decrypted content — so nothing here touches the
- * network and nothing leaves the device.
+ * Plays local files — the staged, already-decrypted content — and `havenfee://` streams,
+ * whose bytes are range-decrypted by [FeeDataSource] from a foc seekable piece this
+ * process already holds a lease on. Nothing here fetches metadata or leaves the device:
+ * retrieval stays inside foc, decryption inside the registered session.
  */
 @OptIn(UnstableApi::class)
 class HavenPlaybackService : MediaSessionService() {
@@ -38,6 +41,9 @@ class HavenPlaybackService : MediaSessionService() {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
         val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(FeeRoutingDataSourceFactory()),
+            )
             .setRenderersFactory(renderersFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()

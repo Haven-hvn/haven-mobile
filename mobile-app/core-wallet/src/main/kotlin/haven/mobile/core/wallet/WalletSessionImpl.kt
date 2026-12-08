@@ -564,6 +564,151 @@ class WalletSessionImpl @Inject constructor(
         }
     }
 
+    override suspend fun signMessage(message: String): Result<String> = withContext(ioDispatcher) {
+        if (config.projectId.isBlank()) {
+            return@withContext Result.failure(WalletError.AppKitNotInitialized)
+        }
+        val activeAddr = address.value
+        val liveAddr = try { AppKit.getAccount()?.address } catch (_: Exception) { null }
+        if (activeAddr == null || !IdentityAddress.same(liveAddr, activeAddr)) {
+            return@withContext Result.failure(WalletError.NotLive)
+        }
+        val addr = liveAddr ?: return@withContext Result.failure(WalletError.NotLive)
+        if (message.isBlank()) return@withContext Result.failure(WalletError.InvalidSignatureFormat)
+
+        // personal_sign params are [hexMessage, address] (EIP-191 prefixed by the wallet).
+        // Chain 1 is the generic identity chain XMTP signs on; the approved session's
+        // presets include mainnet, so this never needs a per-chain session.
+        val hexMessage = message.toByteArray(Charsets.UTF_8)
+            .joinToString(prefix = "0x", separator = "") { "%02x".format(it.toInt() and 0xFF) }
+        val params = JSONArray().apply {
+            put(hexMessage)
+            put(addr)
+        }.toString()
+        val request = Request(method = "personal_sign", params = params, chainId = "eip155:1")
+
+        try {
+            diag("SIGNMSG: requesting personal_sign — addr=$addr bytes=${message.length}")
+            val signature = awaitWalletResponse(request, "SIGNMSG").trim()
+            if (!signature.startsWith("0x") || (signature.length != 132 && signature.length != 130) ||
+                !signature.matches(Regex("^0x[0-9a-fA-F]{130,132}$"))
+            ) {
+                return@withContext Result.failure(WalletError.InvalidSignatureFormat)
+            }
+            Result.success(signature)
+        } catch (e: Exception) {
+            when (e) {
+                is WalletError -> Result.failure(e)
+                else -> Result.failure(WalletError.SigningFailed(signFailureMessage(e, 1L)))
+            }
+        }
+    }
+
+    /**
+     * Sends one wallet request and awaits its JSON-RPC result, swapping in a
+     * response-capturing delegate for the round-trip (AppKit holds a single delegate)
+     * and restoring the session-lifecycle delegate afterwards — the same dance
+     * [signTypedDataV4] performs inline. Lifecycle events arriving mid-sign are
+     * forwarded exactly as the base delegate handles them.
+     */
+    private suspend fun awaitWalletResponse(request: Request, tag: String): String {
+        try {
+            return kotlinx.coroutines.withTimeout(120_000) {
+            suspendCancellableCoroutine<String> { cont ->
+                val forwarding = object : AppKit.ModalDelegate {
+                    override fun onSessionApproved(s: Modal.Model.ApprovedSession) {
+                        diag("$tag DELEGATE: onSessionApproved")
+                        val approvedAddr = try { AppKit.getAccount()?.address } catch (e: Exception) {
+                            diagError("$tag: getAccount after approve failed", e); null
+                        }
+                        if (approvedAddr != null) scope.launch { activate(approvedAddr) }
+                    }
+
+                    override fun onSessionRejected(s: Modal.Model.RejectedSession) {
+                        diag("$tag DELEGATE: onSessionRejected")
+                    }
+
+                    override fun onSessionUpdate(s: Modal.Model.UpdatedSession) {
+                        val updatedAddr = try { AppKit.getAccount()?.address } catch (_: Exception) { null }
+                        scope.launch { if (updatedAddr != null) activate(updatedAddr) else _isLive.value = false }
+                    }
+
+                    override fun onSessionEvent(s: Modal.Model.SessionEvent) {}
+                    override fun onSessionExtend(s: Modal.Model.Session) {}
+                    override fun onSessionDelete(s: Modal.Model.DeletedSession) {
+                        diag("$tag DELEGATE: onSessionDelete — clearing")
+                        scope.launch { _isLive.value = false }
+                    }
+
+                    override fun onSessionRequestResponse(response: Modal.Model.SessionRequestResponse) {
+                        diag("$tag: received response topic=${response.topic.take(10)}...")
+                        when (val result = response.result) {
+                            is Modal.Model.JsonRpcResponse.JsonRpcResult -> {
+                                val sig = result.result as? String
+                                if (sig != null && cont.isActive) cont.resume(sig)
+                            }
+                            is Modal.Model.JsonRpcResponse.JsonRpcError -> {
+                                diag("$tag: received JsonRpcError code=${result.code} msg=${result.message}")
+                                if (cont.isActive) {
+                                    cont.resumeWithException(Exception("${result.code}: ${result.message}"))
+                                }
+                            }
+                        }
+                    }
+
+                    override fun onProposalExpired(p: Modal.Model.ExpiredProposal) { diag("$tag DELEGATE: onProposalExpired") }
+                    override fun onRequestExpired(r: Modal.Model.ExpiredRequest) {
+                        diag("$tag DELEGATE: onRequestExpired")
+                        if (cont.isActive) cont.resumeWithException(Exception("Request expired"))
+                    }
+
+                    override fun onConnectionStateChange(s: Modal.Model.ConnectionState) {
+                        diag("$tag DELEGATE: relay ${if (s.isAvailable) "online" else "offline"}")
+                    }
+
+                    override fun onError(error: Modal.Model.Error) {
+                        diagError("$tag: delegate onError", error.throwable)
+                        if (cont.isActive) cont.resumeWithException(error.throwable)
+                    }
+                }
+                try {
+                    AppKit.setDelegate(forwarding)
+                } catch (e: Exception) {
+                    diagError("$tag: setDelegate threw", e)
+                    if (cont.isActive) cont.resumeWithException(e)
+                    return@suspendCancellableCoroutine
+                }
+                try {
+                    AppKit.request(
+                        request = request,
+                        onSuccess = { sent ->
+                            val requestId = when (sent) {
+                                is SentRequestResult.WalletConnect -> sent.requestId
+                                is SentRequestResult.Coinbase -> Long.MIN_VALUE
+                            }
+                            diag("$tag: request sent requestId=$requestId — waiting for wallet")
+                        },
+                        onError = { err ->
+                            diagError("$tag: AppKit.request onError", err)
+                            if (cont.isActive) cont.resumeWithException(err)
+                        },
+                    )
+                } catch (e: Exception) {
+                    diagError("$tag: AppKit.request threw", e)
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+                cont.invokeOnCancellation { diag("$tag: cancelled") }
+            }
+            }
+        } finally {
+            try {
+                registerSessionDelegate()
+            } catch (_: Exception) {
+            }
+            diag("$tag: base delegate restored")
+        }
+    }
+
     override suspend fun sendTransaction(to: String, data: String, chainId: Long, valueHex: String): Result<String> =
         withContext(Dispatchers.IO) {
             val addr = try {

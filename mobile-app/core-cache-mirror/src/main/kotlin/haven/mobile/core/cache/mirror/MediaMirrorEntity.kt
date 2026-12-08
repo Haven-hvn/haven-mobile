@@ -52,4 +52,9 @@ data class MediaMirrorEntity(
     val creatorHandle: String? = null,
     // Added in schema v3: the creator address the attestation binding check needs.
     val creatorAddress: String? = null,
+    // Added in schema v5: whether the connected wallet could open this item at the last
+    // refresh (its own upload, or a gate its holdings satisfy). The feed keeps every
+    // catalogue row and derives the lock from this (`isEncrypted && !accessible`); the
+    // accessible-only queries filter on it, exactly as the pre-feed mirror behaved.
+    val accessible: Boolean = false,
 )

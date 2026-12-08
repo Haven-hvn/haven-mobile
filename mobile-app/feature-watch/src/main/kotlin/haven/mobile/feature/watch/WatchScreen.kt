@@ -208,6 +208,15 @@ fun WatchScreen(
                             progress = content.progress,
                         )
 
+                        // Seekable FEE streaming (video): the player range-decrypts from
+                        // the foc piece while it downloads; there is no staged file yet.
+                        is ContentState.Streaming -> PlayerViewer(
+                            media = media,
+                            streamUri = content.uri,
+                            walletAddress = walletAddress,
+                            diagnostics = diagnostics,
+                        )
+
                         // Only reachable when the item has no drip facts to show the sheet with.
                         is ContentState.LockedDrip -> ErrorState(
                             title = "Not unlocked yet",
@@ -308,11 +317,16 @@ fun WatchScreen(
 @Composable
 private fun PlayerViewer(
     media: MediaItem,
-    file: File,
+    file: File? = null,
+    streamUri: Uri? = null,
     walletAddress: String? = null,
     diagnostics: List<String> = emptyList(),
 ) {
-    val controller by rememberPlaybackController(file)
+    val controller by if (streamUri != null) {
+        rememberPlaybackController(streamUri = streamUri)
+    } else {
+        rememberPlaybackController(file = checkNotNull(file) { "PlayerViewer needs a file or a stream URI" })
+    }
 
     // Video floats over whatever the user opens next; audio does not need a window, it just keeps
     // playing through the service.

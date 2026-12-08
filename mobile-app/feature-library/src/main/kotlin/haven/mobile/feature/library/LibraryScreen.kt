@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -22,11 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LibraryAddCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SearchOff
-import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -34,7 +29,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -65,12 +59,11 @@ import haven.mobile.core.design.component.ErrorState
 import haven.mobile.core.design.component.HavenSearchField
 import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.LibrarySkeleton
+import haven.mobile.core.design.component.LockedMediaCard
 import haven.mobile.core.design.component.MediaCard
-import haven.mobile.core.design.component.MediaRow
 import haven.mobile.core.domain.WATCH_UNAVAILABLE_NOTICE_KEY
 import haven.mobile.core.domain.WatchUnavailableNotice
 import haven.mobile.core.domain.artworkFileFor
-import haven.mobile.core.domain.captionLine
 import haven.mobile.core.domain.signDisclosureBatchBody
 import haven.mobile.core.domain.UNAVAILABLE_NOTICE_MILLIS
 import haven.mobile.core.domain.unavailableReturnMessage
@@ -80,14 +73,16 @@ import haven.mobile.feature.identity.IdentityViewModel
 import kotlinx.coroutines.delay
 
 /**
- * The library.
+ * The feed.
  *
- * Reads one stream (the Room mirror), so it behaves the same on a train as on wifi. The header
- * is fixed and only the collection scrolls, which is what keeps search and the kind filters
- * reachable in a list of hundreds.
+ * One sequential scroll of the whole catalogue, newest first. The wallet's holdings
+ * decide how much of an entry may be shown: unlocked entries render as full media cards,
+ * locked entries as [LockedMediaCard] — media type only, no title or artwork, because
+ * none of that is theirs to see until they hold the gate asset.
  *
- * Grid is the default: these are media items, and a 16:9 plate tells you more at a glance than a
- * row of text. List is one tap away for people who want density and full CIDs.
+ * Reads one stream (the Room mirror), so it behaves the same on a train as on wifi. The
+ * header is fixed and only the feed scrolls, which is what keeps search and the kind
+ * filters reachable in a catalogue of hundreds.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,7 +92,6 @@ fun LibraryScreen(
     identityViewModel: IdentityViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val walletAddress by viewModel.walletAddress.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
     var showIdentitySwitcher by remember { mutableStateOf(false) }
     val unavailableNotice by viewModel.unavailableNotice.collectAsState()
@@ -187,20 +181,6 @@ fun LibraryScreen(
                                 },
                             )
                         }
-                    }
-                    IconButton(onClick = { viewModel.toggleLayout() }) {
-                        Icon(
-                            imageVector = if (ready.layout == LibraryLayout.GRID) {
-                                Icons.Default.ViewList
-                            } else {
-                                Icons.Default.GridView
-                            },
-                            contentDescription = if (ready.layout == LibraryLayout.GRID) {
-                                "Switch to list view"
-                            } else {
-                                "Switch to grid view"
-                            },
-                        )
                     }
                 }
                 IconButton(
@@ -312,13 +292,9 @@ fun LibraryScreen(
                 when {
                     state.totalCount == 0 -> EmptyState(
                         icon = Icons.Default.LibraryAddCheck,
-                        title = "Nothing to read yet",
-                        // You join a community and that is how you read — so the fix for an empty
-                        // library is a community, not a retry button.
-                        body = "Your library is everything the communities you belong to have " +
-                            "published. Join one and its archive appears here.",
-                        actionLabel = "Find a community",
-                        onAction = { navController.navigate("collections") },
+                        title = "Nothing published yet",
+                        body = "The feed is the whole public catalogue, newest first. " +
+                            "Nothing has been published to it yet — pull to refresh.",
                     )
 
                     state.items.isEmpty() -> EmptyState(
@@ -341,8 +317,7 @@ fun LibraryScreen(
                         },
                     )
 
-                    state.layout == LibraryLayout.GRID -> LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 168.dp),
+                    else -> LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = HavenSpacing.gutter,
@@ -350,46 +325,25 @@ fun LibraryScreen(
                             top = HavenSpacing.md,
                             bottom = HavenSpacing.xxl,
                         ),
-                        horizontalArrangement = Arrangement.spacedBy(HavenSpacing.md),
                         verticalArrangement = Arrangement.spacedBy(HavenSpacing.md),
                     ) {
                         items(items = state.items, key = { it.id }) { item ->
-                            MediaCard(
-                                item = item,
-                                onClick = {
-                                    if (state.selecting) viewModel.toggleSelection(item.id)
-                                    else navController.navigate("watch/${item.id}")
-                                },
-                                onLongClick = { viewModel.checkItem(item.id) },
-                                selected = if (state.selecting) item.id in state.selectedIds else null,
-                                keyReady = item.id in state.keyReadyIds,
-                                artworkFile = artworkFileFor(LocalContext.current.cacheDir, item.id),
-                            )
-                        }
-                    }
-
-                    else -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = HavenSpacing.xxl),
-                    ) {
-                        items(items = state.items, key = { it.id }) { item ->
-                            MediaRow(
-                                item = item,
-                                onClick = {
-                                    if (state.selecting) viewModel.toggleSelection(item.id)
-                                    else navController.navigate("watch/${item.id}")
-                                },
-                                onLongClick = { viewModel.checkItem(item.id) },
-                                selected = if (state.selecting) item.id in state.selectedIds else null,
-                                caption = item.captionLine(walletAddress),
-                                keyReady = item.id in state.keyReadyIds,
-                                artworkFile = artworkFileFor(LocalContext.current.cacheDir, item.id),
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = HavenSpacing.gutter),
-                                thickness = HavenSpacing.hairline,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                            )
+                            if (item.feedLocked) {
+                                // Type only — by construction there is no title to show.
+                                LockedMediaCard(kind = item.kind)
+                            } else {
+                                MediaCard(
+                                    item = item,
+                                    onClick = {
+                                        if (state.selecting) viewModel.toggleSelection(item.id)
+                                        else navController.navigate("watch/${item.id}")
+                                    },
+                                    onLongClick = { viewModel.checkItem(item.id) },
+                                    selected = if (state.selecting) item.id in state.selectedIds else null,
+                                    keyReady = item.id in state.keyReadyIds,
+                                    artworkFile = artworkFileFor(LocalContext.current.cacheDir, item.id),
+                                )
+                            }
                         }
                     }
                 }

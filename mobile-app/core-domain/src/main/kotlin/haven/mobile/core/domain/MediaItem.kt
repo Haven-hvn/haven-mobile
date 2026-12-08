@@ -68,4 +68,26 @@ data class MediaItem(
      * (a display name), which takes over the handle slot. The binding check needs the address.
      */
     val creatorAddress: String? = null,
+
+    /**
+     * Feed lock state for this wallet: true when the item is encrypted and the connected
+     * wallet does not hold what its gate asks for (and did not publish it). A locked item is
+     * present in the feed — the catalogue is public — but nothing of its metadata may be
+     * shown: no title, description, artwork, owner, size or dates, only its [kind].
+     *
+     * Derived at mirror-write time by [feedLockedFor]; the default is unlocked so fixtures
+     * and ungated items need not say so. The watch screen refuses a locked item outright,
+     * so this flag is a presentation rule enforced at the viewer too, not just the feed.
+     */
+    val feedLocked: Boolean = false,
 )
+
+/**
+ * The one lock rule for the feed: encrypted content the wallet cannot open is locked.
+ * Ungated content is never locked (there is nothing to hold), and neither is the wallet's
+ * own work nor anything under a gate it satisfies — the caller folds those into
+ * [accessible] before asking. Fail-closed: an encrypted item whose gate could not be
+ * evaluated lands here as not accessible, hence locked.
+ */
+fun feedLockedFor(isEncrypted: Boolean, accessible: Boolean): Boolean =
+    isEncrypted && !accessible

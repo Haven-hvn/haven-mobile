@@ -22,7 +22,7 @@ dependencies {
     implementation(project(":core-domain"))
     implementation("com.google.dagger:hilt-android:2.60.1")
     ksp("com.google.dagger:hilt-compiler:2.60.1")
-    implementation("io.github.haven-hvn:ic-crypto-fee:0.2.0")
+    implementation("io.github.haven-hvn:ic-crypto-fee:0.3.0")
     implementation("com.jakewharton.timber:timber:5.0.1")
     implementation(libs.kotlinx.coroutines)
     testImplementation(libs.junit)

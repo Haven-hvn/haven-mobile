@@ -70,7 +70,7 @@ android {
         }
     }
 
-    // Required by io.github.haven-hvn:foc-cache:0.5.1 (declares core library
+    // Required by io.github.haven-hvn:foc-cache:0.8.0 (declares core library
     // desugaring in its AAR metadata). Source/target compat comes from the
     // haven.android.application convention plugin; only the flag is set here.
     compileOptions {

@@ -28,8 +28,22 @@ interface MediaDao {
      * shown". Includes entities that have since expired on Arkiv, which is deliberate (FR-CACHE-3):
      * the dapp keeps showing them, cached, rather than making them vanish.
      */
-    @Query("SELECT * FROM media_items ORDER BY createdAt DESC")
+    @Query("SELECT * FROM media_items WHERE accessible = 1 ORDER BY createdAt DESC")
     fun observeAccessible(): Flow<List<MediaMirrorEntity>>
+
+    /**
+     * The whole mirrored catalogue, newest first — the feed.
+     *
+     * Every row the last refresh saw, locked or not: the catalogue is public, and the lock
+     * (derived from `accessible` in the mapper) is what decides how much of a row may be
+     * shown. Block height leads because locked rows carry no resolved creation date — the
+     * scan leaves them at epoch — while every row carries its block.
+     */
+    @Query(
+        "SELECT * FROM media_items " +
+            "ORDER BY COALESCE(createdAtBlock, -1) DESC, createdAt DESC",
+    )
+    fun observeFeed(): Flow<List<MediaMirrorEntity>>
 
     @Query("SELECT * FROM media_items WHERE id = :id")
     fun observeItem(id: String): Flow<MediaMirrorEntity?>

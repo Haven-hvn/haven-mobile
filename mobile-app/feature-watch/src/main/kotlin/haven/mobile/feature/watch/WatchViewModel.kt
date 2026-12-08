@@ -81,6 +81,15 @@ sealed interface ContentState {
      */
     data class Ready(val file: File) : ContentState
 
+    /**
+     * Seekable FEE streaming in progress: the player range-decrypts chunks from a foc
+     * seekable piece (Songbook gold design) instead of waiting for a whole staged file.
+     * [uri] is a `havenfee://stream/<pieceCid>` handle the playback service resolves
+     * through [FeeStreamRegistry]. Video only for now — audio's queue/chapters/artwork
+     * read from the staged file, so audio keeps the single-pass staged path.
+     */
+    data class Streaming(val uri: Uri, val pieceCid: String) : ContentState
+
     data class Failed(val code: String, val message: String) : ContentState
 
     /**
@@ -178,7 +187,10 @@ class WatchViewModel @Inject constructor(
     val uiState: StateFlow<WatchUiState> = combine(itemId, item, content) { id, media, contentState ->
         when {
             id == null -> WatchUiState.Loading
-            media == null -> WatchUiState.NotFound
+            // A feed-locked item is not this wallet's to open — and its metadata is not
+            // theirs either, so deep links and stale queues land on the same generic
+            // not-found screen as a missing item instead of rendering its title.
+            media == null || media.feedLocked -> WatchUiState.NotFound
             else -> WatchUiState.Ready(item = media, content = contentState)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), WatchUiState.Loading)
@@ -224,6 +236,16 @@ class WatchViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
+            if (media.feedLocked) {
+                // Backstop for the uiState mapping above: never stage, sign for, or
+                // disclose anything about an item this wallet cannot open.
+                content.value = ContentState.Failed(
+                    code = "LOCKED",
+                    message = "This item is locked for the connected wallet.",
+                )
+                logStage("failed code=LOCKED id=${media.id}")
+                return@launch
+            }
             if (media.isEncrypted && !hasUnlockKey(media)) {
                 // No wallet, no signature to ask for: say so now instead of
                 // letting the reader tap "Sign to open" into a failure.
@@ -282,7 +304,7 @@ class WatchViewModel @Inject constructor(
                 // but note the encrypted branch above still ran, so a gated
                 // file reaches its save button only via the disclosure.
             } else {
-                stage(media)
+                stage(media, allowStreaming = true)
             }
         }
     }
@@ -310,7 +332,7 @@ class WatchViewModel @Inject constructor(
     /** Explicit consent from the disclosure — the only path that may pop the wallet. */
     fun unlock(media: MediaItem) {
         if (content.value !is ContentState.NeedsSignature) return
-        viewModelScope.launch { stage(media) }
+        viewModelScope.launch { stage(media, allowStreaming = true) }
     }
 
     /** Staged file, unlocked store, or session gate key — any hit means no signature needed. */
@@ -331,7 +353,10 @@ class WatchViewModel @Inject constructor(
      * Runs the pipeline and returns the staged file, publishing each stage as it goes. Both the
      * viewer and SAF export await this same call rather than starting parallel copies of the work.
      */
-    private suspend fun stage(media: MediaItem): Result<File> {
+    private suspend fun stage(media: MediaItem, allowStreaming: Boolean = false): Result<File> {
+        if (media.feedLocked) {
+            return fail("LOCKED", "This item is locked for the connected wallet.")
+        }
         (content.value as? ContentState.Ready)?.let { return Result.success(it.file) }
         logStage("start id=${media.id} encrypted=${media.isEncrypted}")
 
@@ -375,25 +400,41 @@ class WatchViewModel @Inject constructor(
             key = acquireKey(media, piece).getOrElse { return Result.failure(it) }
         }
 
-        // Stage 2: Ensure the raw CAR piece is cached in HavenCache independently of decryption,
-        // so a later cancellation or failure never discards downloaded bytes.
         val expectedBytes = media.sizeBytes ?: piece.size.takeIf { it > 0 }
         val contentKey = key
+
+        // Stage 1.5: seekable FEE streaming for video (Songbook gold design). When the
+        // piece is not cached yet and the blob is a Scheme 2 (ALG_STREAM) FEE blob with a
+        // declared plaintext length, foc's demand-prioritized seekable transfer can serve
+        // the head, a trailing container index, and the playhead on demand while the rest
+        // downloads and verifies in the background — the player decrypts only the chunks
+        // it reads ([FeeDataSource]) instead of waiting for a whole plaintext file.
+        // Anything that cannot open this way falls through to the staged path below.
+        // Export never streams: it needs a real file (allowStreaming is false there).
+        if (allowStreaming && contentKey != null && media.kind == MediaKind.VIDEO &&
+            !havenCache.exists(piece.pieceCid)
+        ) {
+            tryFeeStream(media, piece, contentKey)?.let { uri ->
+                content.value = ContentState.Streaming(uri, piece.pieceCid)
+                logStage("streaming id=${media.id} uri=$uri")
+                return Result.success(STREAMING_PLACEHOLDER_FILE)
+            }
+            logStage("fee streaming unavailable id=${media.id}, staging instead")
+        }
+
+        // Stage 2: Materialize playable plaintext in a single live pass: foc-cache's
+        // fanout emits the piece's contiguous prefix while the transfer runs
+        // (streamLive), decryption and the spool write consume it as it arrives, and
+        // foc still verifies/installs the whole piece before reporting completion —
+        // no fetch-then-stream two-pass, and a later failure never discards the
+        // downloaded bytes foc has already installed.
         val fetchStage = if (contentKey != null) UnlockStage.STREAMING else UnlockStage.LOADING
         if (!havenCache.exists(piece.pieceCid)) {
             content.value = fetchStartedState()
-            havenCache.fetch(piece).getOrElse { throwable ->
-                val failure = throwable.toStageFailure("This item could not be fetched.")
-                logStage("fetch failed id=${media.id} code=${failure.code} msg=${failure.message}")
-                content.value = failure
-                return Result.failure(throwable)
-            }
         }
-
-        // Stage 3: Materialize playable plaintext from HavenCache into UnlockedStore or PlaintextSpool.
         var cipherBytes = 0L
         var plainBytes = 0L
-        val ciphertext = havenCache.stream(piece).onEach { cipherBytes += it.size }.stripCarContainer()
+        val ciphertext = havenCache.streamLive(piece).onEach { cipherBytes += it.size }.stripCarContainer()
         val plaintext = if (contentKey == null) {
             ciphertext
         } else {
@@ -673,6 +714,56 @@ class WatchViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Opens [media] for seekable FEE streaming playback (video, Scheme 2 blobs only):
+     * foc's demand-prioritized seekable piece in, [ProgressiveCarFeeRangeSource] over it,
+     * the FEE envelope parsed and the CEK unwrapped exactly once into a shared
+     * [StreamingSession] the playback service borrows per open. Returns the
+     * `havenfee://` URI to play, or null when streaming cannot open (not seekable, no
+     * declared plaintext length, piece already cached whole) so the caller falls back
+     * to the staged-file path. Mirrors Songbook's `sessionPreparation`.
+     */
+    private suspend fun tryFeeStream(
+        media: MediaItem,
+        piece: cloud.filecoin.foc.cache.PieceRef,
+        contentKey: ByteArray,
+    ): Uri? = withContext(Dispatchers.IO) {
+        runCatching {
+            val byteSource = havenCache.openSeekablePiece(piece) ?: return@runCatching null
+            val source = ProgressiveCarFeeRangeSource(byteSource)
+            try {
+                val env = dev.ic.kotlin.crypto.fee.Fee.readEnvelope(source)
+                val plaintextLength = env.plaintextLengthLong
+                    ?: throw IllegalStateException("FEE envelope declares no plaintext length")
+                require(env.alg == dev.ic.kotlin.crypto.fee.Fee.ALG_STREAM) {
+                    "not a seekable Scheme 2 blob"
+                }
+                // Tag 96 wraps the CEK with the KEK; tag 16 uses the key directly as CEK.
+                val cek = if (env.tag == FEE_TAG_ENCRYPT) env.unwrapCek(contentKey) else contentKey.copyOf()
+                val session = StreamingSession(
+                    recordKey = media.id,
+                    pieceCid = piece.pieceCid,
+                    source = source,
+                    envelope = env,
+                    cek = cek,
+                    lengthBytes = plaintextLength,
+                    pieceSource = byteSource,
+                    onVerifiedComplete = {
+                        // The seekable transfer verified and installed the whole piece in
+                        // the background: refresh residency like the staged path does.
+                        viewModelScope.launch { runCatching { mediaRepository.noteAccessed(media.id) } }
+                    },
+                )
+                FeeStreamRegistry.register(session)
+            } catch (e: Exception) {
+                runCatching { source.close() }
+                throw e
+            }
+        }.onFailure { throwable ->
+            logStage("fee stream open failed id=${media.id}: ${throwable.message}")
+        }.getOrNull()
+    }
+
     /** Publish a terminal failure and hand the same reason back to the caller. */
     private fun fail(code: String, message: String): Result<File> {
         logStage("failed code=$code msg=$message")
@@ -681,6 +772,17 @@ class WatchViewModel @Inject constructor(
     }
 
     private companion object {
+        /** FEE envelope tag whose CEK is wrapped with the key (KEK); other tags use the key as CEK. */
+        const val FEE_TAG_ENCRYPT = 96L
+
+        /**
+         * Returned by [stage] when seekable streaming started instead of a staged file:
+         * the real playable handle is the `havenfee://` URI in [ContentState.Streaming],
+         * never this path. Playback callers (`prepare`/`unlock`) ignore the result;
+         * export passes `allowStreaming = false` and always gets a real file.
+         */
+        val STREAMING_PLACEHOLDER_FILE = File("")
+
         const val STOP_TIMEOUT_MS = 5_000L
         const val COPY_BUFFER_BYTES = 64 * 1024
         /** How many pipeline lines the failure screen can show. */

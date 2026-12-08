@@ -54,12 +54,15 @@ import kotlin.coroutines.resumeWithException
 @OptIn(UnstableApi::class)
 @Composable
 internal fun rememberPlaybackController(
-    file: File,
+    file: File? = null,
     queue: List<QueueTrack> = emptyList(),
+    streamUri: android.net.Uri? = null,
 ): State<MediaController?> {
     val context = LocalContext.current
+    val itemUri = streamUri ?: android.net.Uri.fromFile(checkNotNull(file) { "file or streamUri required" })
+    val identity = itemUri.toString()
 
-    return produceState<MediaController?>(initialValue = null, file.absolutePath) {
+    return produceState<MediaController?>(initialValue = null, identity) {
         val token = SessionToken(context, ComponentName(context, HavenPlaybackService::class.java))
         val controller = runCatching {
             MediaController.Builder(context, token).buildAsync().await()
@@ -72,12 +75,11 @@ internal fun rememberPlaybackController(
             // every expand. The desired paths cover the whole queue (global shuffle spans albums),
             // not just the single file this screen was opened for.
             val desiredPaths = (queue.map { it.filePath }.takeIf { it.isNotEmpty() }
-                ?: listOf(file.absolutePath)).toSet()
+                ?: listOf(itemUri.path ?: identity)).toSet()
             val currentPath = controller.currentMediaItem?.localConfiguration?.uri?.path
             val alreadyPlayingThisItem = controller.mediaItemCount > 0 && currentPath in desiredPaths
             if (!alreadyPlayingThisItem) {
-                val uri = android.net.Uri.fromFile(file)
-                controller.setMediaItem(ExoMediaItem.fromUri(uri))
+                controller.setMediaItem(ExoMediaItem.fromUri(itemUri))
                 controller.prepare()
                 controller.playWhenReady = true
             }

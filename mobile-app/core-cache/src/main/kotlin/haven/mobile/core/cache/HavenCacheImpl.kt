@@ -36,7 +36,7 @@ import javax.inject.Singleton
  *  3. translate foc failures into the app's [HavenError] taxonomy.
  *
  * **Content integrity is foc's job, per ref.** The catalog is mixed: gated records carry
- * PieceCIDv2 (`bafkzcib…`) while clear records are IPFS-only (`bafkre…`). foc-cache 0.5.1's
+ * PieceCIDv2 (`bafkzcib…`) while clear records are IPFS-only (`bafkre…`). foc-cache 0.8.0's
  * `verificationMode` is `WHEN_PIECE_CID_V2` below, so v2 pieces are FRC-0069-verified while
  * IPFS-only refs retrieve without a commitment check (HTTP/range/length checks still apply).
  * Nothing verifies in this layer itself.
@@ -142,6 +142,10 @@ class HavenCacheImpl @Inject constructor(
         requireFocCache().stream(ref).collect { chunk -> emit(chunk) }
     }.flowOn(Dispatchers.IO)
 
+    override fun streamLive(ref: PieceRef): Flow<ByteArray> = flow {
+        requireFocCache().streamLive(ref).collect { chunk -> emit(chunk) }
+    }.flowOn(Dispatchers.IO)
+
     override suspend fun file(ref: PieceRef, transform: PieceTransform?): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching { requireFocCache().file(ref, transform) }
@@ -158,6 +162,28 @@ class HavenCacheImpl @Inject constructor(
     override suspend fun exists(pieceCid: String): Boolean = withContext(Dispatchers.IO) {
         runCatching { requireFocCache().exists(pieceCid) }.getOrDefault(false)
     }
+
+    override suspend fun openStreamed(ref: PieceRef): StreamedPieceHandle? =
+        withContext(Dispatchers.IO) {
+            if (runCatching { requireFocCache().exists(ref.pieceCid) }.getOrDefault(false)) {
+                return@withContext null
+            }
+            val wallet = walletSession.address.value?.lowercase() ?: return@withContext null
+            val dir = File(File(context.cacheDir, "streaming"), wallet).apply { mkdirs() }
+            // A leftover .part from an earlier session was appended without a completion
+            // marker, so its length cannot be trusted as a valid prefix; start it over.
+            val part = File(dir, "${ref.pieceCid}.part").apply { if (exists()) delete() }
+            val piece = StreamedPieceFile(part)
+            StreamedPieceHandle(piece, part)
+        }
+
+    override suspend fun openSeekablePiece(ref: PieceRef): PieceByteSource? =
+        withContext(Dispatchers.IO) {
+            if (runCatching { requireFocCache().exists(ref.pieceCid) }.getOrDefault(false)) {
+                return@withContext null
+            }
+            SeekablePieceSource(requireFocCache().openSeekable(ref))
+        }
 
     override suspend fun fetch(ref: PieceRef): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching { requireFocCache().fetch(ref) }

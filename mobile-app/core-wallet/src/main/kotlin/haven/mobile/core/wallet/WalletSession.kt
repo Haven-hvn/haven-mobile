@@ -65,6 +65,16 @@ interface WalletSession {
     suspend fun signTypedDataV4(json: String, chainId: Long): Result<String>
 
     /**
+     * Personal-signs ([personal_sign]) the UTF-8 [message] with the live wallet and
+     * returns the `0x`-prefixed 65-byte signature. This is the identity proof XMTP's
+     * `SigningKey` needs: the SDK signs its authentication strings with it and verifies
+     * recovery against the connected address. Default failure so fakes/tests that never
+     * sign a message need not implement it.
+     */
+    suspend fun signMessage(message: String): Result<String> =
+        Result.failure(UnsupportedOperationException("signMessage not supported by this session"))
+
+    /**
      * Submits a contract call through the connected wallet (`eth_sendTransaction`).
      * The wallet signs and broadcasts; [Result] holds the tx hash on success.
      */

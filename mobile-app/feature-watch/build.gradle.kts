@@ -19,6 +19,8 @@ dependencies {
     implementation(project(":core-cache-mirror"))
     implementation(project(":core-collections"))
     implementation(project(":core-wallet"))
+    // FeeDataSource range-decrypts seekable FEE (Scheme 2) streams for video.
+    implementation("io.github.haven-hvn:ic-crypto-fee:0.3.0")
     // Pipeline transitions go to the log and the diagnostics trail.
     implementation("com.jakewharton.timber:timber:5.0.1")
     implementation(libs.okhttp)

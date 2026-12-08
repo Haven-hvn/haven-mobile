@@ -131,7 +131,6 @@ class LibraryFilterTest {
     ) = Filters(
         query = query,
         category = category,
-        layout = LibraryLayout.GRID,
         offlineOnly = offlineOnly,
         hiddenIds = hiddenIds,
         showHidden = showHidden,
@@ -150,6 +149,30 @@ class LibraryFilterTest {
     }
 
     @Test
+    fun `a locked item is never matched by its title`() {
+        // Locked rows show their media type only, so search must not become a title
+        // oracle: the title needle finds nothing, the type label finds the row.
+        val locked = item(id = "L", title = "Secret screening", kind = MediaKind.VIDEO, day = 6, locked = true)
+        val open = item(id = "O", title = "Secret picnic", kind = MediaKind.VIDEO, day = 5)
+        val both = listOf(locked, open)
+        assertEquals(listOf("O"), applyFilters(both, filters(query = "secret")).map { it.id })
+        // The type label finds the locked row; the open row's title has no "video" in it.
+        assertEquals(
+            listOf("L"),
+            applyFilters(both, filters(query = "video")).map { it.id },
+        )
+    }
+
+    @Test
+    fun `block height leads the feed order, date breaks ties`() {
+        // Locked rows carry no resolved date, so the block is the feed's clock.
+        val older = item(id = "a", title = "A", kind = MediaKind.VIDEO, day = 9, block = 100)
+        val newer = item(id = "b", title = "B", kind = MediaKind.VIDEO, day = 1, block = 200)
+        // Input order and dates both disagree with the blocks; blocks win.
+        assertEquals(listOf("b", "a"), applyFilters(listOf(older, newer), filters()).map { it.id })
+    }
+
+    @Test
     fun `hidden composes with category and query`() {
         val result = applyFilters(all, filters(hiddenIds = setOf("1"), query = "founding"))
         assertEquals(listOf("3"), result.map { it.id })
@@ -163,6 +186,8 @@ class LibraryFilterTest {
         day: Int,
         description: String? = null,
         cache: ContentCacheStatus = ContentCacheStatus.CACHED,
+        locked: Boolean = false,
+        block: Long? = null,
     ) = MediaItem(
         id = id,
         kind = kind,
@@ -174,7 +199,7 @@ class LibraryFilterTest {
         filenameHint = null,
         sizeBytes = 1_024,
         createdAt = Instant.parse("2026-01-0${day}T00:00:00Z"),
-        createdAtBlock = null,
+        createdAtBlock = block,
         expiresAtBlock = null,
         pieceRef = null,
         filecoinCid = null,
@@ -188,5 +213,6 @@ class LibraryFilterTest {
         arkivStatus = ArkivStatus.FRESH,
         contentCacheStatus = cache,
         lastAccessedAt = null,
+        feedLocked = locked,
     )
 }

@@ -34,6 +34,17 @@ interface MediaRepository {
     fun observeAccessible(): Flow<List<MediaItem>>
 
     /**
+     * The whole catalogue this wallet has seen, newest first — the feed.
+     *
+     * Unlike [observeAccessible], locked rows are present (with [MediaItem.feedLocked]
+     * set): the feed shows every published item and renders a locked one by media type
+     * alone. Residency and lock state are both resolved live/at refresh, never stored
+     * as presentation text, so a holdings change unlocks the row in place on the next
+     * refresh.
+     */
+    fun observeFeed(): Flow<List<MediaItem>> = observeAccessible()
+
+    /**
      * Resolve the wallet's communities, then page each archive into the mirror.
      *
      * Communities come from two places, unioned:

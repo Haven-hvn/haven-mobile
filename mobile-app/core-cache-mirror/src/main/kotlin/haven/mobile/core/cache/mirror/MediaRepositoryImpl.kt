@@ -113,7 +113,13 @@ class MediaRepositoryImpl @Inject constructor(
                     if (atBlock == null) atBlock = page.headBlock
                     val entities = page.items.map { item ->
                         item.copy(contentCacheStatus = resolveCacheStatus(item))
-                            .toMirrorEntity(walletAddress)
+                            // An owner listing is the wallet's own uploads under its own
+                            // address; anything else stays as last evaluated (locked until
+                            // a full feed refresh says otherwise).
+                            .toMirrorEntity(
+                                walletAddress,
+                                accessible = owner.equals(walletAddress, ignoreCase = true),
+                            )
                     }
                     allEntities.addAll(entities)
                     cursor = page.nextCursor
@@ -139,6 +145,17 @@ class MediaRepositoryImpl @Inject constructor(
      */
     override fun observeAccessible(): Flow<List<MediaItem>> {
         return getDatabase().mediaDao().observeAccessible().mapLatest { entities ->
+            val focOverride = settingsRepository.focNetwork.first()
+            entities.map { entity ->
+                val item = entity.toMediaItem(focOverride)
+                item.copy(contentCacheStatus = resolveCacheStatus(item))
+            }
+        }
+    }
+
+    /** The feed: every mirrored row, locked ones flagged. Same live residency as above. */
+    override fun observeFeed(): Flow<List<MediaItem>> {
+        return getDatabase().mediaDao().observeFeed().mapLatest { entities ->
             val focOverride = settingsRepository.focNetwork.first()
             entities.map { entity ->
                 val item = entity.toMediaItem(focOverride)
@@ -218,34 +235,46 @@ class MediaRepositoryImpl @Inject constructor(
                     item.owner.equals(walletAddress, ignoreCase = true) ||
                         item.gate?.gateKeyOrNull() in openableKeys
                 }.distinctBy { it.id }
+                val accessibleIds = accessible.map { it.id }.toSet()
 
-                if (openableKeys.isEmpty() && accessible.isEmpty()) {
-                    // Nothing to fetch is not a failure: a wallet that holds nothing yet has an empty
-                    // library, and the Communities screen is where that gets fixed. But nothing
-                    // fetched BECAUSE every call errored is an outage — fail with the first cause
-                    // so the screen says "couldn't reach" instead of rendering fake-empty.
-                    unreachableCauseOrNull(openableKeys.size, accessible.size, failures)?.let {
-                        return@withContext Result.failure(it)
-                    }
-                    // A clean, complete refresh that finds nothing accessible means access was
-                    // sold/revoked (or never held): prune the mirror so the library does not keep
-                    // listing content that will only fail at decrypt time.
-                    if (failures.isEmpty() && scan.complete) getDatabase().mediaDao().deleteAll()
-                    return@withContext Result.success(Unit)
+                // Nothing accessible is not by itself a failure — a wallet that holds nothing
+                // yet still gets the feed, every row locked. But nothing fetched BECAUSE every
+                // call errored is an outage: fail with the first cause so the screen says
+                // "couldn't reach" instead of rendering fake-empty.
+                unreachableCauseOrNull(openableKeys.size, accessible.size, failures)?.let {
+                    return@withContext Result.failure(it)
                 }
 
-                // Exact creation dates, resolved only for what is actually shown: the scan leaves
-                // them on epoch, and one block-header lookup per distinct block is spent here rather
-                // than on the whole catalogue.
-                val resolved = arkivClient.resolveCreatedAt(accessible)
-                persist(resolved, walletAddress)
+                // Exact creation dates, resolved only for what is actually shown unlocked: the
+                // scan leaves them on epoch, and one block-header lookup per distinct block is
+                // spent here rather than on the whole catalogue. Locked rows keep their block
+                // height (the feed's sort key) and no date — their metadata stays unread.
+                val resolvedById = if (accessible.isEmpty()) {
+                    emptyMap()
+                } else {
+                    arkivClient.resolveCreatedAt(accessible).associateBy { it.id }
+                }
+
+                // ── The feed: the whole scan, locked where this wallet cannot open ──────────
+                // Every live catalogue row is mirrored. `accessible` (the pre-feed library set)
+                // is stored alongside, so observeAccessible keeps its old meaning for the
+                // screens that still want only what this wallet can open, while the feed
+                // derives each row's lock as `isEncrypted && !accessible`.
+                val feedItems = scan.items.distinctBy { it.id }.map { item ->
+                    val base = resolvedById[item.id] ?: item
+                    base.copy(feedLocked = haven.mobile.core.domain.feedLockedFor(
+                        isEncrypted = base.isEncrypted,
+                        accessible = base.id in accessibleIds,
+                    ))
+                }
+                persist(feedItems, walletAddress, accessibleIds)
 
                 // Prune only on a fully clean, complete refresh: any failure, or a scan that hit its
                 // page cap (an incomplete view of the catalogue), leaves the old mirror intact rather
                 // than mistaking a partial read for revoked access.
                 if (failures.isEmpty() && scan.complete) {
                     val dao = getDatabase().mediaDao()
-                    val stale = staleMirrorIds(dao.getAllIds(), resolved.map { it.id })
+                    val stale = staleMirrorIds(dao.getAllIds(), feedItems.map { it.id })
                     if (stale.isNotEmpty()) {
                         dao.deleteByIds(stale)
                         getDatabase().chapterDao().deleteForAlbums(stale)
@@ -261,10 +290,15 @@ class MediaRepositoryImpl @Inject constructor(
     }
 
     /** Write-through, with each item's residency resolved against the content cache. */
-    private suspend fun persist(items: List<MediaItem>, walletAddress: String) {
+    private suspend fun persist(
+        items: List<MediaItem>,
+        walletAddress: String,
+        accessibleIds: Set<String>,
+    ) {
         if (items.isEmpty()) return
         val entities = items.map { item ->
-            item.copy(contentCacheStatus = resolveCacheStatus(item)).toMirrorEntity(walletAddress)
+            item.copy(contentCacheStatus = resolveCacheStatus(item))
+                .toMirrorEntity(walletAddress, accessible = item.id in accessibleIds)
         }
         getDatabase().mediaDao().insertAll(entities)
     }
@@ -288,9 +322,13 @@ class MediaRepositoryImpl @Inject constructor(
                 val result = arkivClient.getMedia(id)
                 val item = result.getOrElse { return@withContext Result.failure(it) }
                     ?: return@withContext Result.success(Unit)
+                // A single-row refresh cannot re-evaluate holdings for the whole catalogue;
+                // keep the row's last known access verdict (fail-closed: unknown is locked
+                // until the next full refresh re-evaluates it).
+                val knownAccessible = getDatabase().mediaDao().observeItem(id).first()?.accessible
                 val entity = item.copy(
                     contentCacheStatus = resolveCacheStatus(item),
-                ).toMirrorEntity(walletAddress)
+                ).toMirrorEntity(walletAddress, accessible = knownAccessible ?: false)
                 getDatabase().mediaDao().insertAll(listOf(entity))
                 Result.success(Unit)
             } catch (e: HavenError) {
@@ -385,7 +423,10 @@ class MediaRepositoryImpl @Inject constructor(
         }
     }
 
-    private fun MediaItem.toMirrorEntity(walletAddress: String): MediaMirrorEntity {
+    private fun MediaItem.toMirrorEntity(
+        walletAddress: String,
+        accessible: Boolean,
+    ): MediaMirrorEntity {
         return MediaMirrorEntity(
             id = id,
             kind = kind.name,
@@ -425,6 +466,7 @@ class MediaRepositoryImpl @Inject constructor(
             durationSeconds = durationSeconds,
             creatorHandle = creatorHandle,
             creatorAddress = creatorAddress,
+            accessible = accessible,
         )
     }
 
@@ -479,6 +521,12 @@ class MediaRepositoryImpl @Inject constructor(
             durationSeconds = durationSeconds,
             creatorHandle = creatorHandle,
             creatorAddress = creatorAddress,
+            // The lock is derived, never stored as text: encrypted + not accessible at the
+            // last refresh. Ungated rows are never locked whatever `accessible` holds.
+            feedLocked = haven.mobile.core.domain.feedLockedFor(
+                isEncrypted = isEncrypted,
+                accessible = accessible,
+            ),
         )
     }
 
