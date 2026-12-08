@@ -1,5 +1,7 @@
 package haven.mobile.feature.library
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,6 +72,7 @@ import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.WATCH_UNAVAILABLE_NOTICE_KEY
 import haven.mobile.core.domain.WatchUnavailableNotice
 import haven.mobile.core.domain.artworkFileFor
+import haven.mobile.core.domain.shareUrl
 import haven.mobile.core.domain.signDisclosureBatchBody
 import haven.mobile.core.domain.UNAVAILABLE_NOTICE_MILLIS
 import haven.mobile.core.domain.unavailableReturnMessage
@@ -379,6 +382,7 @@ fun LibraryScreen(
                                     },
                                 )
                             } else {
+                                val context = LocalContext.current
                                 MediaCard(
                                     item = item,
                                     onClick = {
@@ -388,8 +392,9 @@ fun LibraryScreen(
                                     onLongClick = { viewModel.checkItem(item.id) },
                                     selected = if (state.selecting) item.id in state.selectedIds else null,
                                     onToggleFavourite = { viewModel.toggleFavourite(item.id) },
+                                    onShareClick = { shareMediaItem(context, item) },
                                     keyReady = item.id in state.keyReadyIds,
-                                    artworkFile = artworkFileFor(LocalContext.current.cacheDir, item.id),
+                                    artworkFile = artworkFileFor(context.cacheDir, item.id),
                                 )
                             }
                         }
@@ -438,6 +443,21 @@ private fun NavController.openTradingFor(item: MediaItem) {
         }
 
         LockedUnlockTarget.Communities -> switchTab("collections")
+    }
+}
+
+/**
+ * Hands the item's dapp link (`/watch?v=<entityKey>`, see [shareUrl]) to the system
+ * share sheet — the same handoff Watch's share button makes. A cancelled chooser is
+ * not an error worth surfacing.
+ */
+private fun shareMediaItem(context: Context, item: MediaItem) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, item.shareUrl())
+    }
+    runCatching {
+        context.startActivity(Intent.createChooser(send, "Share"))
     }
 }
 

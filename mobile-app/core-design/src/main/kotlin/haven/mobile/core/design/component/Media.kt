@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -182,6 +183,11 @@ fun MediaCard(
      * corner to the selection checkbox while selecting.
      */
     onToggleFavourite: (() -> Unit)? = null,
+    /**
+     * Share button under the heart; null hides it. Hands the caller the tap — the
+     * library wires it to the system share sheet with the item's dapp link.
+     */
+    onShareClick: (() -> Unit)? = null,
 ) {
     val pressModifier = if (onLongClick != null) {
         Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -262,7 +268,7 @@ fun MediaCard(
             }
             // Selection wins the corner while it lasts; otherwise the heart and status
             // chips stack here, heart first.
-            if (selected != null || onToggleFavourite != null || keyReady || attestation != null) {
+            if (selected != null || onToggleFavourite != null || onShareClick != null || keyReady || attestation != null) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -277,6 +283,9 @@ fun MediaCard(
                                 isFavourite = item.isFavourite,
                                 onToggle = onToggleFavourite,
                             )
+                        }
+                        if (onShareClick != null) {
+                            ShareButton(onClick = onShareClick)
                         }
                         if (keyReady) {
                             KeyStatusChip(compact = true)
@@ -312,6 +321,30 @@ fun FavouriteButton(
             imageVector = if (isFavourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             contentDescription = if (isFavourite) "Remove from favourites" else "Favourite",
             tint = if (isFavourite) MaterialTheme.colorScheme.error else Color.White,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+/**
+ * The share affordance: same scrim disc as the heart, under it in the corner stack.
+ * The button consumes its own taps; what it shares is the caller's business.
+ */
+@Composable
+fun ShareButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+            .size(40.dp)
+            .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Share,
+            contentDescription = "Share",
+            tint = Color.White,
             modifier = Modifier.size(22.dp),
         )
     }
