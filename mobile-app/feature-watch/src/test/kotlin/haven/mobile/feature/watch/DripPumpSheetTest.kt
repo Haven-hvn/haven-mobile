@@ -109,6 +109,32 @@ class DripPumpSheetTest {
     }
 
     @Test
+    fun `feed-locked drip premieres are not blocked from the pump sheet`() {
+        // The exception that lets a non-holder reach trading: the sheet is public
+        // premiere surface (the Launches tab already shows title and token), and it
+        // stages nothing. Every other feed-locked item still lands on NotFound.
+        val v4 = GateMetadata.V4(epochId = 1, marketCapTargetUsd = 5_000_000, wrappedKey = byteArrayOf(1), gateReference = "")
+        assertFalse(item(encryptionMetadata = v4, feedLocked = true).watchBlocked())
+
+        val sealed = GateMetadata.Sealed(version = 4, encryptedAesKey = "K", marketCapTarget = 12)
+        assertFalse(item(encryptionMetadata = sealed, feedLocked = true).watchBlocked())
+    }
+
+    @Test
+    fun `feed-locked non-drip items stay blocked`() {
+        val gate = TokenGate(chain = "eip155:8453", tokenAddress = "0x1111111111111111111111111111111111111111", threshold = 1.0)
+        assertTrue(item(gate = gate, feedLocked = true).watchBlocked())
+        assertTrue(item(feedLocked = true).watchBlocked())
+    }
+
+    @Test
+    fun `unlocked items are never blocked`() {
+        assertFalse(item().watchBlocked())
+        val v4 = GateMetadata.V4(epochId = 1, marketCapTargetUsd = 5_000_000, wrappedKey = byteArrayOf(1), gateReference = "")
+        assertFalse(item(encryptionMetadata = v4).watchBlocked())
+    }
+
+    @Test
     fun `shortAddress keeps short tokens intact`() {
         assertEquals("0xabc", shortAddress("0xabc"))
         assertEquals("0x123456…abcdef", shortAddress("0x1234567890abcdef"))
@@ -127,6 +153,7 @@ class DripPumpSheetTest {
         encryptionMetadata: GateMetadata? = null,
         cidEncryptionMetadata: GateMetadata? = null,
         gate: TokenGate? = null,
+        feedLocked: Boolean = false,
     ) = MediaItem(
         id = "1",
         kind = MediaKind.VIDEO,
@@ -152,5 +179,6 @@ class DripPumpSheetTest {
         arkivStatus = ArkivStatus.FRESH,
         contentCacheStatus = ContentCacheStatus.UNCACHED,
         lastAccessedAt = null,
+        feedLocked = feedLocked,
     )
 }

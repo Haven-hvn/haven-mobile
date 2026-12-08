@@ -26,14 +26,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.design.component.EmptyState
@@ -42,6 +46,7 @@ import haven.mobile.core.design.component.HavenSearchField
 import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.LibrarySkeleton
 import haven.mobile.core.design.component.MonoIdentifier
+import haven.mobile.core.domain.FEED_LAUNCH_QUERY_KEY
 import haven.mobile.core.domain.LaunchStage
 
 /**
@@ -60,6 +65,23 @@ fun LaunchesScreen(
     viewModel: LaunchesViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+
+    // A locked feed card's chest lands here with its gate token as the search: the reader
+    // cannot know a locked item's title, so the tab finds the launch they came to trade.
+    // Consumed once, then removed — returning to this tab later keeps whatever search the
+    // reader has since set for themselves.
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val savedStateHandle = currentEntry?.savedStateHandle
+    val feedQuery by remember(savedStateHandle) {
+        savedStateHandle?.getStateFlow<String?>(FEED_LAUNCH_QUERY_KEY, null)
+    }?.collectAsState() ?: remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(feedQuery, savedStateHandle) {
+        val query = feedQuery
+        if (!query.isNullOrBlank()) {
+            viewModel.setQuery(query)
+            savedStateHandle?.remove<String>(FEED_LAUNCH_QUERY_KEY)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         HavenTopBar(

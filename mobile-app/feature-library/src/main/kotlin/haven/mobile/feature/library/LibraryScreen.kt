@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.HavenTheme
@@ -63,6 +64,8 @@ import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.LibrarySkeleton
 import haven.mobile.core.design.component.LockedMediaCard
 import haven.mobile.core.design.component.MediaCard
+import haven.mobile.core.domain.FEED_LAUNCH_QUERY_KEY
+import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.WATCH_UNAVAILABLE_NOTICE_KEY
 import haven.mobile.core.domain.WatchUnavailableNotice
 import haven.mobile.core.domain.artworkFileFor
@@ -339,7 +342,17 @@ fun LibraryScreen(
                         items(items = state.items, key = { it.id }) { item ->
                             if (item.feedLocked) {
                                 // Type only — by construction there is no title to show.
-                                LockedMediaCard(kind = item.kind)
+                                // The chest (in the heart's corner) is the one way out:
+                                // trading, where buying the gate asset unlocks this row.
+                                // It yields while selecting, like the heart does.
+                                LockedMediaCard(
+                                    kind = item.kind,
+                                    onUnlockClick = if (state.selecting) {
+                                        null
+                                    } else {
+                                        { navController.openTradingFor(item) }
+                                    },
+                                )
                             } else {
                                 MediaCard(
                                     item = item,
@@ -370,6 +383,36 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * A locked card's chest: one same-tab switch to wherever this item's gate asset trades
+ * (see [lockedUnlockTarget]). For a drip premiere the Launches tab also receives the
+ * gate token as its search, handed over through the destination's saved-state handle —
+ * the same mechanism the viewer uses to return its unavailable notice here — because a
+ * reader facing a type-only locked card has no title to search by themselves.
+ */
+private fun NavController.openTradingFor(item: MediaItem) {
+    fun NavController.switchTab(route: String) {
+        navigate(route) {
+            popUpTo(graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    when (val target = item.lockedUnlockTarget()) {
+        is LockedUnlockTarget.Launches -> {
+            switchTab("launches")
+            val query = target.query
+            if (!query.isNullOrBlank()) {
+                runCatching { getBackStackEntry("launches") }.getOrNull()
+                    ?.savedStateHandle?.set(FEED_LAUNCH_QUERY_KEY, query)
+            }
+        }
+
+        LockedUnlockTarget.Communities -> switchTab("collections")
     }
 }
 

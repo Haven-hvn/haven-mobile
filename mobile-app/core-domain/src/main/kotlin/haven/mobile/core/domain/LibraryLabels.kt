@@ -6,6 +6,14 @@ import java.io.Serializable
 const val WATCH_UNAVAILABLE_NOTICE_KEY = "watch_unavailable_notice"
 
 /**
+ * Saved-state key carrying the gate-token search a locked feed card's chest hands the
+ * Launches tab: the reader does not know a locked item's title (by design), so the tab
+ * filters itself to that item's launch by token instead of making them hunt for it.
+ * Consumed (and removed) by Launches on first composition.
+ */
+const val FEED_LAUNCH_QUERY_KEY = "feed_launch_query"
+
+/**
  * How long the viewer shows an unavailable item before returning. Long enough
  * to read the notice once, short enough that the dead end does not feel like
  * another modal the reader has to dismiss.

@@ -195,8 +195,12 @@ class WatchViewModel @Inject constructor(
             id == null -> WatchUiState.Loading
             // A feed-locked item is not this wallet's to open — and its metadata is not
             // theirs either, so deep links and stale queues land on the same generic
-            // not-found screen as a missing item instead of rendering its title.
-            media == null || media.feedLocked -> WatchUiState.NotFound
+            // not-found screen as a missing item instead of rendering its title. The
+            // one exception is a drip premiere ([watchBlocked]): launches are public
+            // discovery — the Launches tab already shows their title and token to
+            // non-holders — and the pump sheet is where a non-holder comes to buy, so
+            // it renders for them while staging/refusal still applies everywhere else.
+            media == null || media.watchBlocked() -> WatchUiState.NotFound
             else -> WatchUiState.Ready(
                 item = media.copy(isFavourite = media.id in favourites),
                 content = contentState,
@@ -883,6 +887,15 @@ internal fun MediaItem.isExportable(): Boolean =
 
 /** Only `FILE` needs the save/open-with path; every other kind renders inline. */
 internal fun MediaKind.rendersInline(): Boolean = this != MediaKind.FILE
+
+/**
+ * Whether the viewer must refuse this item outright. Feed-locked items are refused
+ * except drip premieres, whose pump sheet (title, token and the in-app buy panel)
+ * is public trading surface — it stages and decrypts nothing, so letting a
+ * non-holder reach it leaks only what the Launches tab already publishes.
+ * [WatchViewModel.prepare] and staging keep their own feed-locked refusals regardless.
+ */
+internal fun MediaItem.watchBlocked(): Boolean = feedLocked && dripPump() == null
 
 /**
  * Only a confirmed unavailable piece may leave the viewer automatically.

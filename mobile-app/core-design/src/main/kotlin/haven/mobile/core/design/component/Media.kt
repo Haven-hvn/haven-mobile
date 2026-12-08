@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Checkbox
@@ -317,22 +318,54 @@ fun FavouriteButton(
 }
 
 /**
- * A locked feed entry, by construction: the only input is the media kind, so there is no
+ * The locked item's one affordance, sitting where the heart sits on an unlocked card
+ * (top-start corner, same scrim disc): a chest — press it and the caller takes the reader
+ * to trading, where buying what the gate asks for is how this chest opens. Null handler,
+ * no chest: the card is then purely declarative.
+ */
+@Composable
+fun UnlockButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+            .size(40.dp)
+            .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Inventory2,
+            contentDescription = "Buy to unlock",
+            tint = Color.White,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+/**
+ * A locked feed entry, by construction: the only data input is the media kind, so there is no
  * title, artwork, owner, size or date to leak — on the card, in semantics, or in a
  * screenshot. It says the media type and that it is locked, nothing else.
  *
- * Deliberately not clickable: a locked item has nowhere to go until the wallet holds
- * what its gate asks for, at which point the next refresh renders it as a normal card.
+ * The card itself is deliberately not clickable: a locked item has nowhere to go until the
+ * wallet holds what its gate asks for, at which point the next refresh renders it as a
+ * normal card. The one exception is [UnlockButton] in the heart's corner, shown only when
+ * the caller supplies [onUnlockClick] — a handler closure that binds the item's identity
+ * at the call site, so the card still receives (and can leak) nothing but the kind.
  */
 @Composable
 fun LockedMediaCard(
     kind: MediaKind,
     modifier: Modifier = Modifier,
+    onUnlockClick: (() -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .semantics(mergeDescendants = true) {
+            // Merged semantics only when there is no button to announce on its own;
+            // with the chest present it keeps its own focusable node and label.
+            .semantics(mergeDescendants = onUnlockClick == null) {
                 contentDescription = "Locked ${kind.label()}"
             },
         shape = MaterialTheme.shapes.medium,
@@ -372,6 +405,18 @@ fun LockedMediaCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+            // The chest takes the heart's corner (top-start) — the one place a reader
+            // already looks for the card's action button. It consumes its own taps; the
+            // rest of the card stays inert.
+            if (onUnlockClick != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(HavenSpacing.sm),
+                ) {
+                    UnlockButton(onClick = onUnlockClick)
                 }
             }
         }

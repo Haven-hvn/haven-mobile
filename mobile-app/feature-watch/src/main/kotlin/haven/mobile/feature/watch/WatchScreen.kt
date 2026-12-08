@@ -167,16 +167,22 @@ fun WatchScreen(
                 // Method 4 (gate_type 4): the chunk unlocks collectively when the gate token is
                 // pumped to its market-cap target. Sealed v4 stages go through the normal unlock
                 // (which checks the live cap before any signature) and show this sheet only while
-                // locked; legacy V4 shapes can never decrypt, so they always show it.
+                // locked; legacy V4 shapes can never decrypt, so they always show it. A
+                // feed-locked premiere (see watchBlocked) also lands here: the sheet is the
+                // trading surface where a non-holder buys in, and it stages nothing — prepare()
+                // below never runs for it.
                 val pump = media.dripPump(current = locked?.actual)
-                    ?.takeIf { !it.unlockable || locked != null }
+                    ?.takeIf { !it.unlockable || locked != null || media.feedLocked }
                 val walletAddress by viewModel.walletSession.address.collectAsState()
 
                 if (pump != null) {
                     DripPumpScreen(
                         media = media,
                         pump = pump,
-                        onRetry = { viewModel.retry(media) },
+                        // No retry for a feed-locked premiere: re-checking changes nothing
+                        // until a feed refresh re-evaluates holdings, which the sheet
+                        // cannot do — offering it would just spin back to this same page.
+                        onRetry = if (media.feedLocked) null else ({ viewModel.retry(media) }),
                         wallet = viewModel.walletSession,
                         walletAddress = walletAddress,
                     )
