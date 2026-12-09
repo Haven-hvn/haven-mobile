@@ -49,6 +49,7 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val CHAINS_BASE = "access.enabled_chains"
         private const val KEEP_BASE = "cache.keep_unlocked"
         private const val ONLY_HELD_BASE = "feed.only_held"
+        private const val HIDE_SEEN_BASE = "feed.hide_seen"
         private const val MEDIA_KINDS_BASE = "feed.media_kinds"
         private const val ROOM_URL_BASE = "xmtp.room_url"
         private const val FOC_NETWORK_KEY = "foc.network"
@@ -106,6 +107,9 @@ class SettingsRepositoryImpl @Inject constructor(
     override val onlyHeldInFeed: Flow<Boolean> =
         scopedFlow(ONLY_HELD_BASE, false) { it.toBooleanStrictOrNull() }
 
+    override val hideSeenInFeed: Flow<Boolean> =
+        scopedFlow(HIDE_SEEN_BASE, true) { it.toBooleanStrictOrNull() }
+
     override val feedMediaKinds: Flow<Set<MediaKind>> =
         walletSession.address.flatMapLatest { address ->
             val lower = address?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
@@ -160,6 +164,8 @@ class SettingsRepositoryImpl @Inject constructor(
     }
 
     override suspend fun setOnlyHeldInFeed(enabled: Boolean) = write(ONLY_HELD_BASE, enabled.toString())
+
+    override suspend fun setHideSeenInFeed(enabled: Boolean) = write(HIDE_SEEN_BASE, enabled.toString())
 
     override suspend fun setFeedMediaKinds(kinds: Set<MediaKind>) =
         write(MEDIA_KINDS_BASE, kinds.joinToString(SEPARATOR) { it.name })

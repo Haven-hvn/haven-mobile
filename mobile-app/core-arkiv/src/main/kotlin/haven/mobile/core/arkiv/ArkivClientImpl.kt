@@ -682,6 +682,18 @@ class ArkivClientImpl @Inject constructor(
         const val SERIES_LOOKUP_LIMIT = 5
         /** Sanity bound for `drip_idx`; anything past it is corrupt, not a late stage. */
         const val MAX_DRIP_INDEX = 100_000L
+        /**
+         * Board comments (`haven.board.post`, see `redhaven/arkiv/schema.md`): one grp query,
+         * paged like the catalogue scan but capped at [MAX_BOARD_PAGES]. Comments carry 7-day
+         * leases, so the live set is small; the cap keeps a busy day off the Arkiv budget
+         * (Songbook's board read uses the same bounds).
+         */
+        const val BOARD_POST_GROUP = "haven.board.post"
+        const val BOARD_POSTS_QUERY = "grp = str('haven.board.post')"
+        const val BOARD_PAGE_SIZE = 100
+        const val MAX_BOARD_PAGES = 5
+        /** Payloads are at most 128 KiB; this bounds what one comment can put on screen. */
+        const val MAX_COMMENT_CHARS = 20_000
         // HAVEN_GROUPS_QUERY lives at file scope: internal so the discovery scan it
         // drives pins without touching the network (see GateDiscoveryTest).
     }
@@ -817,6 +829,76 @@ class ArkivClientImpl @Inject constructor(
             }
         }
     }
+
+    override suspend fun listBoardPosts(): Result<List<BoardPostRecord>> {
+        notConfigured<List<BoardPostRecord>>()?.let { return it }
+        return withContext(Dispatchers.IO) {
+            try {
+                // One bounded paged walk of the board.post group. The mirror replaces its
+                // snapshot only on success, so a walk that stops at the page cap still yields
+                // the newest comments — better recent than none, and the next refresh resumes.
+                val postsByKey = LinkedHashMap<String, BoardPostRecord>()
+                var head: Long? = null
+                var cursor: String? = null
+                var pages = 0
+                do {
+                    val (items, next, pageHead) = queryPage(BOARD_POSTS_QUERY, BOARD_PAGE_SIZE, cursor, atBlock = null)
+                    for (row in items) {
+                        boardPostOrNull(row, pageHead ?: head)?.let { postsByKey.putIfAbsent(it.key, it) }
+                    }
+                    if (pageHead != null) head = pageHead
+                    cursor = next
+                    pages++
+                } while (cursor != null && pages < MAX_BOARD_PAGES)
+                Result.success(postsByKey.values.toList())
+            } catch (e: HavenError) {
+                Result.failure(e)
+            } catch (e: Exception) {
+                Result.failure(networkError("listBoardPosts", e))
+            }
+        }
+    }
+
+    /**
+     * One normalized row -> a board comment, or null when it is not a usable one.
+     *
+     * Defensive by design (Songbook's `BoardRecords` parity): redhaven's code was written
+     * without being run, so a missing `root_ref` means the comment cannot be placed anywhere
+     * and is skipped, expired rows drop against the page head, and the text shapes are read
+     * exactly as writers stamp them — payload `text.clear` for clear comments, `text.sealed`
+     * for member-sealed ones (this app shows those as sealed; it never unseals), `media` for
+     * an attachment it does not open. Internal so the parse pins without the network.
+     */
+    internal fun boardPostOrNull(row: JSONObject, headBlock: Long?): BoardPostRecord? = runCatching {
+        if (row.optString("grp", null) != BOARD_POST_GROUP) return null
+        val key = row.optString("key", null)?.takeIf { it.isNotEmpty() }?.lowercase() ?: return null
+        val rootRef = row.optString("root_ref", null)?.takeIf { it.isNotEmpty() }?.lowercase() ?: return null
+        val expiresAtBlock = if (row.has("expiresAtBlock") && !row.isNull("expiresAtBlock")) {
+            row.optLong("expiresAtBlock")
+        } else {
+            null
+        }
+        if (isExpired(expiresAtBlock, headBlock)) return null
+        val payload = row.optString("payloadJson", null)
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val textObject = payload?.optJSONObject("text")
+        val clear = textObject?.optString("clear", "")?.takeIf { it.isNotEmpty() }
+        val sealedText = textObject?.optString("sealed", "")?.takeIf { it.isNotEmpty() }
+        BoardPostRecord(
+            key = key,
+            rootRef = rootRef,
+            parentRef = row.optString("parent_ref", null)?.takeIf { it.isNotEmpty() }?.lowercase(),
+            author = row.optString("owner", "").lowercase(),
+            text = clear?.take(MAX_COMMENT_CHARS),
+            sealed = clear == null && sealedText != null,
+            hasMedia = payload?.optJSONObject("media") != null,
+            createdAtBlock = if (row.has("createdAtBlock") && !row.isNull("createdAtBlock")) {
+                row.optLong("createdAtBlock")
+            } else {
+                null
+            },
+        )
+    }.getOrNull()
 
     /**
      * Scan rows -> playable catalogue entries. Series headers are not media and are only used to

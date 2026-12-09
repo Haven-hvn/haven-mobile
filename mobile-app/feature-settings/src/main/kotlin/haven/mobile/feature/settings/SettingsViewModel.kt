@@ -42,6 +42,8 @@ data class SettingsUiState(
     val keepUnlocked: Boolean = false,
     /** The feed hides locked items; only what this wallet holds is shown. */
     val onlyHeldInFeed: Boolean = false,
+    /** The feed hides items already opened and not hearted. On by default. */
+    val hideSeenInFeed: Boolean = true,
     /** Media kinds the feed shows; every kind by default. */
     val feedMediaKinds: Set<MediaKind> = MediaKind.entries.toSet(),
     /** The XMTP shoutbox room URL; the public room by default. */
@@ -102,12 +104,13 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.focNetwork,
         settingsRepository.onlyHeldInFeed,
         settingsRepository.feedMediaKinds,
-    ) { prefs, foc, onlyHeld, kinds ->
-        FeedPreferences(prefs, foc, onlyHeld, kinds)
+        settingsRepository.hideSeenInFeed,
+    ) { prefs, foc, onlyHeld, kinds, hideSeen ->
+        FeedPreferences(prefs, foc, onlyHeld, kinds, hideSeen)
     }
 
     val uiState: StateFlow<SettingsUiState> =
-        combine(withFocNetwork, walletSession.address, transient, settingsRepository.shoutboxRoomUrl) { (prefs, foc, onlyHeld, kinds), address, t, roomUrl ->
+        combine(withFocNetwork, walletSession.address, transient, settingsRepository.shoutboxRoomUrl) { (prefs, foc, onlyHeld, kinds, hideSeen), address, t, roomUrl ->
             SettingsUiState(
                 walletAddress = address,
                 quotaBytes = prefs.quotaBytes,
@@ -115,6 +118,7 @@ class SettingsViewModel @Inject constructor(
                 clearOnDisconnect = prefs.clearOnDisconnect,
                 keepUnlocked = prefs.keepUnlocked,
                 onlyHeldInFeed = onlyHeld,
+                hideSeenInFeed = hideSeen,
                 feedMediaKinds = kinds,
                 shoutboxRoomUrl = roomUrl,
                 enabledChains = prefs.chains,
@@ -201,6 +205,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.setOnlyHeldInFeed(enabled)
             record("feed.only_held = $enabled")
+        }
+    }
+
+    fun setHideSeenInFeed(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setHideSeenInFeed(enabled)
+            record("feed.hide_seen = $enabled")
         }
     }
 
@@ -294,6 +305,7 @@ class SettingsViewModel @Inject constructor(
         val focNetwork: FocChain?,
         val onlyHeldInFeed: Boolean,
         val feedMediaKinds: Set<MediaKind>,
+        val hideSeenInFeed: Boolean,
     )
 
     private data class Preferences(

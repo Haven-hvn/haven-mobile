@@ -25,6 +25,17 @@ interface SettingsRepository {
     val onlyHeldInFeed: Flow<Boolean>
 
     /**
+     * Feed hides items this wallet already opened and did not heart. On by default:
+     * watched-and-unhearted is read, and the feed is what is next. Hearted items stay
+     * visible after opening. Defaulted here so lightweight fakes need not implement it.
+     */
+    val hideSeenInFeed: Flow<Boolean>
+        get() = kotlinx.coroutines.flow.flowOf(true)
+
+    /** Stores the hide-seen choice. */
+    suspend fun setHideSeenInFeed(enabled: Boolean) = Unit
+
+    /**
      * Which media kinds the feed shows. Defaults to every kind — the feed is the
      * whole catalogue unless the reader narrows it in Settings.
      *

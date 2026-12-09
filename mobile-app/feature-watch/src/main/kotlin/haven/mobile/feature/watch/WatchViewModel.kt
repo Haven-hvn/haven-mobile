@@ -12,7 +12,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.PlaintextSpool
 import haven.mobile.core.cache.UnlockedStore
+import haven.mobile.core.cache.mirror.BoardComment
 import haven.mobile.core.cache.mirror.FavouritesStore
+import haven.mobile.core.cache.mirror.SeenStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.collections.GateAccessChecker
 import haven.mobile.core.collections.gateKeyOrNull
@@ -78,16 +80,18 @@ sealed interface ContentState {
 
     /**
      * Staged, decrypted file in app-private storage. Viewers open it by path, so peak memory is a
-     * decoder's own buffers rather than the whole payload.
+     * decoder's own buffers rather than the whole payload. [presentationKind] is the kind the
+     * viewer should dispatch on: the catalogue kind, or the kind sniffed from the decrypted
+     * plaintext head when the catalogue could only say FILE (see MimeSniffer).
      */
-    data class Ready(val file: File) : ContentState
+    data class Ready(val file: File, val presentationKind: MediaKind? = null) : ContentState
 
     /**
      * Seekable FEE streaming in progress: the player range-decrypts chunks from a foc
      * seekable piece (Songbook gold design) instead of waiting for a whole staged file.
      * [uri] is a `havenfee://stream/<pieceCid>` handle the playback service resolves
-     * through [FeeStreamRegistry]. Video only for now — audio's queue/chapters/artwork
-     * read from the staged file, so audio keeps the single-pass staged path.
+     * through [FeeStreamRegistry]. Video and audio: audio plays as a single stream
+     * while its chapters/artwork materialize in the background once the piece verifies.
      */
     data class Streaming(val uri: Uri, val pieceCid: String) : ContentState
 
@@ -107,7 +111,17 @@ sealed interface ContentState {
 sealed interface WatchUiState {
     data object Loading : WatchUiState
     data object NotFound : WatchUiState
-    data class Ready(val item: MediaItem, val content: ContentState) : WatchUiState
+
+    /**
+     * [comments] are the read-only board comments under this item from the last refresh's
+     * snapshot, oldest first. Empty when nobody has commented — the screen then shows no
+     * comments section at all.
+     */
+    data class Ready(
+        val item: MediaItem,
+        val content: ContentState,
+        val comments: List<BoardComment> = emptyList(),
+    ) : WatchUiState
 }
 
 /**
@@ -141,6 +155,7 @@ class WatchViewModel @Inject constructor(
     private val aesKeyCache: AesKeyCache,
     private val mediaRepository: MediaRepository,
     private val favouritesStore: FavouritesStore,
+    private val seenStore: SeenStore,
     private val gateAccessChecker: GateAccessChecker,
     private val nowPlaying: NowPlayingRepository,
     private val playbackSession: PlaybackSession,
@@ -190,7 +205,18 @@ class WatchViewModel @Inject constructor(
     private val favouriteIds: StateFlow<Set<String>> = favouritesStore.favouriteIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
 
-    val uiState: StateFlow<WatchUiState> = combine(itemId, item, content, favouriteIds) { id, media, contentState, favourites ->
+    /** Read-only board comments under the open item, from the last refresh's snapshot. */
+    private val comments: StateFlow<List<BoardComment>> = itemId
+        .flatMapLatest { id ->
+            if (id == null) {
+                flowOf(emptyList())
+            } else {
+                mediaRepository.observeComments(id).catch { emit(emptyList()) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val uiState: StateFlow<WatchUiState> = combine(itemId, item, content, favouriteIds, comments) { id, media, contentState, favourites, commentsList ->
         when {
             id == null -> WatchUiState.Loading
             // A feed-locked item is not this wallet's to open — and its metadata is not
@@ -204,6 +230,7 @@ class WatchViewModel @Inject constructor(
             else -> WatchUiState.Ready(
                 item = media.copy(isFavourite = media.id in favourites),
                 content = contentState,
+                comments = commentsList,
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), WatchUiState.Loading)
@@ -424,19 +451,38 @@ class WatchViewModel @Inject constructor(
         val expectedBytes = media.sizeBytes ?: piece.size.takeIf { it > 0 }
         val contentKey = key
 
-        // Stage 1.5: seekable FEE streaming for video (Songbook gold design). When the
-        // piece is not cached yet and the blob is a Scheme 2 (ALG_STREAM) FEE blob with a
-        // declared plaintext length, foc's demand-prioritized seekable transfer can serve
-        // the head, a trailing container index, and the playhead on demand while the rest
-        // downloads and verifies in the background — the player decrypts only the chunks
-        // it reads ([FeeDataSource]) instead of waiting for a whole plaintext file.
-        // Anything that cannot open this way falls through to the staged path below.
+        // Stage 1.5: seekable FEE streaming for video and audio (Songbook gold design;
+        // Songbook's prepareStreaming has no kind gate either). When the piece is not
+        // cached yet and the blob is a Scheme 2 (ALG_STREAM) FEE blob with a declared
+        // plaintext length, foc's demand-prioritized seekable transfer can serve the
+        // head, a trailing container index, and the playhead on demand while the rest
+        // downloads and verifies in the background — the player decrypts only the
+        // chunks it reads ([FeeDataSource]) instead of waiting for a whole plaintext
+        // file. Anything that cannot open this way falls through to the staged path.
         // Export never streams: it needs a real file (allowStreaming is false there).
-        if (allowStreaming && contentKey != null && media.kind == MediaKind.VIDEO &&
+        if (allowStreaming && contentKey != null &&
+            (media.kind == MediaKind.VIDEO || media.kind == MediaKind.AUDIO) &&
             !havenCache.exists(piece.pieceCid)
         ) {
             tryFeeStream(media, piece, contentKey)?.let { uri ->
+                // No staged file backs this item: stream-only state for queue/shuffle
+                // tools (toggleAlbumShuffle no-ops on a null file), chapters/artwork
+                // arrive later from the verified piece.
+                currentMedia = media
+                currentFile = null
+                _chapters.value = emptyList()
+                // Seen the moment playback starts: the feed drops it unless hearted.
+                viewModelScope.launch { runCatching { seenStore.markSeen(media.id) } }
                 content.value = ContentState.Streaming(uri, piece.pieceCid)
+                nowPlaying.open(
+                    NowPlayingTrack(
+                        itemId = media.id,
+                        title = media.title,
+                        kind = media.kind,
+                        artworkPath = null,
+                        walletAddress = walletSession.address.value,
+                    ),
+                )
                 logStage("streaming id=${media.id} uri=$uri")
                 return Result.success(STREAMING_PLACEHOLDER_FILE)
             }
@@ -610,17 +656,42 @@ class WatchViewModel @Inject constructor(
     private suspend fun markReady(media: MediaItem, file: File): Result<File> {
         currentMedia = media
         currentFile = file
+        // Presentation kind: the catalogue kind wins whenever it identified the item.
+        // Only a FILE catalogue kind (mime and extension both failed — the `*.mp3.enc`
+        // case) falls back to sniffing the decrypted plaintext head we just staged.
+        // The bytes are downstream of GCM authentication, never ciphertext.
+        val effectiveKind = if (media.kind == MediaKind.FILE) {
+            val head = runCatching {
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(haven.mobile.core.domain.MimeSniffer.HEAD_BYTES)
+                    var offset = 0
+                    while (offset < buffer.size) {
+                        val read = input.read(buffer, offset, buffer.size - offset)
+                        if (read < 0) break
+                        offset += read
+                    }
+                    if (offset == buffer.size) buffer else buffer.copyOf(offset)
+                }
+            }.getOrDefault(ByteArray(0))
+            haven.mobile.core.domain.MimeSniffer.presentationKind(media.kind, head).also { sniffed ->
+                if (sniffed != MediaKind.FILE) {
+                    logStage("sniff id=${media.id} FILE->$sniffed mime=${haven.mobile.core.domain.MimeSniffer.sniffMime(head)}")
+                }
+            }
+        } else {
+            media.kind
+        }
         // Cue points ride out of staging with the file, same moment as the cover art: the
         // read is bounded to the ID3 tag region, so it costs one small sequential read even
         // on a full-album file. Parsed once per item — a new open resets [chapters] first.
-        _chapters.value = if (media.kind == MediaKind.AUDIO) {
+        _chapters.value = if (effectiveKind == MediaKind.AUDIO) {
             resolveChapters(media, file).also { chapters ->
                 logStage("chapters id=${media.id} n=${chapters.size}")
             }
         } else {
             emptyList()
         }
-        if (media.kind == MediaKind.AUDIO && _shuffleMode.value == ShuffleMode.OFF) {
+        if (effectiveKind == MediaKind.AUDIO && _shuffleMode.value == ShuffleMode.OFF) {
             // A cold open builds the album's natural queue. Publish it so a later collapse/expand
             // reconnects to this exact queue rather than rebuilding (and re-applying) it.
             publishQueue(
@@ -628,12 +699,12 @@ class WatchViewModel @Inject constructor(
                 buildAlbumQueue(albumTracks(media, file, _chapters.value), shuffled = false),
             )
         }
-        if (media.kind == MediaKind.VIDEO || media.kind == MediaKind.AUDIO) {
+        if (effectiveKind == MediaKind.VIDEO || effectiveKind == MediaKind.AUDIO) {
             // Cover art comes out of the media itself: an MP3 with an embedded picture
             // (ID3 APIC) publishes its cache path with the track, and the bar renders it.
             // Extracted once per item — the file is skipped when a previous open left it.
             // Video has no embedded still in this sense, so it keeps the glyph.
-            val artwork = if (media.kind == MediaKind.AUDIO) {
+            val artwork = if (effectiveKind == MediaKind.AUDIO) {
                 extractEmbeddedArtwork(file, artworkFileFor(appContext.cacheDir, media.id))
             } else {
                 null
@@ -642,13 +713,15 @@ class WatchViewModel @Inject constructor(
                 NowPlayingTrack(
                     itemId = media.id,
                     title = media.title,
-                    kind = media.kind,
+                    kind = effectiveKind,
                     artworkPath = artwork?.absolutePath,
                     walletAddress = walletSession.address.value,
                 ),
             )
         }
-        content.value = ContentState.Ready(file)
+        content.value = ContentState.Ready(file, effectiveKind)
+        // Seen once the item actually opened: the feed drops it unless hearted.
+        viewModelScope.launch { runCatching { seenStore.markSeen(media.id) } }
         return Result.success(file)
     }
 
@@ -772,7 +845,15 @@ class WatchViewModel @Inject constructor(
                     onVerifiedComplete = {
                         // The seekable transfer verified and installed the whole piece in
                         // the background: refresh residency like the staged path does.
-                        viewModelScope.launch { runCatching { mediaRepository.noteAccessed(media.id) } }
+                        // Audio also materializes its chapters/artwork from the verified
+                        // piece now (Songbook does the same after streaming starts), so
+                        // the track list appears without swapping the playing stream.
+                        viewModelScope.launch {
+                            runCatching { mediaRepository.noteAccessed(media.id) }
+                            if (media.kind == MediaKind.AUDIO) {
+                                runCatching { materializeStreamAudioExtras(media, piece) }
+                            }
+                        }
                     },
                 )
                 FeeStreamRegistry.register(session)
@@ -783,6 +864,46 @@ class WatchViewModel @Inject constructor(
         }.onFailure { throwable ->
             logStage("fee stream open failed id=${media.id}: ${throwable.message}")
         }.getOrNull()
+    }
+
+    /**
+     * Background materialization for a streaming audio item whose piece just verified:
+     * writes the plaintext file quietly (no [ContentState] churn — the stream keeps
+     * playing), then publishes chapters and cover art from it. The key comes from the
+     * session cache only: if it is gone, chapters simply never appear this open.
+     * Mirrors Songbook's post-stream `stage(request)` for chapters/artwork.
+     */
+    private suspend fun materializeStreamAudioExtras(
+        media: MediaItem,
+        piece: cloud.filecoin.foc.cache.PieceRef,
+    ) {
+        val keepUnlocked = havenCache.storesUnlocked()
+        val existing = (if (keepUnlocked) unlockedStore.find(piece.pieceCid) else null)
+            ?: plaintextSpool.find(piece.pieceCid)
+        val file = existing ?: withContext(Dispatchers.IO) {
+            val key = aesKeyCache.getSuspend(
+                haven.mobile.core.haven.aol.walletPieceKey(walletSession.address.value, piece.pieceCid),
+            ) ?: return@withContext null
+            val plaintext = havenCipher.decryptStream(
+                key,
+                havenCache.streamLive(piece).stripCarContainer(),
+                null,
+            )
+            (if (keepUnlocked) unlockedStore.write(piece.pieceCid, plaintext)
+            else plaintextSpool.write(piece.pieceCid, plaintext)).getOrNull()
+        } ?: return
+        _chapters.value = resolveChapters(media, file)
+        val artwork = extractEmbeddedArtwork(file, artworkFileFor(appContext.cacheDir, media.id))
+        nowPlaying.open(
+            NowPlayingTrack(
+                itemId = media.id,
+                title = media.title,
+                kind = MediaKind.AUDIO,
+                artworkPath = artwork?.absolutePath,
+                walletAddress = walletSession.address.value,
+            ),
+        )
+        logStage("stream chapters id=${media.id} n=${_chapters.value.size}")
     }
 
     /** Publish a terminal failure and hand the same reason back to the caller. */

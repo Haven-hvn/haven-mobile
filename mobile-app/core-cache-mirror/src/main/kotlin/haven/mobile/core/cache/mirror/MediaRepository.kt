@@ -2,6 +2,7 @@ package haven.mobile.core.cache.mirror
 
 import haven.mobile.core.domain.MediaItem
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * The mirror, as the screens see it.
@@ -58,6 +59,14 @@ interface MediaRepository {
     suspend fun refreshAccessible(): Result<Unit>
 
     fun observeItem(id: String): Flow<MediaItem?>
+
+    /**
+     * Read-only board comments under [mediaId], oldest first, from the last refresh's
+     * snapshot. Empty until a refresh has read the board — the watch screen shows the
+     * section only where comments exist and never writes them. Defaulted so lightweight
+     * fakes need not implement it.
+     */
+    fun observeComments(mediaId: String): Flow<List<BoardComment>> = flowOf(emptyList())
 
     suspend fun refreshItem(id: String): Result<Unit>
 

@@ -357,6 +357,14 @@ fun SettingsScreen(
                     checked = state.onlyHeldInFeed,
                     onCheckedChange = viewModel::setOnlyHeldInFeed,
                 )
+                Spacer(Modifier.height(HavenSpacing.sm))
+                SettingSwitchRow(
+                    title = "Hide watched items",
+                    supporting = "Once you've opened something and didn't heart it, it leaves " +
+                        "the feed. Hearted items stay, watched or not.",
+                    checked = state.hideSeenInFeed,
+                    onCheckedChange = viewModel::setHideSeenInFeed,
+                )
                 Spacer(Modifier.height(HavenSpacing.lg))
                 Text(
                     text = "Media types shown in the feed. Everything is on by default — " +

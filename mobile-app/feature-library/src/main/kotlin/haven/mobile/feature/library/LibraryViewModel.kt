@@ -6,6 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.FavouritesStore
+import haven.mobile.core.cache.mirror.SeenStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.cache.mirror.SettingsRepository
 import haven.mobile.core.crypto.AesKeyCache
@@ -94,6 +95,8 @@ sealed interface LibraryUiState {
         val hiddenIds: Set<String>,
         /** Ids whose unlock key this session holds — drives the Unlocked chip. */
         val keyReadyIds: Set<String>,
+        /** Hide-seen switch is on (Settings): opened-and-unhearted rows leave the feed. */
+        val hideSeen: Boolean = false,
     ) : LibraryUiState
 
     data class Error(val message: String) : LibraryUiState
@@ -111,6 +114,10 @@ internal data class Filters(
     val allowedKinds: Set<MediaKind> = MediaKind.entries.toSet(),
     val hiddenIds: Set<String> = emptySet(),
     val showHidden: Boolean = false,
+    /** Ids this wallet already opened; with [hideSeen], unhearted ones leave the feed. */
+    val seenIds: Set<String> = emptySet(),
+    /** Hide-seen (Settings): opened-and-unhearted rows leave the list entirely. */
+    val hideSeen: Boolean = false,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -124,6 +131,7 @@ class LibraryViewModel @Inject constructor(
     private val aesKeyCache: AesKeyCache,
     private val hiddenItems: HiddenItemsStore,
     private val favouritesStore: FavouritesStore,
+    private val seenStore: SeenStore,
     private val unlockedStore: UnlockedStore,
     private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
@@ -153,6 +161,14 @@ class LibraryViewModel @Inject constructor(
     /** Holdings-only feed switch (Settings); when on, locked rows never reach the screen. */
     private val onlyHeldInFeed: StateFlow<Boolean> = settingsRepository.onlyHeldInFeed
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    /** Ids this wallet opened on this device; drives the hide-seen feed filter. */
+    private val seenIds: StateFlow<Set<String>> = seenStore.seenIds
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+
+    /** Hide-seen feed switch (Settings); on by default. */
+    private val hideSeenInFeed: StateFlow<Boolean> = settingsRepository.hideSeenInFeed
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
     /** Media kinds the feed shows (Settings); every kind by default. */
     private val feedMediaKinds: StateFlow<Set<MediaKind>> = settingsRepository.feedMediaKinds
@@ -207,7 +223,7 @@ class LibraryViewModel @Inject constructor(
     private val filters: StateFlow<Filters> =
         combine(
             query, category, offlineOnly, showHidden, hiddenIds, favouritesOnly,
-            onlyHeldInFeed, feedMediaKinds,
+            onlyHeldInFeed, feedMediaKinds, seenIds, hideSeenInFeed,
         ) { args ->
             @Suppress("UNCHECKED_CAST")
             Filters(
@@ -219,6 +235,8 @@ class LibraryViewModel @Inject constructor(
                 favouritesOnly = args[5] as Boolean,
                 onlyHeld = args[6] as Boolean,
                 allowedKinds = args[7] as Set<MediaKind>,
+                seenIds = args[8] as Set<String>,
+                hideSeen = args[9] as Boolean,
             )
         }.stateIn(
             viewModelScope,
@@ -262,7 +280,13 @@ class LibraryViewModel @Inject constructor(
             val items = rawItems?.map { it.copy(isFavourite = it.id in favourites) }
             val counted: List<MediaItem> = when {
                 items == null -> emptyList()
-                else -> items.filter { it.kind in allowedKinds && (!onlyHeld || !it.feedLocked) }
+                // Chip counts follow what the feed can show, hide-seen included: a seen,
+                // unhearted row is out of the denominator just like a locked one under
+                // holdings-only, so no chip promises items the list then hides.
+                else -> items.filter {
+                    it.kind in allowedKinds && (!onlyHeld || !it.feedLocked) &&
+                        (!f.hideSeen || it.isFavourite || it.id !in f.seenIds)
+                }
             }
             when {
                 hardError != null -> LibraryUiState.Error(hardError)
@@ -292,6 +316,7 @@ class LibraryViewModel @Inject constructor(
                     showHidden = f.showHidden,
                     hiddenIds = f.hiddenIds,
                     keyReadyIds = keyReady,
+                    hideSeen = f.hideSeen,
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LibraryUiState.Loading)
@@ -726,6 +751,9 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
         .filter { it.kind in filters.allowedKinds }
         .filter { !filters.offlineOnly || it.isOnDevice() }
         .filter { !filters.favouritesOnly || it.isFavourite }
+        // Hide-seen (Settings): opened and not hearted leaves the feed. A heart keeps
+        // the row — hearting is the reader saying "keep this in front of me".
+        .filter { !filters.hideSeen || it.isFavourite || it.id !in filters.seenIds }
         // Holdings-only (Settings): the reader asked to see only what the wallet can
         // open, so locked rows leave the list instead of rendering redacted.
         .filter { !filters.onlyHeld || !it.feedLocked }

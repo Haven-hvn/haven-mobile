@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -84,6 +85,7 @@ import haven.mobile.core.design.component.byteLabel
 import haven.mobile.core.design.component.label
 import haven.mobile.core.design.component.summaryLine
 import haven.mobile.core.design.component.truncateMiddle
+import haven.mobile.core.cache.mirror.BoardComment
 import haven.mobile.core.domain.CREATOR_UNVERIFIABLE
 import haven.mobile.core.domain.WatchUnavailableNotice
 import haven.mobile.core.domain.SIGN_DISCLOSURE_GUARANTEES
@@ -192,6 +194,10 @@ fun WatchScreen(
                     // their explicit save action (see WatchViewModel.prepare).
                     LaunchedEffect(media.id) { viewModel.prepare(media) }
 
+                    // The viewer takes whatever height is left; read-only comments sit
+                    // underneath it in their own capped scroll area. Viewers fillMaxSize,
+                    // so without the weight the section would be pushed off-screen.
+                    Box(modifier = Modifier.weight(1f)) {
                     when (val content = state.content) {
                         is ContentState.NeedsSignature ->
                             SignatureDisclosure(
@@ -220,16 +226,34 @@ fun WatchScreen(
                             progress = content.progress,
                         )
 
-                        // Seekable FEE streaming (video): the player range-decrypts from
-                        // the foc piece while it downloads; there is no staged file yet.
-                        is ContentState.Streaming -> PlayerViewer(
-                            media = media,
-                            streamUri = content.uri,
-                            walletAddress = walletAddress,
-                            diagnostics = diagnostics,
-                            onToggleFavourite = { viewModel.toggleFavourite(media) },
-                            onShare = { shareMedia(watchContext, media) },
-                        )
+                        // Seekable FEE streaming: the player range-decrypts from the foc
+                        // piece while it downloads; there is no staged file yet. Audio
+                        // plays as a single stream (no chapter queue until the verified
+                        // piece materializes chapters in the background).
+                        is ContentState.Streaming -> when (media.kind) {
+                            MediaKind.AUDIO -> AudioViewer(
+                                media = media,
+                                file = null,
+                                streamUri = content.uri,
+                                walletAddress = walletAddress,
+                                diagnostics = diagnostics,
+                                chapters = chapters,
+                                playQueue = emptyList(),
+                                shuffleMode = shuffleMode,
+                                onToggleAlbumShuffle = { viewModel.toggleAlbumShuffle() },
+                                onGlobalShuffle = { viewModel.startGlobalShuffle() },
+                                onToggleFavourite = { viewModel.toggleFavourite(media) },
+                                onShare = { shareMedia(watchContext, media) },
+                            )
+                            else -> PlayerViewer(
+                                media = media,
+                                streamUri = content.uri,
+                                walletAddress = walletAddress,
+                                diagnostics = diagnostics,
+                                onToggleFavourite = { viewModel.toggleFavourite(media) },
+                                onShare = { shareMedia(watchContext, media) },
+                            )
+                        }
 
                         // Only reachable when the item has no drip facts to show the sheet with.
                         is ContentState.LockedDrip -> ErrorState(
@@ -268,7 +292,7 @@ fun WatchScreen(
                                 )
                             }
 
-                        is ContentState.Ready -> when (media.kind) {
+                        is ContentState.Ready -> when (content.presentationKind ?: media.kind) {
                             MediaKind.VIDEO -> PlayerViewer(
                                 media = media,
                                 file = content.file,
@@ -315,10 +339,75 @@ fun WatchScreen(
                             )
                         }
                     }
+                    }
+                    // Read-only discussion: only under media that actually opened (staged or
+                    // streaming), only where the refresh found comments. Writing discussion is
+                    // a later product decision, not an accident of this section.
+                    if (state.content is ContentState.Ready || state.content is ContentState.Streaming) {
+                        CommentsSection(comments = state.comments)
+                    }
                 }
             }
         }
     }
+    }
+}
+
+/**
+ * Read-only board comments under the open item.
+ *
+ * Renders nothing when the last refresh found no comments — most items sit under an empty
+ * section the reader never sees. Replies indent under the comment they answer; sealed bodies
+ * show as sealed (this app cannot unseal them) and attachments say so without opening.
+ * Capped-height scroll of its own: the viewer above keeps its full-screen scroll.
+ */
+@Composable
+private fun CommentsSection(comments: List<BoardComment>) {
+    if (comments.isEmpty()) return
+    val keys = comments.map { it.key }.toSet()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 240.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
+    ) {
+        Text(
+            text = "Comments",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(HavenSpacing.sm))
+        comments.forEach { comment ->
+            val isReply = comment.parentRef != null && comment.parentRef in keys
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = if (isReply) 16.dp else 0.dp, bottom = HavenSpacing.sm),
+            ) {
+                Text(
+                    text = shortAddress(comment.author),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = comment.text ?: when {
+                        comment.sealed -> "Sealed to members"
+                        comment.hasMedia -> "Media attachment"
+                        else -> "(no text)"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (comment.text != null && comment.hasMedia) {
+                    Text(
+                        text = "Media attachment",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -418,7 +507,8 @@ private fun PlayerViewer(
 @Composable
 private fun AudioViewer(
     media: MediaItem,
-    file: File,
+    file: File? = null,
+    streamUri: Uri? = null,
     walletAddress: String? = null,
     diagnostics: List<String> = emptyList(),
     chapters: List<AudioChapter> = emptyList(),
@@ -430,7 +520,7 @@ private fun AudioViewer(
     onShare: (() -> Unit)? = null,
 ) {
     val useQueue = playQueue.isNotEmpty()
-    val controller by rememberPlaybackController(file, playQueue)
+    val controller by rememberPlaybackController(file = file, queue = playQueue, streamUri = streamUri)
 
     // Reconnecting to the service must never restart the album. `ensurePlayQueue` compares the
     // player's *actual* timeline to the desired queue: on a cold start it differs and the clipped

@@ -269,6 +269,20 @@ class MediaRepositoryImpl @Inject constructor(
                 }
                 persist(feedItems, walletAddress, accessibleIds)
 
+                // ── Discussion, read-only ───────────────────────────────────────────────────
+                // Board comments ride the same refresh as the catalogue (Songbook parity): one
+                // bounded paged walk, snapshot replaced only on success. A failed walk keeps the
+                // previous snapshot and joins [failures], which also holds off the prune below —
+                // a discussion outage must not read as "everything expired".
+                val boardResult = arkivClient.listBoardPosts()
+                boardResult.exceptionOrNull()?.let { error ->
+                    failures.add(error)
+                    Timber.w(error, "refreshAccessible: listBoardPosts failed")
+                }
+                boardResult.getOrNull()?.let { posts ->
+                    getDatabase().boardPostDao().replaceAll(posts.map { it.toBoardPostEntity() })
+                }
+
                 // Prune only on a fully clean, complete refresh: any failure, or a scan that hit its
                 // page cap (an incomplete view of the catalogue), leaves the old mirror intact rather
                 // than mistaking a partial read for revoked access.
@@ -311,6 +325,13 @@ class MediaRepositoryImpl @Inject constructor(
             entity?.toMediaItem(focOverride)?.let { item ->
                 item.copy(contentCacheStatus = resolveCacheStatus(item))
             }
+        }
+    }
+
+    /** Comments under one item from the mirrored snapshot; the watch screen renders them read-only. */
+    override fun observeComments(mediaId: String): Flow<List<BoardComment>> {
+        return getDatabase().boardPostDao().observeForRoot(mediaId).map { rows ->
+            rows.map { it.toBoardComment() }
         }
     }
 
@@ -391,6 +412,7 @@ class MediaRepositoryImpl @Inject constructor(
                 if (currentWalletAddress == walletAddress.lowercase()) {
                     runCatching { getDatabase().mediaDao().deleteAll() }
                     runCatching { getDatabase().chapterDao().deleteAll() }
+                    runCatching { getDatabase().boardPostDao().deleteAll() }
                     database?.close()
                     database = null
                     currentWalletAddress = null

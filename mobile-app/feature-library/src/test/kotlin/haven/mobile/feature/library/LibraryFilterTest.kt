@@ -143,6 +143,28 @@ class LibraryFilterTest {
         )
     }
 
+    @Test
+    fun `hide-seen drops opened unhearted rows and keeps hearted ones`() {
+        // Watched and not hearted is read: it leaves the feed. Hearting keeps the row.
+        val hearted = item(id = "h", title = "Hearted", kind = MediaKind.VIDEO, day = 4, favourite = true)
+        val watched = item(id = "w", title = "Watched", kind = MediaKind.AUDIO, day = 5)
+        val fresh = item(id = "f", title = "Fresh", kind = MediaKind.DOCUMENT, day = 3)
+        val all = listOf(watched, hearted, fresh)
+        val seen = setOf("h", "w")
+
+        assertEquals(
+            listOf("h", "f"),
+            applyFilters(all, filters(seenIds = seen, hideSeen = true)).map { it.id },
+        )
+        // Switch off: everything returns, seen or not.
+        assertEquals(3, applyFilters(all, filters(seenIds = seen, hideSeen = false)).size)
+        // Unhearting a seen item drops it too — the heart was the only thing keeping it.
+        assertEquals(
+            listOf("f"),
+            applyFilters(all.map { it.copy(isFavourite = false) }, filters(seenIds = seen, hideSeen = true)).map { it.id },
+        )
+    }
+
     private fun filters(
         query: String = "",
         category: LibraryCategory = LibraryCategory.ALL,
@@ -152,6 +174,8 @@ class LibraryFilterTest {
         showHidden: Boolean = false,
         onlyHeld: Boolean = false,
         allowedKinds: Set<MediaKind> = MediaKind.entries.toSet(),
+        seenIds: Set<String> = emptySet(),
+        hideSeen: Boolean = false,
     ) = Filters(
         query = query,
         category = category,
@@ -161,6 +185,8 @@ class LibraryFilterTest {
         showHidden = showHidden,
         onlyHeld = onlyHeld,
         allowedKinds = allowedKinds,
+        seenIds = seenIds,
+        hideSeen = hideSeen,
     )
 
     @Test

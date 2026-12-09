@@ -77,6 +77,18 @@ interface ArkivClient {
     suspend fun scanCatalog(maxPages: Int = 200): Result<ArkivScan<MediaItem>>
 
     /**
+     * Every live `haven.board.post` comment on Arkiv, in one bounded paged walk (threads
+     * and board definitions are not read — the feed shows comments under media records).
+     *
+     * Read-only and best-effort: expired rows are dropped, anything unparsable is skipped,
+     * and a failure is the caller's to degrade (the previous snapshot stays). Bounded to a
+     * few pages like Songbook's board read: comments are short-lived (7-day leases), so the
+     * live set is small and a busy day must not eat the hour's Arkiv budget. Defaulted so
+     * lightweight fakes need not implement it.
+     */
+    suspend fun listBoardPosts(): Result<List<BoardPostRecord>> = Result.success(emptyList())
+
+    /**
      * Fill in wall-clock [MediaItem.createdAt] from the chain for [items].
      *
      * 2.0 entities carry only a creation block, so items parse with [MediaItem.createdAt] on epoch

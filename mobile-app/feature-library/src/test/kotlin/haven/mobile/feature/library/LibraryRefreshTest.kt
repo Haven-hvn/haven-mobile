@@ -62,8 +62,12 @@ class LibraryRefreshTest {
         val favourites = mockk<FavouritesStore> {
             every { favouriteIds } returns flowOf(emptySet())
         }
+        val seen = mockk<haven.mobile.core.cache.mirror.SeenStore> {
+            every { seenIds } returns flowOf(emptySet())
+        }
         val settings = mockk<SettingsRepository> {
             every { onlyHeldInFeed } returns flowOf(false)
+            every { hideSeenInFeed } returns flowOf(true)
             every { feedMediaKinds } returns flowOf(MediaKind.entries.toSet())
         }
         viewModel = LibraryViewModel(
@@ -75,6 +79,7 @@ class LibraryRefreshTest {
             aesKeyCache = AesKeyCache(),
             hiddenItems = hidden,
             favouritesStore = favourites,
+            seenStore = seen,
             unlockedStore = UnlockedStore.NoOp,
             settingsRepository = settings,
         )
