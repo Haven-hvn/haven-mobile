@@ -83,8 +83,10 @@ class BoardPostParseTest {
 
     @Test
     fun `text is capped at parse`() {
-        val long = "x".repeat(ArkivClientImpl.MAX_COMMENT_CHARS + 1)
+        // MAX_COMMENT_CHARS in ArkivClientImpl's private companion: 20_000.
+        val cap = 20_000
+        val long = "x".repeat(cap + 1)
         val post = client.boardPostOrNull(row("""{"text":{"clear":"$long"}}"""), headBlock = 100)!!
-        assertEquals(ArkivClientImpl.MAX_COMMENT_CHARS, post.text!!.length)
+        assertEquals(cap, post.text!!.length)
     }
 }
