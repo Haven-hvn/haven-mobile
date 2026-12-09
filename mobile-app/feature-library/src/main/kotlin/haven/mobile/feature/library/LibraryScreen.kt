@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Checklist
@@ -29,8 +31,6 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.LibraryAddCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SearchOff
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -67,7 +67,6 @@ import haven.mobile.core.design.component.ConfirmDialog
 import haven.mobile.core.design.component.EmptyState
 import haven.mobile.core.design.component.ErrorState
 import haven.mobile.core.design.component.HavenSearchField
-import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.LibrarySkeleton
 import haven.mobile.core.domain.FEED_LAUNCH_QUERY_KEY
 import haven.mobile.core.domain.MediaItem
@@ -160,9 +159,10 @@ fun LibraryScreen(
     val overFeed = readyState?.items?.isNotEmpty() == true
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Overlaid top chrome: transparent over the feed (with a scrim for legibility),
-        // opaque over empty/loading states. AnimatedVisibility collapses it entirely
-        // so hiding chrome never resizes the pager underneath.
+        // Overlaid top chrome: a transparent slim toolbar over the feed (scrim +
+        // translucent pills keep its text/icons legible; banners and the filter
+        // header carry their own surface). AnimatedVisibility collapses it
+        // entirely so hiding chrome never resizes the pager underneath.
         AnimatedVisibility(
             visible = effectiveChromeVisible,
             modifier = Modifier
@@ -187,97 +187,123 @@ fun LibraryScreen(
                                 ),
                         )
                     }
-                    HavenTopBar(
-                        modifier = Modifier.fillMaxWidth(),
-                        transparent = overFeed,
-                        title = if (selecting) {
-                if (selectedCount == 0) "Select items" else "$selectedCount selected"
-            } else {
-                "Library"
-            },
-            subtitle = (uiState as? LibraryUiState.Ready)?.let { state ->
-                when {
-                    selecting -> "Tick pages, then unlock or download them together."
-                    state.totalCount == 0 -> null
-                    // Residency is the fact worth surfacing at a glance; the dapp badges it per row,
-                    // and a phone benefits from the total too. A background sync is
-                    // named here — inside the fixed top bar, so nothing below moves.
-                    state.isSyncing -> "${state.totalCount} items \u00b7 ${state.offlineCount} offline \u00b7 Checking for new items"
-                    else -> "${state.totalCount} items \u00b7 ${state.offlineCount} offline"
-                }
-            },
-            actions = {
-                IdentityChip(
-                    identity = identityState.active,
-                    isLive = identityState.isLive,
-                    onClick = { showIdentitySwitcher = true },
-                )
-                val ready = uiState as? LibraryUiState.Ready
-                if (ready != null) {
-                    if (selecting) {
-                        IconButton(onClick = { viewModel.setSelecting(false) }) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Done selecting",
-                            )
+                    // Slim floating toolbar (replaces the old HavenTopBar): the
+                    // bottom sections bar already names this destination, so a
+                    // title/count bar earns nothing over the feed. Identity
+                    // stays one tap away at the left; the view actions are
+                    // pills at the right. Item/offline counts live in the
+                    // expanded filter header's chips; the sync state is the
+                    // transient status row below.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (selecting) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm)) {
+                                    Text(
+                                        text = if (selectedCount == 0) "Select items" else "$selectedCount selected",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "Tick pages, then unlock or download them together.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else if (identityState.active != null) {
+                            // Translucent backing: the toolbar itself is
+                            // transparent over media, so the chip's text needs
+                            // its own surface to stay legible over bright video
+                            // (the top scrim alone washes out on light frames).
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                            ) {
+                                IdentityChip(
+                                    identity = identityState.active,
+                                    isLive = identityState.isLive,
+                                    onClick = { showIdentitySwitcher = true },
+                                )
+                            }
                         }
-                    } else {
-                        IconButton(onClick = { headerExpanded = !headerExpanded }) {
-                            Icon(
-                                imageVector = Icons.Default.FilterList,
-                                contentDescription = "Toggle search and filters",
-                                tint = if (headerExpanded || filtersActive) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                        IconButton(onClick = { viewModel.setSelecting(true) }) {
-                            Icon(
-                                imageVector = Icons.Default.Checklist,
-                                contentDescription = "Select multiple items",
-                            )
+                        Spacer(Modifier.weight(1f))
+                        if (selecting) {
+                            LibraryToolbarButton(onClick = { viewModel.setSelecting(false) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Done selecting",
+                                )
+                            }
+                        } else {
+                            // Filter/select act on the Ready list only (as the old
+                            // top bar gated them); refresh stays available in
+                            // loading/error states so a dead feed can recover.
+                            if (readyState != null) {
+                                LibraryToolbarButton(onClick = { headerExpanded = !headerExpanded }) {
+                                    Icon(
+                                        imageVector = Icons.Default.FilterList,
+                                        contentDescription = "Toggle search and filters",
+                                        tint = if (headerExpanded || filtersActive) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                                Spacer(Modifier.width(HavenSpacing.sm))
+                                LibraryToolbarButton(onClick = { viewModel.setSelecting(true) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Checklist,
+                                        contentDescription = "Select multiple items",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.width(HavenSpacing.sm))
+                            }
+                            LibraryToolbarButton(
+                                onClick = { viewModel.refresh(userInitiated = true) },
+                                enabled = uiState !is LibraryUiState.Loading,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Refresh library",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
-                    if (selecting && selectedCount > 0) {
-                        // Hide/Unhide lives with the other checked-set actions, top
-                        // right — the conventional home for it, not a per-row menu.
-                        val checkedHidden = ready.items
-                            .filter { it.id in ready.selectedIds }
-                            .all { it.id in ready.hiddenIds }
-                        IconButton(
-                            onClick = {
-                                if (checkedHidden) viewModel.unhideChecked()
-                                else viewModel.hideChecked()
-                            },
+                }
+
+                // Transient sync state (the old top-bar subtitle's syncing half):
+                // counts persist in the filter header chips, so this row only
+                // exists while a background check is running.
+                if (!selecting) {
+                    readyState?.takeIf { it.isSyncing }?.let { state ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
+                                .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
                         ) {
-                            Icon(
-                                imageVector = if (checkedHidden) {
-                                    Icons.Default.Visibility
-                                } else {
-                                    Icons.Default.VisibilityOff
-                                },
-                                contentDescription = if (checkedHidden) {
-                                    "Unhide checked items"
-                                } else {
-                                    "Hide checked items"
-                                },
+                            Text(
+                                text = listOfNotNull(
+                                    if (state.totalCount > 0) "${state.totalCount} items · ${state.offlineCount} offline" else null,
+                                    "Checking for new items",
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                }
-                IconButton(
-                    onClick = { viewModel.refresh(userInitiated = true) },
-                    enabled = uiState !is LibraryUiState.Loading,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Refresh library",
-                    )
-                }
-            },
-                    )
                 }
 
                 if (identityState.active != null && !identityState.isLive) {
@@ -503,6 +529,8 @@ fun LibraryScreen(
                             onClear = { viewModel.setSelecting(false) },
                             onUnlock = { viewModel.unlockSelected(state.items) },
                             onDownload = { viewModel.downloadSelected(state.items) },
+                            onHideChecked = viewModel::hideChecked,
+                            onUnhideChecked = viewModel::unhideChecked,
                             onDismissBatch = { viewModel.dismissBatch() },
                         )
                     }
@@ -700,6 +728,31 @@ private fun UnavailableNotice(
 }
 
 /**
+ * One slim-toolbar action: a translucent circular pill so the icon stays
+ * legible over bright video while the toolbar row itself stays transparent.
+ */
+@Composable
+private fun LibraryToolbarButton(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    icon: @Composable () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+        modifier = Modifier.size(40.dp),
+    ) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            icon()
+        }
+    }
+}
+
+/**
  * The batch entry point: what is checked gets unlocked or downloaded together.
  *
  * Unlock fetches keys only (one signature per gate, rows open instantly after);
@@ -714,6 +767,8 @@ private fun SelectionActionBar(
     onClear: () -> Unit,
     onUnlock: () -> Unit,
     onDownload: () -> Unit,
+    onHideChecked: () -> Unit,
+    onUnhideChecked: () -> Unit,
     onDismissBatch: () -> Unit,
 ) {
     val checked = state.items.filter { it.id in state.selectedIds }
@@ -812,6 +867,16 @@ private fun SelectionActionBar(
                     Row {
                         TextButton(onClick = onSelectAll) { Text("Select all") }
                         TextButton(onClick = onClear) { Text("Clear") }
+                        // Hide/Unhide lives with the other checked-set actions
+                        // (it used to be a top-bar icon; the bar is gone).
+                        if (checked.isNotEmpty()) {
+                            val checkedHidden = checked.all { it.id in state.hiddenIds }
+                            TextButton(
+                                onClick = { if (checkedHidden) onUnhideChecked() else onHideChecked() },
+                            ) {
+                                Text(if (checkedHidden) "Unhide" else "Hide")
+                            }
+                        }
                     }
                 }
             }
