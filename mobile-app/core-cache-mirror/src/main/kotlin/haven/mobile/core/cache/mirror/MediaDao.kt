@@ -28,7 +28,7 @@ interface MediaDao {
      * shown". Includes entities that have since expired on Arkiv, which is deliberate (FR-CACHE-3):
      * the dapp keeps showing them, cached, rather than making them vanish.
      */
-    @Query("SELECT * FROM media_items WHERE accessible = 1 ORDER BY createdAt DESC")
+    @Query("SELECT * FROM media_items WHERE accessible = 1 ORDER BY createdAt DESC, id ASC")
     fun observeAccessible(): Flow<List<MediaMirrorEntity>>
 
     /**
@@ -41,7 +41,7 @@ interface MediaDao {
      */
     @Query(
         "SELECT * FROM media_items " +
-            "ORDER BY COALESCE(createdAtBlock, -1) DESC, createdAt DESC",
+            "ORDER BY COALESCE(createdAtBlock, -1) DESC, createdAt DESC, id ASC",
     )
     fun observeFeed(): Flow<List<MediaMirrorEntity>>
 

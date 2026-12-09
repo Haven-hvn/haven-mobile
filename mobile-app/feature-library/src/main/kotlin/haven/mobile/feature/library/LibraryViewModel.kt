@@ -785,8 +785,12 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
             }
         }
         .sortedWith(
+            // Total order: id breaks block+date ties. Without it, tied rows took the
+            // DAO's undefined order, and the feed's first slot could drift between
+            // refreshes (REPLACE rewrites rowids) even though nothing was shuffled.
             compareByDescending<MediaItem> { it.createdAtBlock ?: Long.MIN_VALUE }
-                .thenByDescending { it.createdAt },
+                .thenByDescending { it.createdAt }
+                .thenBy { it.id },
         )
         .toList()
 }

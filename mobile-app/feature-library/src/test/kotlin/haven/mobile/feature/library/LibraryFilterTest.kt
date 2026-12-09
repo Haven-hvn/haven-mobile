@@ -263,6 +263,16 @@ class LibraryFilterTest {
     }
 
     @Test
+    fun `exact block and date ties break by id, not input order`() {
+        // Same block, same date: without a total order the feed's head slot drifted
+        // with the DAO's undefined tie order between refreshes.
+        val b = item(id = "b", title = "B", kind = MediaKind.VIDEO, day = 5, block = 100)
+        val a = item(id = "a", title = "A", kind = MediaKind.VIDEO, day = 5, block = 100)
+        assertEquals(listOf("a", "b"), applyFilters(listOf(b, a), filters()).map { it.id })
+        assertEquals(listOf("a", "b"), applyFilters(listOf(a, b), filters()).map { it.id })
+    }
+
+    @Test
     fun `hidden composes with category and query`() {
         val result = applyFilters(all, filters(hiddenIds = setOf("1"), query = "founding"))
         assertEquals(listOf("3"), result.map { it.id })
