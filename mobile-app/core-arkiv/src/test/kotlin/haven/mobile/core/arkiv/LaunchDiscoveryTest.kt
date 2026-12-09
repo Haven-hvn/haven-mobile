@@ -82,7 +82,7 @@ class LaunchDiscoveryTest {
             "key": "0xpart00000000000000000000000000000000000000000000000000000001",
             "grp": "haven.video.drip.part",
             "gate_type": 4,
-            "drip_id": "drip-uuid-1",
+            "drip_id": "premiere-uuid-1",
             "drip_idx": 0,
             "series_ref": "0xseries000000000000000000000000000000000000000000000000000001",
             "mcap_usd": 1000000,
@@ -97,7 +97,7 @@ class LaunchDiscoveryTest {
             "gate_token": "0x1111111111111111111111111111111111111111",
             "gate_chain": 8453,
             "gate_threshold": 1,
-            "drip_id": "drip-uuid-1",
+            "drip_id": "premiere-uuid-1",
             "drip_total": 3,
             "payloadJson": "{\"targets\":[1000000,5000000,10000000],\"creator\":\"polycat\"}"
         }"""
@@ -116,9 +116,9 @@ class LaunchDiscoveryTest {
             "drip_total": 1
         }"""
 
-        const val PART_NO_MCAP = """{"key": "0x01", "drip_id": "drip-uuid-1", "drip_idx": 1}"""
-        const val PART_ZERO_MCAP = """{"key": "0x01", "drip_id": "drip-uuid-1", "drip_idx": 1, "mcap_usd": 0}"""
+        const val PART_NO_MCAP = """{"key": "0x01", "drip_id": "premiere-uuid-1", "drip_idx": 1}"""
+        const val PART_ZERO_MCAP = """{"key": "0x01", "drip_id": "premiere-uuid-1", "drip_idx": 1, "mcap_usd": 0}"""
         const val PART_NO_SERIES_ID = """{"key": "0x01", "drip_idx": 1, "mcap_usd": 1000}"""
-        const val PART_NO_INDEX = """{"key": "0x01", "drip_id": "drip-uuid-1", "mcap_usd": 1000}"""
+        const val PART_NO_INDEX = """{"key": "0x01", "drip_id": "premiere-uuid-1", "mcap_usd": 1000}"""
     }
 }
