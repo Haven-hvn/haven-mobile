@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#080808" />
+  <title>OpenFileBot — Welcome</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --canvas: #080808;
+      --ink: #eeedef;
+      --accent: #8867ff;
+      --accent-hover: #a58bff;
+      --mark-glow: #53537d;
+      --footer-ink: #2c2b2d;
+
+      --col-width: 330px;
+      --side-margin: 30px;
+      --header-pad-y: 20px;
+      --header-pad-x: 24px;
+      --mark-size: 150px;
+      --pause-top: 110px;
+      --gap-stage: 68px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      background-color: var(--canvas);
+      color: var(--ink);
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      min-height: 100%;
+      overflow-x: hidden;
+    }
+
+    .app-shell {
+      width: 100%;
+      min-height: 100dvh;
+      background-color: var(--canvas);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* Header: 84px tall, unmoving, scrolls with page */
+    .app-header {
+      width: 100%;
+      height: 84px;
+      padding: var(--header-pad-y) var(--header-pad-x);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      width: 44px;
+      height: 44px;
+      margin: -10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: none;
+      color: var(--ink);
+      cursor: pointer;
+      border-radius: 50%;
+      -webkit-tap-highlight-color: transparent;
+      transition: opacity 150ms ease;
+    }
+
+    .icon-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .icon-btn svg {
+      width: 24px;
+      height: 24px;
+      display: block;
+    }
+
+    .icon-btn--back svg {
+      transition: transform 160ms ease;
+    }
+
+    .icon-btn--back:hover svg {
+      transform: translateX(-3px);
+    }
+
+    .icon-btn--menu:hover {
+      opacity: 0.7;
+    }
+
+    /* Main centered column */
+    .content-col {
+      width: min(var(--col-width), calc(100% - (var(--side-margin) * 2)));
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding-top: var(--pause-top);
+      padding-bottom: 26px;
+    }
+
+    /* Robot Mark */
+    .mark-wrap {
+      width: var(--mark-size);
+      height: var(--mark-size);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .mark-svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .mark-halo {
+      opacity: 1;
+    }
+
+    .mark-stroke {
+      opacity: 1;
+    }
+
+    .mark-eye {
+      opacity: 1;
+    }
+
+    /* Entrance animation states when JS enables motion */
+    .motion-ready .mark-halo {
+      opacity: 0;
+      animation: markGlowIn 900ms ease-out 350ms forwards;
+    }
+
+    .motion-ready .mark-stroke {
+      opacity: 0.12;
+      animation: markStrokeIn 900ms ease-out 150ms forwards;
+    }
+
+    .motion-ready .mark-eye--left {
+      opacity: 0;
+      animation: markEyeIn 320ms ease-out 780ms forwards;
+    }
+
+    .motion-ready .mark-eye--right {
+      opacity: 0;
+      animation: markEyeIn 320ms ease-out 900ms forwards;
+    }
+
+    @keyframes markStrokeIn {
+      from { opacity: 0.12; }
+      to { opacity: 1; }
+    }
+
+    @keyframes markGlowIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @keyframes markEyeIn {
+      from { opacity: 0; transform: scale(0.85); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    /* Title */
+    .hero-title {
+      margin-top: 34px;
+      font-size: 32px;
+      line-height: 39px;
+      font-weight: 500;
+      letter-spacing: -0.5px;
+      color: var(--ink);
+    }
+
+    .title-line-mask {
+      display: block;
+      overflow: hidden;
+    }
+
+    .title-line {
+      display: block;
+    }
+
+    .motion-ready .title-line--1 {
+      transform: translateY(105%);
+      animation: uncoverLine 600ms cubic-bezier(0.22, 1, 0.36, 1) 700ms forwards;
+    }
+
+    .motion-ready .title-line--2 {
+      transform: translateY(105%);
+      animation: uncoverLine 600ms cubic-bezier(0.22, 1, 0.36, 1) 800ms forwards;
+    }
+
+    @keyframes uncoverLine {
+      from { transform: translateY(105%); }
+      to { transform: translateY(0); }
+    }
+
+    /* Paragraphs */
+    .body-copy {
+      width: 100%;
+      font-size: 14px;
+      line-height: 21px;
+      font-weight: 400;
+      letter-spacing: -0.1px;
+      color: var(--ink);
+    }
+
+    .body-copy--connect {
+      margin-top: 18px;
+    }
+
+    .body-copy--unlock {
+      margin-top: var(--gap-stage);
+    }
+
+    .motion-ready .fade-load {
+      opacity: 0;
+      animation: fadeOnly 400ms ease-out 900ms forwards;
+    }
+
+    @keyframes fadeOnly {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    /* Scroll reveal for second stage */
+    .motion-ready .reveal-rise {
+      opacity: 0;
+      transform: translateY(12px);
+      transition: opacity 700ms ease-out, transform 700ms ease-out;
+    }
+
+    .motion-ready .reveal-rise.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Pill buttons */
+    .pill-btn {
+      margin-top: 34px;
+      width: 100%;
+      height: 48px;
+      border-radius: 30px;
+      border: 1px solid var(--accent);
+      background-color: var(--canvas);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 20px;
+      font-weight: 500;
+      letter-spacing: -0.1px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      position: relative;
+      -webkit-tap-highlight-color: transparent;
+      transition: border-color 160ms ease, transform 200ms ease;
+    }
+
+    .pill-btn:hover {
+      border-color: var(--accent-hover);
+    }
+
+    .pill-btn:active {
+      transform: scale(0.98);
+      transition: transform 120ms ease, border-color 160ms ease;
+    }
+
+    .pill-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    /* Footer */
+    .app-footer {
+      margin-top: 36px;
+      font-size: 11px;
+      line-height: 16px;
+      font-weight: 400;
+      letter-spacing: -0.02px;
+      color: var(--footer-ink);
+      user-select: none;
+    }
+
+    /* Minimal wallet sheet (hidden until Connect Wallet is tapped) */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 8, 8, 0.76);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms ease;
+      z-index: 20;
+    }
+
+    .sheet-backdrop.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .sheet-panel {
+      width: 100%;
+      max-width: 420px;
+      background: var(--canvas);
+      border-top: 1px solid rgba(136, 103, 255, 0.35);
+      border-radius: 24px 24px 0 0;
+      padding: 24px 30px 32px;
+      transform: translateY(20px);
+      transition: transform 220ms ease;
+      text-align: center;
+    }
+
+    .sheet-backdrop.is-open .sheet-panel {
+      transform: translateY(0);
+    }
+
+    .sheet-title {
+      font-size: 16px;
+      line-height: 22px;
+      font-weight: 500;
+      letter-spacing: -0.1px;
+      color: var(--ink);
+    }
+
+    .sheet-sub {
+      margin-top: 8px;
+      font-size: 13px;
+      line-height: 19px;
+      color: rgba(238, 237, 239, 0.72);
+    }
+
+    .sheet-actions {
+      margin-top: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .sheet-actions .pill-btn {
+      margin-top: 0;
+    }
+
+    .sheet-close {
+      margin-top: 16px;
+      background: transparent;
+      border: none;
+      color: rgba(238, 237, 239, 0.6);
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 18px;
+      padding: 10px 16px;
+      cursor: pointer;
+    }
+
+    .sheet-close:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+      border-radius: 8px;
+    }
+
+    /* Responsive rules from system */
+    @media (min-width: 760px) {
+      :root {
+        --col-width: 560px;
+        --side-margin: 60px;
+        --header-pad-x: 28px;
+        --mark-size: 170px;
+        --pause-top: 124px;
+      }
+
+      .hero-title {
+        font-size: 38px;
+        line-height: 46px;
+      }
+
+      .body-copy {
+        font-size: 16px;
+        line-height: 25px;
+      }
+    }
+
+    @media (max-width: 360px) {
+      :root {
+        --side-margin: 20px;
+        --mark-size: 136px;
+        --pause-top: 92px;
+      }
+
+      .hero-title {
+        font-size: 30px;
+        line-height: 37px;
+      }
+    }
+
+    @media (max-width: 320px) {
+      :root {
+        --pause-top: 72px;
+        --gap-stage: 56px;
+      }
+    }
+
+    /* Reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      .motion-ready .mark-halo,
+      .motion-ready .mark-stroke,
+      .motion-ready .mark-eye--left,
+      .motion-ready .mark-eye--right,
+      .motion-ready .title-line--1,
+      .motion-ready .title-line--2,
+      .motion-ready .fade-load,
+      .motion-ready .reveal-rise {
+        animation: none !important;
+        transition: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+      }
+
+      .icon-btn--back:hover svg,
+      .pill-btn:active {
+        transform: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <button type="button" class="icon-btn icon-btn--back" aria-label="Go back">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="15 18 9 12 15 6" />
+        </svg>
+      </button>
+      <button type="button" class="icon-btn icon-btn--menu" aria-label="App options">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="12" cy="5.5" r="1.5" />
+          <circle cx="12" cy="12" r="1.5" />
+          <circle cx="12" cy="18.5" r="1.5" />
+        </svg>
+      </button>
+    </header>
+
+    <main class="content-col">
+      <!-- OpenFileBot Mark -->
+      <div class="mark-wrap" role="img" aria-label="OpenFileBot glowing robot mark">
+        <svg class="mark-svg" viewBox="0 0 150 150" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="ofb-glow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="8" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <filter id="ofb-eye-glow" x="-60%" y="-60%" width="220%" height="220%">
+              <feGaussianBlur stdDeviation="4.5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          <!-- Soft indigo halo behind mark -->
+          <g class="mark-halo" filter="url(#ofb-glow)">
+            <rect x="27" y="45" width="96" height="82" rx="30" stroke="#53537d" stroke-width="14" />
+            <line x1="54" y1="22" x2="54" y2="45" stroke="#53537d" stroke-width="8" stroke-linecap="round" />
+            <line x1="96" y1="22" x2="96" y2="45" stroke="#53537d" stroke-width="8" stroke-linecap="round" />
+          </g>
+
+          <!-- Crisp violet-white robot head & antennae -->
+          <g class="mark-stroke">
+            <rect x="27" y="45" width="96" height="82" rx="30" stroke="#8867ff" stroke-width="12" />
+            <rect x="27" y="45" width="96" height="82" rx="30" stroke="#eeedef" stroke-opacity="0.22" stroke-width="2" />
+            <line x1="54" y1="23" x2="54" y2="45" stroke="#8867ff" stroke-width="8" stroke-linecap="round" />
+            <line x1="96" y1="23" x2="96" y2="45" stroke="#8867ff" stroke-width="8" stroke-linecap="round" />
+          </g>
+
+          <!-- Two calm glowing white eyes -->
+          <g filter="url(#ofb-eye-glow)">
+            <circle class="mark-eye mark-eye--left" cx="61" cy="87" r="7" fill="#eeedef" style="transform-origin: 61px 87px;" />
+            <circle class="mark-eye mark-eye--right" cx="89" cy="87" r="7" fill="#eeedef" style="transform-origin: 89px 87px;" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- Title -->
+      <h1 class="hero-title">
+        <span class="title-line-mask"><span class="title-line title-line--1">Meet</span></span>
+        <span class="title-line-mask"><span class="title-line title-line--2">OpenFileBot</span></span>
+      </h1>
+
+      <!-- Connect explanation -->
+      <p class="body-copy body-copy--connect fade-load">
+        Connecting your wallet asks it to sign a message proving your address. No payment. No gas. You can disconnect anytime from the profile screen.
+      </p>
+
+      <!-- Connect Wallet CTA -->
+      <button type="button" class="pill-btn fade-load" id="connectBtn">
+        Connect Wallet
+      </button>
+
+      <!-- Unlock explanation -->
+      <p class="body-copy body-copy--unlock reveal-rise">
+        Files are encrypted and unlocked with your wallet key. Decryption happens on your phone. OpenFileBot never sees your key.
+      </p>
+
+      <!-- Explore files CTA -->
+      <button type="button" class="pill-btn reveal-rise" id="exploreBtn">
+        Explore files
+      </button>
+
+      <!-- Footer -->
+      <footer class="app-footer">Made by Parallax</footer>
+    </main>
+  </div>
+
+  <!-- Minimal Wallet Signature Sheet -->
+  <div class="sheet-backdrop" id="walletSheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true">
+    <div class="sheet-panel">
+      <h2 class="sheet-title" id="sheetTitle">Choose a wallet</h2>
+      <p class="sheet-sub">Sign a message to prove your address. No seed phrase is ever requested.</p>
+      <div class="sheet-actions">
+        <button type="button" class="pill-btn" data-wallet="MetaMask">MetaMask</button>
+        <button type="button" class="pill-btn" data-wallet="WalletConnect">WalletConnect</button>
+      </div>
+      <button type="button" class="sheet-close" id="closeSheet">Cancel</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!reduced) {
+        document.documentElement.classList.add("motion-ready");
+      }
+
+      const revealEls = document.querySelectorAll(".reveal-rise");
+      if ("IntersectionObserver" in window && !reduced) {
+        const io = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add("is-visible");
+                io.unobserve(entry.target);
+              }
+            });
+          },
+          { threshold: 0.1 }
+        );
+        revealEls.forEach((el) => io.observe(el));
+      } else {
+        revealEls.forEach((el) => el.classList.add("is-visible"));
+      }
+
+      // Wallet chooser interaction
+      const sheet = document.getElementById("walletSheet");
+      const connectBtn = document.getElementById("connectBtn");
+      const closeSheet = document.getElementById("closeSheet");
+
+      function openSheet() {
+        sheet.classList.add("is-open");
+        sheet.setAttribute("aria-hidden", "false");
+      }
+
+      function hideSheet() {
+        sheet.classList.remove("is-open");
+        sheet.setAttribute("aria-hidden", "true");
+        connectBtn.focus();
+      }
+
+      connectBtn.addEventListener("click", openSheet);
+      closeSheet.addEventListener("click", hideSheet);
+      sheet.addEventListener("click", (e) => {
+        if (e.target === sheet) hideSheet();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && sheet.classList.contains("is-open")) hideSheet();
+      });
+
+      sheet.querySelectorAll("[data-wallet]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          connectBtn.textContent = "Wallet Connected";
+          hideSheet();
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
