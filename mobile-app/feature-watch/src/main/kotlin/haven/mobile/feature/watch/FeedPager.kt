@@ -297,13 +297,13 @@ fun FeedPager(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Long-pull refresh at the newest page: the 160dp positional threshold
-        // (well past Material's default) is what separates this deliberate
-        // gesture from flicks between videos — a flick down at page 0 has no
-        // previous page to go to and never accumulates a slow 160dp overscroll.
-        // Mid-feed, pulling down pages toward newer items as before; reaching
-        // the top and continuing the pull is the refresh act.
-        val pullState = rememberPullToRefreshState(positionalThreshold = 160.dp)
+        // Long-pull refresh at the newest page: only overscroll past the first
+        // page (a sustained pull, not a flick — a flick down at page 0 has no
+        // previous page to go to and its finger travel is far short of the
+        // threshold) triggers a web refresh. Mid-feed, pulling down pages
+        // toward newer items as before; reaching the top and continuing the
+        // pull is the refresh act.
+        val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefreshRequest,
