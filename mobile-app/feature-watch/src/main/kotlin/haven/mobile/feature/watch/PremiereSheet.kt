@@ -43,8 +43,8 @@ import haven.mobile.core.domain.havenChain
  * up front — with the in-app trade panel — instead of failing later with an inscrutable decrypt
  * error. It never unlocks content itself: sealed v4 stages unlock through the normal decrypt
  * path once the target is reached ([haven.mobile.core.haven.aol.HavenAol] checks the live cap
- * before asking for a signature), and this sheet is what readers see until then. The pump
- * never leaves the app: no browser, no mint.club page.
+ * before asking for a signature), and this sheet is what readers see until then. The trade
+ * never leaves the app: no browser, no external market page.
  */
 data class PremiereGate(
     /**
@@ -223,10 +223,11 @@ fun PremiereScreen(
         if (tokenAddress != null) {
             Spacer(Modifier.height(HavenSpacing.xl))
             if (wallet != null && walletAddress != null) {
-                MintClubTradePanel(
+                UniswapTradePanel(
                     wallet = wallet,
                     address = walletAddress,
-                    pump = pump,
+                    chain = pump.chain,
+                    tokenAddress = tokenAddress,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(HavenSpacing.md))

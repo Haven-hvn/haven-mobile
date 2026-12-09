@@ -1,8 +1,5 @@
 package haven.mobile.feature.library
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -40,9 +37,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,7 +52,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -68,7 +66,7 @@ import haven.mobile.core.design.component.ErrorState
 import haven.mobile.core.design.component.HavenSearchField
 import haven.mobile.core.design.component.LibrarySkeleton
 import haven.mobile.core.domain.FEED_LAUNCH_QUERY_KEY
-import haven.mobile.core.domain.HavenChain
+import haven.mobile.core.domain.havenChain
 import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.WATCH_UNAVAILABLE_NOTICE_KEY
@@ -78,6 +76,7 @@ import haven.mobile.core.domain.UNAVAILABLE_NOTICE_MILLIS
 import haven.mobile.core.domain.unavailableReturnMessage
 import haven.mobile.feature.identity.IdentityViewModel
 import haven.mobile.feature.watch.FeedPager
+import haven.mobile.feature.watch.UniswapTradePanel
 import kotlinx.coroutines.delay
 
 /**
@@ -114,8 +113,8 @@ fun LibraryScreen(
     val uiState by viewModel.uiState.collectAsState()
     val walletAddress by viewModel.walletAddress.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
-    val context = LocalContext.current
     var headerExpanded by rememberSaveable { mutableStateOf(false) }
+    var tradeItem by remember { mutableStateOf<MediaItem?>(null) }
     val filtersActive = (uiState as? LibraryUiState.Ready)?.let { state ->
         state.query.isNotBlank() || state.category != LibraryCategory.ALL ||
             state.offlineOnly || state.favouritesOnly || state.followingOnly
@@ -396,7 +395,13 @@ fun LibraryScreen(
                         keyReadyIds = state.keyReadyIds,
                         onToggleSelection = viewModel::toggleSelection,
                         onCheckItem = viewModel::checkItem,
-                        onTrade = { navController.openTradingFor(it, context) },
+                        onTrade = { item ->
+                            if (item.lockedUnlockTarget() is LockedUnlockTarget.Launches) {
+                                navController.openTradingFor(item)
+                            } else {
+                                tradeItem = item
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
                         chromeVisible = effectiveChromeVisible,
                         onToggleChrome = { if (!state.selecting) onChromeToggle() },
@@ -409,6 +414,58 @@ fun LibraryScreen(
                         onEnterSelectionMode = { viewModel.setSelecting(true) },
                     )
                 }
+                }
+                tradeItem?.let { item ->
+                    ModalBottomSheet(
+                        onDismissRequest = { tradeItem = null },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
+                        ) {
+                            Text(
+                                text = "Trade",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(HavenSpacing.sm))
+                            val gate = item.gate
+                            val chain = gate?.havenChain()
+                            if (gate == null || chain == null) {
+                                Text(
+                                    text = "This item has no tradable gate token.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                Text(
+                                    text = gate.tokenAddress,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                                Spacer(Modifier.height(HavenSpacing.md))
+                                if (walletAddress != null) {
+                                    UniswapTradePanel(
+                                        wallet = viewModel.walletSession,
+                                        address = walletAddress!!,
+                                        chain = chain,
+                                        tokenAddress = gate.tokenAddress,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Connect a wallet to trade.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(HavenSpacing.lg))
+                        }
+                    }
                 }
                 if (state.selecting) {
                     Box(
@@ -436,14 +493,14 @@ fun LibraryScreen(
 }
 
 /**
- * A locked card's chest: one tap to wherever this item's gate asset trades
- * (see [lockedUnlockTarget]) — the open market for regular gates, or the
- * Launches tab for a premiere, which also receives the
+ * A locked card's chest, Launches arm: a premiere switches to the Launches
+ * tab, which also receives the gate token as its search (regular gates open
+ * the in-app Uniswap trade sheet instead — see [lockedUnlockTarget]).
  * gate token as its search, handed over through the destination's saved-state handle —
  * the same mechanism the viewer uses to return its unavailable notice here — because a
  * reader facing a type-only locked card has no title to search by themselves.
  */
-private fun NavController.openTradingFor(item: MediaItem, context: Context) {
+private fun NavController.openTradingFor(item: MediaItem) {
     fun NavController.switchTab(route: String) {
         navigate(route) {
             popUpTo(graph.findStartDestination().id) { saveState = true }
@@ -452,37 +509,14 @@ private fun NavController.openTradingFor(item: MediaItem, context: Context) {
         }
     }
 
-    when (val target = item.lockedUnlockTarget()) {
-        is LockedUnlockTarget.Launches -> {
-            switchTab("launches")
-            val query = target.query
-            if (!query.isNullOrBlank()) {
-                runCatching { getBackStackEntry("launches") }.getOrNull()
-                    ?.savedStateHandle?.set(FEED_LAUNCH_QUERY_KEY, query)
-            }
-        }
-
-        // Regular gates: straight to the token's market page (the URL the
-        // retired Communities cards used) — the locked item is the discovery,
-        // no intermediate tab. No parseable gate token falls back to Launches
-        // discovery rather than a dead tap.
-        LockedUnlockTarget.Market -> {
-            val gate = item.gate
-            val chain = gate?.chain?.let { HavenChain.parse(it) }
-            val token = gate?.tokenAddress?.takeIf { it.isNotBlank() }
-            if (gate != null && chain != null && token != null) {
-                runCatching {
-                    context.startActivity(
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://mint.club/token/${chain.mintClubKey}/$token"),
-                        ),
-                    )
-                }
-            } else {
-                switchTab("launches")
-            }
-        }
+    // Only the Launches arm still navigates: regular-gate trades open the
+    // in-app Uniswap sheet (tradeItem in LibraryScreen) instead of a tab.
+    val target = item.lockedUnlockTarget() as? LockedUnlockTarget.Launches ?: return
+    switchTab("launches")
+    val query = target.query
+    if (!query.isNullOrBlank()) {
+        runCatching { getBackStackEntry("launches") }.getOrNull()
+            ?.savedStateHandle?.set(FEED_LAUNCH_QUERY_KEY, query)
     }
 }
 

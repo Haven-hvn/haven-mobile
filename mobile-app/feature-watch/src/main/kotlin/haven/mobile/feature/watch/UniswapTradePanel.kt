@@ -21,31 +21,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import haven.mobile.core.design.HavenSpacing
+import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.wallet.WalletSession
 import java.math.BigInteger
 import kotlinx.coroutines.launch
 
 /**
- * In-app buy/sell for the gate token on a [PremiereGate] sheet.
+ * In-app Uniswap buy/sell for one gate token on the chain it was stamped with.
  *
- * Rendered only when a wallet is connected; otherwise the sheet keeps its
- * existing mint.club link-out and this panel is absent. Quotes are read-only;
- * every state-changing step is a separate wallet confirmation.
+ * Rendered only when a wallet is connected and the token/chain are known;
+ * otherwise the caller keeps its existing copy/share affordances and this
+ * panel is absent. Quotes are read-only `eth_call`s against the token's
+ * WETH pool (fee tier discovered by quoting); every state-changing step is a
+ * separate wallet confirmation. Sells land as WETH — see [UniswapTrade].
  */
 @Composable
-fun MintClubTradePanel(
+fun UniswapTradePanel(
     wallet: WalletSession,
     address: String,
-    pump: PremiereGate,
+    chain: HavenChain?,
+    tokenAddress: String?,
     modifier: Modifier = Modifier,
 ) {
-    val token = pump.tokenAddress
-    val chain = pump.chain
+    val token = tokenAddress
     if (token == null || chain == null) return
 
     var isBuy by remember { mutableStateOf(true) }
@@ -54,28 +55,36 @@ fun MintClubTradePanel(
     var quoting by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var tokenDecimals by remember(token, chain) { mutableStateOf(18) }
     val scope = rememberCoroutineScope()
 
-    val amount = MintClubTrade.parseAmount(amountText)
+    LaunchedEffect(token, chain) {
+        tokenDecimals = UniswapTrade.tokenDecimals(chain, token)
+    }
 
-    // Live read-only quote as the amount changes.
-    LaunchedEffect(amountText, isBuy) {
+    val amount = UniswapTrade.parseAmount(amountText, if (isBuy) 18 else tokenDecimals)
+
+    // Live read-only quote as the amount changes. Buy amounts are ETH (18dp);
+    // sell amounts are the token (its own decimals, read on-chain above).
+    LaunchedEffect(amountText, isBuy, tokenDecimals) {
         quoteText = null
         status = null
-        val a = MintClubTrade.parseAmount(amountText) ?: return@LaunchedEffect
+        val a = UniswapTrade.parseAmount(amountText, if (isBuy) 18 else tokenDecimals)
+            ?: return@LaunchedEffect
         quoting = true
-        quoteText = try {
-            val raw = if (isBuy) MintClubTrade.quoteBuy(chain, token, a)
-            else MintClubTrade.quoteSell(chain, token, a)
-            raw?.let { MintClubTrade.formatUnits(it) }
-        } catch (_: Exception) {
-            null
+        val quote = if (isBuy) {
+            UniswapTrade.quoteBuy(chain, token, a)
+        } else {
+            UniswapTrade.quoteSell(chain, token, a)
+        }
+        quoteText = quote?.let {
+            UniswapTrade.formatUnits(it.amountOut, if (isBuy) tokenDecimals else 18)
         }
         quoting = false
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row {
             FilterChip(selected = isBuy, onClick = { isBuy = true }, label = { Text("Buy") })
             Spacer(Modifier.width(HavenSpacing.sm))
             FilterChip(selected = !isBuy, onClick = { isBuy = false }, label = { Text("Sell") })
@@ -97,12 +106,12 @@ fun MintClubTradePanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             quoteText != null -> Text(
-                text = if (isBuy) "≈ $quoteText reserve to mint" else "≈ $quoteText reserve back",
+                text = if (isBuy) "≈ $quoteText tokens" else "≈ $quoteText WETH",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             amount != null -> Text(
-                text = "No quote — is this token live on Mint Club?",
+                text = "No Uniswap pool for this token yet",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -113,10 +122,17 @@ fun MintClubTradePanel(
                 val a: BigInteger = amount ?: return@Button
                 scope.launch {
                     busy = true
-                    status = if (isBuy) "Confirm in wallet (approve + mint)…" else "Confirm in wallet (approve + burn)…"
+                    status = if (isBuy) {
+                        "Confirm in wallet (swap)…"
+                    } else {
+                        "Confirm in wallet (approve + swap)…"
+                    }
                     val result = try {
-                        if (isBuy) MintClubTrade.executeBuy(wallet, chain, token, address, a)
-                        else MintClubTrade.executeSell(wallet, chain, token, address, a)
+                        if (isBuy) {
+                            UniswapTrade.executeBuy(wallet, chain, token, address, a)
+                        } else {
+                            UniswapTrade.executeSell(wallet, chain, token, address, a)
+                        }
                     } catch (e: Exception) {
                         Result.failure(e)
                     }
@@ -142,8 +158,6 @@ fun MintClubTradePanel(
                 text = it,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

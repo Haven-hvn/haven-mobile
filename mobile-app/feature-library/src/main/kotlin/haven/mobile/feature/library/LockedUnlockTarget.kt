@@ -11,8 +11,8 @@ import haven.mobile.core.domain.MediaItem
  *    to this item's launch by gate token via [haven.mobile.core.domain.FEED_LAUNCH_QUERY_KEY]
  *    — the reader knows nothing else about a locked item, not even its title, so the tab
  *    has to find the launch for them.
- *  - Any other gate trades on the open market: the Trade pill opens the gate
- *    token's market page directly (there is no Communities tab anymore).
+ *  - Any other gate trades on Uniswap: the Trade pill opens the in-app
+ *    Uniswap panel for the gate token (there is no Communities tab anymore).
  */
 internal sealed interface LockedUnlockTarget {
     data class Launches(val query: String?) : LockedUnlockTarget

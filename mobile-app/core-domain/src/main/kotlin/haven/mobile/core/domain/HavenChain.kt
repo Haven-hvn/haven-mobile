@@ -18,14 +18,12 @@ enum class HavenChain(
     val chainId: Long,
     val label: String,
     val isTestnet: Boolean = false,
-    /** mint.club / TrustWallet network key for trade and token URLs (mirrors dapp `gate-chains`). */
-    val mintClubKey: String,
 ) {
-    ETH_MAINNET("EthMainnet", 1, "Ethereum", false, "ethereum"),
-    BASE_MAINNET("BaseMainnet", 8453, "Base", false, "base"),
-    ARBITRUM_ONE("ArbitrumOne", 42161, "Arbitrum", false, "arbitrum"),
-    OPTIMISM_MAINNET("OptimismMainnet", 10, "Optimism", false, "optimism"),
-    ETH_SEPOLIA("EthSepolia", 11155111, "Sepolia", true, "sepolia"),
+    ETH_MAINNET("EthMainnet", 1, "Ethereum", false),
+    BASE_MAINNET("BaseMainnet", 8453, "Base", false),
+    ARBITRUM_ONE("ArbitrumOne", 42161, "Arbitrum", false),
+    OPTIMISM_MAINNET("OptimismMainnet", 10, "Optimism", false),
+    ETH_SEPOLIA("EthSepolia", 11155111, "Sepolia", true),
     ;
 
     /** CAIP-2, the form used in `TokenGate.chain` when it is written canonically. */

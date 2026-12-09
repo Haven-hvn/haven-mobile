@@ -54,7 +54,7 @@ import haven.mobile.core.domain.LaunchStage
  *
  * Parity with `haven-dapp`'s `UpcomingDrops`: every live premiere stage, not just what this wallet
  * owns or can open. Each row opens the stage in watch (premiere sheet until unlock, premiere after),
- * where the pump itself happens in-app — rows never link out to a mint.club page.
+ * where the trade itself happens in-app — rows never link out to a market page.
  *
  * No demo rows: when Arkiv holds no premieres the screen says so, rather than showing sample content
  * a reader could mistake for something real to buy.

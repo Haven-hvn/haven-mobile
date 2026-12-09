@@ -145,7 +145,8 @@ internal data class Filters(
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
-    private val walletSession: WalletSession,
+    /** Exposed so the trade sheet can execute swaps through the connected wallet. */
+    val walletSession: WalletSession,
     private val havenAol: HavenAol,
     private val havenCache: HavenCache,
     private val havenCipher: HavenCipher,
