@@ -76,6 +76,7 @@ import androidx.media3.ui.PlayerView
 import androidx.navigation.NavController
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.HavenTheme
+import haven.mobile.core.design.component.AttestationState
 import haven.mobile.core.design.component.CacheStatusChip
 import haven.mobile.core.design.component.ConfirmDialog
 import haven.mobile.core.design.component.ErrorState
