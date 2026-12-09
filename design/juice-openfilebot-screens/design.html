@@ -1,0 +1,1802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#080808" />
+  <title>OpenFileBot — Android App Showcase</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --canvas: #080808;
+      --surface: #0f0f12;
+      --surface-elevated: #141418;
+      --ink: #eeedef;
+      --ink-muted: rgba(238, 237, 239, 0.62);
+      --ink-subtle: rgba(238, 237, 239, 0.38);
+      --accent: #8867ff;
+      --accent-hover: #a58bff;
+      --accent-soft: rgba(136, 103, 255, 0.14);
+      --border-subtle: rgba(238, 237, 239, 0.08);
+      --border-accent: rgba(136, 103, 255, 0.36);
+      --mark-glow: #53537d;
+      --footer-ink: #2c2b2d;
+
+      --mark-size: 96px;
+      --phone-width: 296px;
+      --phone-height: 624px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      background-color: var(--canvas);
+      color: var(--ink);
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      min-height: 100%;
+      overflow-x: hidden;
+    }
+
+    .page-shell {
+      width: 100%;
+      min-height: 100dvh;
+      background-color: var(--canvas);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* Minimal Top Bar */
+    .top-bar {
+      width: 100%;
+      max-width: 1620px;
+      height: 76px;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .brand-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 14px;
+      font-weight: 500;
+      letter-spacing: -0.15px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+
+    .brand-lockup svg {
+      width: 26px;
+      height: 26px;
+      display: block;
+    }
+
+    .top-meta {
+      font-size: 12px;
+      color: var(--ink-subtle);
+      letter-spacing: -0.05px;
+    }
+
+    /* Hero */
+    .hero {
+      width: min(620px, calc(100% - 48px));
+      margin: 20px auto 44px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .mark-wrap {
+      width: var(--mark-size);
+      height: var(--mark-size);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .mark-svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .motion-ready .mark-halo {
+      opacity: 0;
+      animation: markGlowIn 900ms ease-out 250ms forwards;
+    }
+
+    .motion-ready .mark-stroke {
+      opacity: 0.12;
+      animation: markStrokeIn 900ms ease-out 100ms forwards;
+    }
+
+    .motion-ready .mark-eye--left {
+      opacity: 0;
+      animation: markEyeIn 320ms ease-out 650ms forwards;
+    }
+
+    .motion-ready .mark-eye--right {
+      opacity: 0;
+      animation: markEyeIn 320ms ease-out 760ms forwards;
+    }
+
+    @keyframes markStrokeIn {
+      from { opacity: 0.12; }
+      to { opacity: 1; }
+    }
+
+    @keyframes markGlowIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @keyframes markEyeIn {
+      from { opacity: 0; transform: scale(0.85); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    .hero-title {
+      margin-top: 22px;
+      font-size: 36px;
+      line-height: 44px;
+      font-weight: 500;
+      letter-spacing: -0.6px;
+      color: var(--ink);
+    }
+
+    .hero-tagline {
+      margin-top: 10px;
+      font-size: 16px;
+      line-height: 24px;
+      font-weight: 500;
+      letter-spacing: -0.15px;
+      color: var(--accent-hover);
+    }
+
+    .hero-copy {
+      margin-top: 14px;
+      max-width: 520px;
+      font-size: 14px;
+      line-height: 22px;
+      font-weight: 400;
+      letter-spacing: -0.1px;
+      color: var(--ink-muted);
+    }
+
+    /* Screen Jump Pills */
+    .screen-nav {
+      margin-top: 26px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .jump-pill {
+      height: 34px;
+      padding: 0 16px;
+      border-radius: 30px;
+      border: 1px solid var(--border-subtle);
+      background: var(--canvas);
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: -0.05px;
+      cursor: pointer;
+      transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+    }
+
+    .jump-pill:hover,
+    .jump-pill.is-active {
+      border-color: var(--accent);
+      color: var(--ink);
+      background: var(--accent-soft);
+    }
+
+    .jump-pill:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Showcase Row: Side by Side Phones */
+    .showcase-wrap {
+      width: 100%;
+      overflow-x: auto;
+      padding: 8px 32px 48px;
+      scroll-snap-type: x proximity;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(136, 103, 255, 0.35) transparent;
+    }
+
+    .showcase-wrap::-webkit-scrollbar {
+      height: 6px;
+    }
+
+    .showcase-wrap::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .showcase-wrap::-webkit-scrollbar-thumb {
+      background: rgba(136, 103, 255, 0.3);
+      border-radius: 99px;
+    }
+
+    .phones-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: safe center;
+      gap: 24px;
+      width: max-content;
+      margin: 0 auto;
+    }
+
+    .phone-unit {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      scroll-snap-align: center;
+      width: var(--phone-width);
+      flex-shrink: 0;
+    }
+
+    .phone-label {
+      width: 100%;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      padding: 0 4px;
+    }
+
+    .phone-label-title {
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: -0.1px;
+      color: var(--ink);
+    }
+
+    .phone-label-num {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--accent);
+      letter-spacing: 0.04em;
+    }
+
+    /* Android Phone Frame */
+    .phone-frame {
+      width: var(--phone-width);
+      height: var(--phone-height);
+      background: var(--canvas);
+      border-radius: 34px;
+      border: 1px solid rgba(238, 237, 239, 0.14);
+      box-shadow:
+        0 24px 60px rgba(0, 0, 0, 0.85),
+        0 0 0 1px rgba(136, 103, 255, 0.08) inset;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+      transition: border-color 220ms ease, transform 240ms ease;
+    }
+
+    .phone-unit:hover .phone-frame,
+    .phone-unit.is-focused .phone-frame {
+      border-color: rgba(136, 103, 255, 0.48);
+    }
+
+    /* Android Status Bar */
+    .status-bar {
+      height: 28px;
+      padding: 8px 18px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      flex-shrink: 0;
+    }
+
+    .status-icons {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .status-icons svg {
+      width: 12px;
+      height: 12px;
+      display: block;
+    }
+
+    /* Phone App Header */
+    .phone-header {
+      height: 44px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+    }
+
+    .phone-header-title {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .phone-header-sub {
+      font-size: 10px;
+      font-weight: 400;
+      color: var(--ink-subtle);
+    }
+
+    .phone-header-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .phone-header-btn svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    /* Scrollable Phone Body */
+    .phone-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scrollbar-width: none;
+    }
+
+    .phone-body::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* App Bottom Navigation */
+    .bottom-nav {
+      height: 54px;
+      padding: 0 6px 4px;
+      background: var(--canvas);
+      border-top: 1px solid var(--border-subtle);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .nav-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      color: var(--ink-subtle);
+      font-size: 9px;
+      font-weight: 500;
+      letter-spacing: -0.02px;
+      user-select: none;
+    }
+
+    .nav-item svg {
+      width: 16px;
+      height: 16px;
+      display: block;
+    }
+
+    .nav-item.is-active {
+      color: var(--accent);
+    }
+
+    /* --- SCREEN 1: FEED --- */
+    .media-card {
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .media-thumb-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9.5;
+      background: #121216;
+      overflow: hidden;
+    }
+
+    .media-thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .media-badge {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: rgba(8, 8, 8, 0.78);
+      border: 1px solid rgba(238, 237, 239, 0.14);
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: var(--ink);
+    }
+
+    .media-duration {
+      position: absolute;
+      bottom: 8px;
+      right: 8px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(8, 8, 8, 0.82);
+      font-size: 9px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .media-info {
+      padding: 10px 12px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .media-title {
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 500;
+      color: var(--ink);
+      letter-spacing: -0.1px;
+    }
+
+    .media-meta {
+      margin-top: 3px;
+      font-size: 10px;
+      color: var(--ink-subtle);
+    }
+
+    .media-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .mini-icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: color 150ms ease, background-color 150ms ease;
+    }
+
+    .mini-icon-btn:hover {
+      background: rgba(238, 237, 239, 0.06);
+      color: var(--ink);
+    }
+
+    .mini-icon-btn.is-liked {
+      color: var(--accent);
+    }
+
+    .mini-icon-btn svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    /* Locked Encrypted Card (media type only, no title/metadata) */
+    .locked-card {
+      background: linear-gradient(180deg, rgba(136, 103, 255, 0.06) 0%, var(--surface) 100%);
+      border: 1px solid var(--border-accent);
+      border-radius: 16px;
+      padding: 18px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .locked-type-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .locked-icon-box {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      border: 1px solid var(--border-accent);
+      color: var(--accent-hover);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .locked-icon-box svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .locked-type-pill {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: var(--ink);
+    }
+
+    .chest-btn {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 30px;
+      border: 1px solid var(--accent);
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+
+    .chest-btn:hover {
+      border-color: var(--accent-hover);
+      background: var(--accent-soft);
+    }
+
+    .chest-btn svg {
+      width: 13px;
+      height: 13px;
+      color: var(--accent-hover);
+    }
+
+    /* --- SCREEN 2: WATCH --- */
+    .player-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #0d0d10;
+      border: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+    }
+
+    .player-stage img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      filter: brightness(0.76);
+    }
+
+    .player-play-btn {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid var(--accent);
+      background: rgba(8, 8, 8, 0.78);
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .player-play-btn svg {
+      width: 16px;
+      height: 16px;
+      margin-left: 2px;
+    }
+
+    .player-controls {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 16px 10px 8px;
+      background: linear-gradient(transparent, rgba(8, 8, 8, 0.92));
+    }
+
+    .scrubber-track {
+      width: 100%;
+      height: 3px;
+      border-radius: 99px;
+      background: rgba(238, 237, 239, 0.2);
+      overflow: hidden;
+    }
+
+    .scrubber-fill {
+      width: 34%;
+      height: 100%;
+      background: var(--accent);
+      border-radius: 99px;
+      transition: width 220ms ease;
+    }
+
+    .player-time-row {
+      margin-top: 5px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      color: var(--ink-muted);
+    }
+
+    .watch-header {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .watch-title {
+      font-size: 13px;
+      line-height: 18px;
+      font-weight: 600;
+      letter-spacing: -0.15px;
+      color: var(--ink);
+    }
+
+    .watch-sub {
+      font-size: 10px;
+      color: var(--accent-hover);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .section-kicker {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .chapter-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .chapter-item {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: var(--surface);
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 150ms ease, color 150ms ease;
+    }
+
+    .chapter-item.is-active,
+    .chapter-item:hover {
+      border-color: var(--border-accent);
+      color: var(--ink);
+    }
+
+    .chapter-time {
+      font-size: 10px;
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .comment-card {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .comment-author {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--ink);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .comment-author span {
+      font-weight: 400;
+      color: var(--ink-subtle);
+    }
+
+    .comment-text {
+      margin-top: 3px;
+      font-size: 11px;
+      line-height: 15px;
+      color: var(--ink-muted);
+    }
+
+    .readonly-tag {
+      font-size: 9px;
+      padding: 2px 6px;
+      border-radius: 99px;
+      border: 1px solid var(--border-subtle);
+      color: var(--ink-subtle);
+      text-transform: none;
+      letter-spacing: 0;
+      font-weight: 500;
+    }
+
+    /* --- SCREEN 3: SHOUTBOX --- */
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+    }
+
+    .chat-msg {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .chat-msg--user {
+      align-items: flex-end;
+    }
+
+    .chat-sender {
+      font-size: 10px;
+      color: var(--ink-subtle);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .chat-bubble {
+      max-width: 92%;
+      padding: 8px 11px;
+      border-radius: 14px;
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .chat-msg--user .chat-bubble {
+      background: var(--accent-soft);
+      border-color: var(--border-accent);
+      border-bottom-right-radius: 4px;
+    }
+
+    .agent-reply-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .agent-item {
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .agent-item--locked {
+      border-color: var(--border-accent);
+      background: rgba(136, 103, 255, 0.06);
+    }
+
+    .agent-item-title {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .agent-item-meta {
+      font-size: 9px;
+      color: var(--ink-subtle);
+      margin-top: 2px;
+    }
+
+    .type-chip {
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: var(--canvas);
+      border: 1px solid var(--border-subtle);
+      color: var(--ink);
+      flex-shrink: 0;
+    }
+
+    .chat-input-bar {
+      padding: 8px 12px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--canvas);
+      flex-shrink: 0;
+    }
+
+    .chat-input {
+      flex: 1;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 30px;
+      border: 1px solid var(--border-subtle);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 11px;
+      outline: none;
+    }
+
+    .chat-input:focus {
+      border-color: var(--accent);
+    }
+
+    .chat-send-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 1px solid var(--accent);
+      background: var(--canvas);
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .chat-send-btn svg {
+      width: 13px;
+      height: 13px;
+    }
+
+    /* --- SCREEN 4: COLLECTIONS --- */
+    .access-banner {
+      padding: 12px;
+      border-radius: 14px;
+      background: rgba(136, 103, 255, 0.07);
+      border: 1px solid var(--border-accent);
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--ink-muted);
+    }
+
+    .access-banner strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .collection-card {
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .collection-art {
+      width: 100%;
+      aspect-ratio: 16 / 8;
+      object-fit: cover;
+      display: block;
+    }
+
+    .collection-body {
+      padding: 11px 12px 12px;
+    }
+
+    .collection-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .collection-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .collection-count {
+      font-size: 10px;
+      color: var(--accent-hover);
+    }
+
+    .collection-desc {
+      margin-top: 4px;
+      font-size: 10px;
+      line-height: 15px;
+      color: var(--ink-subtle);
+    }
+
+    .pill-btn-sm {
+      margin-top: 10px;
+      width: 100%;
+      height: 34px;
+      border-radius: 30px;
+      border: 1px solid var(--accent);
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+
+    .pill-btn-sm:hover {
+      border-color: var(--accent-hover);
+      background: var(--accent-soft);
+    }
+
+    /* --- SCREEN 5: SETTINGS --- */
+    .settings-group {
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .setting-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .setting-hint {
+      font-size: 9px;
+      color: var(--ink-subtle);
+      margin-top: 2px;
+    }
+
+    .toggle-switch {
+      width: 34px;
+      height: 20px;
+      border-radius: 99px;
+      border: 1px solid var(--border-subtle);
+      background: var(--canvas);
+      position: relative;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 160ms ease, border-color 160ms ease;
+    }
+
+    .toggle-switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--ink-muted);
+      transition: transform 160ms ease, background-color 160ms ease;
+    }
+
+    .toggle-switch.is-on {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .toggle-switch.is-on::after {
+      transform: translateX(14px);
+      background: var(--accent);
+    }
+
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .filter-chip {
+      padding: 4px 9px;
+      border-radius: 30px;
+      border: 1px solid var(--border-subtle);
+      background: var(--canvas);
+      color: var(--ink-subtle);
+      font-family: inherit;
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+
+    .filter-chip.is-on {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--ink);
+    }
+
+    .room-input {
+      width: 100%;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 10px;
+      outline: none;
+    }
+
+    .room-input:focus {
+      border-color: var(--accent);
+    }
+
+    .device-note {
+      font-size: 10px;
+      line-height: 15px;
+      color: var(--ink-subtle);
+      text-align: center;
+      padding: 2px 6px;
+    }
+
+    /* Footer */
+    .page-footer {
+      margin-top: auto;
+      padding: 12px 24px 36px;
+      text-align: center;
+      font-size: 11px;
+      color: var(--footer-ink);
+      user-select: none;
+    }
+
+    @media (max-width: 640px) {
+      .hero-title {
+        font-size: 28px;
+        line-height: 35px;
+      }
+
+      .hero-tagline {
+        font-size: 14px;
+      }
+
+      .showcase-wrap {
+        padding: 8px 18px 40px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .motion-ready .mark-halo,
+      .motion-ready .mark-stroke,
+      .motion-ready .mark-eye--left,
+      .motion-ready .mark-eye--right {
+        animation: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="top-bar">
+      <a href="#" class="brand-lockup" aria-label="OpenFileBot">
+        <svg viewBox="0 0 150 150" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="27" y="45" width="96" height="82" rx="30" stroke="#8867ff" stroke-width="14" />
+          <line x1="54" y1="23" x2="54" y2="45" stroke="#8867ff" stroke-width="10" stroke-linecap="round" />
+          <line x1="96" y1="23" x2="96" y2="45" stroke="#8867ff" stroke-width="10" stroke-linecap="round" />
+          <circle cx="61" cy="87" r="8" fill="#eeedef" />
+          <circle cx="89" cy="87" r="8" fill="#eeedef" />
+        </svg>
+        <span>OpenFileBot</span>
+      </a>
+      <span class="top-meta">Android · Encrypted Media Agent</span>
+    </header>
+
+    <section class="hero">
+      <div class="mark-wrap" role="img" aria-label="OpenFileBot glowing robot mark">
+        <svg class="mark-svg" viewBox="0 0 150 150" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="ofb-glow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="8" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <filter id="ofb-eye-glow" x="-60%" y="-60%" width="220%" height="220%">
+              <feGaussianBlur stdDeviation="4.5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+          <g class="mark-halo" filter="url(#ofb-glow)">
+            <rect x="27" y="45" width="96" height="82" rx="30" stroke="#53537d" stroke-width="14" />
+            <line x1="54" y1="22" x2="54" y2="45" stroke="#53537d" stroke-width="8" stroke-linecap="round" />
+            <line x1="96" y1="22" x2="96" y2="45" stroke="#53537d" stroke-width="8" stroke-linecap="round" />
+          </g>
+          <g class="mark-stroke">
+            <rect x="27" y="45" width="96" height="82" rx="30" stroke="#8867ff" stroke-width="12" />
+            <rect x="27" y="45" width="96" height="82" rx="30" stroke="#eeedef" stroke-opacity="0.22" stroke-width="2" />
+            <line x1="54" y1="23" x2="54" y2="45" stroke="#8867ff" stroke-width="8" stroke-linecap="round" />
+            <line x1="96" y1="23" x2="96" y2="45" stroke="#8867ff" stroke-width="8" stroke-linecap="round" />
+          </g>
+          <g filter="url(#ofb-eye-glow)">
+            <circle class="mark-eye mark-eye--left" cx="61" cy="87" r="7" fill="#eeedef" style="transform-origin: 61px 87px;" />
+            <circle class="mark-eye mark-eye--right" cx="89" cy="87" r="7" fill="#eeedef" style="transform-origin: 89px 87px;" />
+          </g>
+        </svg>
+      </div>
+
+      <h1 class="hero-title">OpenFileBot for Android</h1>
+      <p class="hero-tagline">Ask in chat. Walk away. Own the archive.</p>
+      <p class="hero-copy">
+        An autonomous media and file agent. Encrypted files unlock with a wallet signature — never a payment, never a seed phrase — and decrypt locally on your phone.
+      </p>
+
+      <nav class="screen-nav" aria-label="Jump to screen">
+        <button type="button" class="jump-pill is-active" data-target="screen-feed">01 Feed</button>
+        <button type="button" class="jump-pill" data-target="screen-watch">02 Watch</button>
+        <button type="button" class="jump-pill" data-target="screen-shoutbox">03 Shoutbox</button>
+        <button type="button" class="jump-pill" data-target="screen-collections">04 Collections</button>
+        <button type="button" class="jump-pill" data-target="screen-settings">05 Settings</button>
+      </nav>
+    </section>
+
+    <main class="showcase-wrap" id="showcaseWrap">
+      <div class="phones-row">
+
+        <!-- 01: FEED -->
+        <article class="phone-unit is-focused" id="screen-feed">
+          <div class="phone-label">
+            <span class="phone-label-title">Feed</span>
+            <span class="phone-label-num">01</span>
+          </div>
+          <div class="phone-frame">
+            <div class="status-bar">
+              <span>9:41</span>
+              <div class="status-icons" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h3v-5H2v5zm5 0h3v-9H7v9zm5 0h3V7h-3v13zm5 0h3V3h-3v17z"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="10" x2="22" y2="14"/></svg>
+              </div>
+            </div>
+            <div class="phone-header">
+              <div class="phone-header-title">Feed</div>
+              <button type="button" class="phone-header-btn" aria-label="Filter feed">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="17" x2="14" y2="17"/></svg>
+              </button>
+            </div>
+
+            <div class="phone-body">
+              <!-- Unlocked Card 1 -->
+              <div class="media-card">
+                <div class="media-thumb-wrap">
+                  <img src="https://images.tryjuice.ai/assets/gen_h-BSB9ezopxhV-OIfXoXdGiX/0.jpg" alt="Dark atmospheric studio video frame with subtle violet rim light" />
+                  <span class="media-badge">VIDEO</span>
+                  <span class="media-duration">14:22</span>
+                </div>
+                <div class="media-info">
+                  <div>
+                    <div class="media-title">Zero-Knowledge Field Notes #09</div>
+                    <div class="media-meta">0x7a4...9e2 · 12m ago</div>
+                  </div>
+                  <div class="media-actions">
+                    <button type="button" class="mini-icon-btn js-heart" aria-label="Save item">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>
+                    </button>
+                    <button type="button" class="mini-icon-btn" aria-label="Share item">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Locked Encrypted Card: Media type ONLY, no title or metadata -->
+              <div class="locked-card" aria-label="Locked encrypted video">
+                <div class="locked-type-wrap">
+                  <div class="locked-icon-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                  </div>
+                  <span class="locked-type-pill">VIDEO</span>
+                </div>
+                <button type="button" class="chest-btn" aria-label="Open chest or trade for access">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9z"/><path d="M3 9l2-5h14l2 5"/><path d="M10 13h4"/></svg>
+                  <span>Trade</span>
+                </button>
+              </div>
+
+              <!-- Unlocked Card 2 -->
+              <div class="media-card">
+                <div class="media-thumb-wrap">
+                  <img src="https://images.tryjuice.ai/assets/gen_h-BSB9ezopxhV-OIfXoXdGiX/1.jpg" alt="Minimal dark modular audio hardware photographed in low light" />
+                  <span class="media-badge">AUDIO</span>
+                  <span class="media-duration">38:05</span>
+                </div>
+                <div class="media-info">
+                  <div>
+                    <div class="media-title">On-Device Decryption Session</div>
+                    <div class="media-meta">0x3c1...4b8 · 2h ago</div>
+                  </div>
+                  <div class="media-actions">
+                    <button type="button" class="mini-icon-btn is-liked js-heart" aria-label="Saved item">
+                      <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.3l7.8-7.8 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>
+                    </button>
+                    <button type="button" class="mini-icon-btn" aria-label="Share item">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"/><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <nav class="bottom-nav" aria-label="App navigation">
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                <span>Library</span>
+              </div>
+              <div class="nav-item is-active">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/></svg>
+                <span>Feed</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="12 2 15 8.5 22 9.3 17 14 18.2 21 12 17.7 5.8 21 7 14 2 9.3 9 8.5 12 2"/></svg>
+                <span>Launches</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>Communities</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span>Settings</span>
+              </div>
+            </nav>
+          </div>
+        </article>
+
+        <!-- 02: WATCH -->
+        <article class="phone-unit" id="screen-watch">
+          <div class="phone-label">
+            <span class="phone-label-title">Watch</span>
+            <span class="phone-label-num">02</span>
+          </div>
+          <div class="phone-frame">
+            <div class="status-bar">
+              <span>9:41</span>
+              <div class="status-icons" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h3v-5H2v5zm5 0h3v-9H7v9zm5 0h3V7h-3v13zm5 0h3V3h-3v17z"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="10" x2="22" y2="14"/></svg>
+              </div>
+            </div>
+            <div class="phone-header">
+              <div class="phone-header-title">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                <span>Watch</span>
+              </div>
+              <button type="button" class="phone-header-btn" aria-label="More options">
+                <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18.5" r="1.5"/></svg>
+              </button>
+            </div>
+
+            <div class="phone-body">
+              <div class="player-stage">
+                <img src="https://images.tryjuice.ai/assets/gen_h-BSB9ezopxhV-OIfXoXdGiX/2.jpg" alt="Dark moody video player frame showing an encrypted archive documentary" />
+                <button type="button" class="player-play-btn" aria-label="Play or pause">
+                  <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                </button>
+                <div class="player-controls">
+                  <div class="scrubber-track">
+                    <div class="scrubber-fill" id="watchScrubber"></div>
+                  </div>
+                  <div class="player-time-row">
+                    <span id="watchTime">04:18</span>
+                    <span>14:22</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="watch-header">
+                <div class="watch-title">Zero-Knowledge Field Notes #09</div>
+                <div class="watch-sub">
+                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  <span>Decrypted on-device · 0x7a4...9e2</span>
+                </div>
+              </div>
+
+              <div class="section-kicker"><span>Chapters</span></div>
+              <div class="chapter-list">
+                <button type="button" class="chapter-item" data-time="00:00" data-pct="4%">
+                  <span>1. Wallet signature proof</span>
+                  <span class="chapter-time">00:00</span>
+                </button>
+                <button type="button" class="chapter-item is-active" data-time="04:18" data-pct="34%">
+                  <span>2. Local AES-GCM decryption</span>
+                  <span class="chapter-time">04:18</span>
+                </button>
+                <button type="button" class="chapter-item" data-time="09:45" data-pct="68%">
+                  <span>3. Pinning the archive</span>
+                  <span class="chapter-time">09:45</span>
+                </button>
+              </div>
+
+              <div class="section-kicker">
+                <span>Comments</span>
+                <span class="readonly-tag">Read-only</span>
+              </div>
+              <div class="comment-card">
+                <div class="comment-author">mira.eth <span>18m ago</span></div>
+                <div class="comment-text">Clean walkthrough of the local key derivation. Plays smoothly offline too.</div>
+              </div>
+              <div class="comment-card">
+                <div class="comment-author">0x91b...2c4 <span>1h ago</span></div>
+                <div class="comment-text">Chapter 2 answered how the agent avoids touching the seed phrase.</div>
+              </div>
+            </div>
+
+            <nav class="bottom-nav" aria-label="App navigation">
+              <div class="nav-item is-active">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                <span>Library</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/></svg>
+                <span>Feed</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="12 2 15 8.5 22 9.3 17 14 18.2 21 12 17.7 5.8 21 7 14 2 9.3 9 8.5 12 2"/></svg>
+                <span>Launches</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>Communities</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span>Settings</span>
+              </div>
+            </nav>
+          </div>
+        </article>
+
+        <!-- 03: SHOUTBOX -->
+        <article class="phone-unit" id="screen-shoutbox">
+          <div class="phone-label">
+            <span class="phone-label-title">Shoutbox</span>
+            <span class="phone-label-num">03</span>
+          </div>
+          <div class="phone-frame">
+            <div class="status-bar">
+              <span>9:41</span>
+              <div class="status-icons" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h3v-5H2v5zm5 0h3v-9H7v9zm5 0h3V7h-3v13zm5 0h3V3h-3v17z"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="10" x2="22" y2="14"/></svg>
+              </div>
+            </div>
+            <div class="phone-header">
+              <div>
+                <div class="phone-header-title">Shoutbox</div>
+                <div class="phone-header-sub">shoutbox.pinme.dev/default</div>
+              </div>
+              <span class="readonly-tag" style="color: var(--accent-hover); border-color: var(--border-accent);">Live</span>
+            </div>
+
+            <div class="phone-body">
+              <div class="chat-list" id="shoutboxList">
+                <div class="chat-msg chat-msg--user">
+                  <div class="chat-sender">you · 9:38</div>
+                  <div class="chat-bubble">feed</div>
+                </div>
+
+                <div class="chat-msg">
+                  <div class="chat-sender">
+                    <svg viewBox="0 0 150 150" width="13" height="13" fill="none" aria-hidden="true">
+                      <rect x="27" y="45" width="96" height="82" rx="30" stroke="#8867ff" stroke-width="16" />
+                      <circle cx="61" cy="87" r="9" fill="#eeedef" />
+                      <circle cx="89" cy="87" r="9" fill="#eeedef" />
+                    </svg>
+                    <span>OpenFileBot · 9:38</span>
+                  </div>
+                  <div class="agent-reply-stack">
+                    <div class="agent-item">
+                      <div>
+                        <div class="agent-item-title">Zero-Knowledge Field Notes #09</div>
+                        <div class="agent-item-meta">Unlocked · 14:22</div>
+                      </div>
+                      <span class="type-chip">VIDEO</span>
+                    </div>
+                    <!-- Locked reply shows media type ONLY -->
+                    <div class="agent-item agent-item--locked" aria-label="Locked audio item">
+                      <div style="display:flex;align-items:center;gap:6px;color:var(--accent-hover);">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                        <span class="type-chip" style="border-color: var(--border-accent);">AUDIO</span>
+                      </div>
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--ink-subtle);"><path d="M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9z"/><path d="M3 9l2-5h14l2 5"/></svg>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="chat-msg">
+                  <div class="chat-sender">kairo.eth · 9:40</div>
+                  <div class="chat-bubble">feed</div>
+                </div>
+              </div>
+            </div>
+
+            <form class="chat-input-bar" id="shoutboxForm">
+              <input type="text" class="chat-input" id="shoutboxInput" placeholder="Type 'feed' to ask agent…" autocomplete="off" />
+              <button type="submit" class="chat-send-btn" aria-label="Send message">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              </button>
+            </form>
+
+            <nav class="bottom-nav" aria-label="App navigation">
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                <span>Library</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/></svg>
+                <span>Feed</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="12 2 15 8.5 22 9.3 17 14 18.2 21 12 17.7 5.8 21 7 14 2 9.3 9 8.5 12 2"/></svg>
+                <span>Launches</span>
+              </div>
+              <div class="nav-item is-active">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>Communities</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span>Settings</span>
+              </div>
+            </nav>
+          </div>
+        </article>
+
+        <!-- 04: COLLECTIONS -->
+        <article class="phone-unit" id="screen-collections">
+          <div class="phone-label">
+            <span class="phone-label-title">Collections</span>
+            <span class="phone-label-num">04</span>
+          </div>
+          <div class="phone-frame">
+            <div class="status-bar">
+              <span>9:41</span>
+              <div class="status-icons" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h3v-5H2v5zm5 0h3v-9H7v9zm5 0h3V7h-3v13zm5 0h3V3h-3v17z"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="10" x2="22" y2="14"/></svg>
+              </div>
+            </div>
+            <div class="phone-header">
+              <div class="phone-header-title">Collections</div>
+              <span class="phone-header-sub">Token-gated</span>
+            </div>
+
+            <div class="phone-body">
+              <div class="access-banner">
+                <strong>Hold a token to open gated items.</strong> Your wallet signs a proof of ownership — never a payment, never a seed phrase.
+              </div>
+
+              <div class="collection-card">
+                <img class="collection-art" src="https://images.tryjuice.ai/assets/gen_h-BSB9ezopxhV-OIfXoXdGiX/3.jpg" alt="Minimalist dark architectural vault bathed in soft violet light" />
+                <div class="collection-body">
+                  <div class="collection-head">
+                    <span class="collection-name">Parallax Archive Pass</span>
+                    <span class="collection-count">142 items</span>
+                  </div>
+                  <p class="collection-desc">Unlocks full-length encrypted video essays, raw audio stems, and field recordings.</p>
+                  <button type="button" class="pill-btn-sm js-access">Get access</button>
+                </div>
+              </div>
+
+              <div class="collection-card">
+                <div class="collection-body">
+                  <div class="collection-head">
+                    <span class="collection-name">Nightshift Field Tapes</span>
+                    <span class="collection-count">38 items</span>
+                  </div>
+                  <p class="collection-desc">Lossless ambient broadcasts decrypted directly on your Android device.</p>
+                  <button type="button" class="pill-btn-sm js-access">Get access</button>
+                </div>
+              </div>
+            </div>
+
+            <nav class="bottom-nav" aria-label="App navigation">
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                <span>Library</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/></svg>
+                <span>Feed</span>
+              </div>
+              <div class="nav-item is-active">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="12 2 15 8.5 22 9.3 17 14 18.2 21 12 17.7 5.8 21 7 14 2 9.3 9 8.5 12 2"/></svg>
+                <span>Launches</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>Communities</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span>Settings</span>
+              </div>
+            </nav>
+          </div>
+        </article>
+
+        <!-- 05: SETTINGS -->
+        <article class="phone-unit" id="screen-settings">
+          <div class="phone-label">
+            <span class="phone-label-title">Settings</span>
+            <span class="phone-label-num">05</span>
+          </div>
+          <div class="phone-frame">
+            <div class="status-bar">
+              <span>9:41</span>
+              <div class="status-icons" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h3v-5H2v5zm5 0h3v-9H7v9zm5 0h3V7h-3v13zm5 0h3V3h-3v17z"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="10" x2="22" y2="14"/></svg>
+              </div>
+            </div>
+            <div class="phone-header">
+              <div class="phone-header-title">Settings</div>
+              <span class="phone-header-sub">0x7a4...9e2</span>
+            </div>
+
+            <div class="phone-body">
+              <div class="section-kicker"><span>Feed Filters</span></div>
+              <div class="settings-group">
+                <div class="setting-row">
+                  <div>
+                    <div class="setting-label">Wallet holdings only</div>
+                    <div class="setting-hint">Show only items your wallet can decrypt</div>
+                  </div>
+                  <button type="button" class="toggle-switch is-on js-toggle" role="switch" aria-checked="true" aria-label="Wallet holdings only"></button>
+                </div>
+
+                <div style="border-top: 1px solid var(--border-subtle); padding-top: 10px;">
+                  <div class="setting-label">Allowed media types</div>
+                  <div class="chip-row">
+                    <button type="button" class="filter-chip is-on js-chip">VIDEO</button>
+                    <button type="button" class="filter-chip is-on js-chip">AUDIO</button>
+                    <button type="button" class="filter-chip is-on js-chip">IMAGE</button>
+                    <button type="button" class="filter-chip js-chip">FILE</button>
+                  </div>
+                </div>
+
+                <div class="setting-row" style="border-top: 1px solid var(--border-subtle); padding-top: 10px;">
+                  <div>
+                    <div class="setting-label">Hide watched items</div>
+                    <div class="setting-hint">Keep your feed focused on new drops</div>
+                  </div>
+                  <button type="button" class="toggle-switch js-toggle" role="switch" aria-checked="false" aria-label="Hide watched items"></button>
+                </div>
+              </div>
+
+              <div class="section-kicker"><span>Shoutbox Room</span></div>
+              <div class="settings-group">
+                <div>
+                  <label class="setting-label" for="roomUrlInput">Default room URL</label>
+                  <div class="setting-hint" style="margin-bottom: 6px;">Agent listens for 'feed' requests here</div>
+                  <input id="roomUrlInput" type="url" class="room-input" value="https://shoutbox.pinme.dev/default" />
+                </div>
+              </div>
+
+              <p class="device-note">
+                Decryption happens strictly on your device. OpenFileBot never sees your wallet key.
+              </p>
+            </div>
+
+            <nav class="bottom-nav" aria-label="App navigation">
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                <span>Library</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/></svg>
+                <span>Feed</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="12 2 15 8.5 22 9.3 17 14 18.2 21 12 17.7 5.8 21 7 14 2 9.3 9 8.5 12 2"/></svg>
+                <span>Launches</span>
+              </div>
+              <div class="nav-item">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>Communities</span>
+              </div>
+              <div class="nav-item is-active">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span>Settings</span>
+              </div>
+            </nav>
+          </div>
+        </article>
+
+      </div>
+    </main>
+
+    <footer class="page-footer">Made by Parallax</footer>
+  </div>
+
+  <script>
+    (function () {
+      const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!reduced) {
+        document.documentElement.classList.add("motion-ready");
+      }
+
+      // Jump pills focus & smooth scroll
+      const jumpPills = document.querySelectorAll(".jump-pill");
+      const phoneUnits = document.querySelectorAll(".phone-unit");
+
+      jumpPills.forEach((pill) => {
+        pill.addEventListener("click", () => {
+          const targetId = pill.getAttribute("data-target");
+          const targetEl = document.getElementById(targetId);
+          jumpPills.forEach((p) => p.classList.remove("is-active"));
+          pill.classList.add("is-active");
+          phoneUnits.forEach((u) => u.classList.remove("is-focused"));
+          if (targetEl) {
+            targetEl.classList.add("is-focused");
+            targetEl.scrollIntoView({ behavior: reduced ? "auto" : "smooth", inline: "center", block: "nearest" });
+          }
+        });
+      });
+
+      // Heart toggles in Feed
+      document.querySelectorAll(".js-heart").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const liked = btn.classList.toggle("is-liked");
+          const svg = btn.querySelector("svg");
+          if (svg) svg.setAttribute("fill", liked ? "currentColor" : "none");
+        });
+      });
+
+      // Watch chapter selection
+      const scrubber = document.getElementById("watchScrubber");
+      const watchTime = document.getElementById("watchTime");
+      document.querySelectorAll(".chapter-item").forEach((item) => {
+        item.addEventListener("click", () => {
+          document.querySelectorAll(".chapter-item").forEach((c) => c.classList.remove("is-active"));
+          item.classList.add("is-active");
+          if (scrubber) scrubber.style.width = item.getAttribute("data-pct");
+          if (watchTime) watchTime.textContent = item.getAttribute("data-time");
+        });
+      });
+
+      // Shoutbox live 'feed' command
+      const shoutForm = document.getElementById("shoutboxForm");
+      const shoutInput = document.getElementById("shoutboxInput");
+      const shoutList = document.getElementById("shoutboxList");
+
+      if (shoutForm && shoutInput && shoutList) {
+        shoutForm.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const val = shoutInput.value.trim();
+          if (!val) return;
+
+          const userMsg = document.createElement("div");
+          userMsg.className = "chat-msg chat-msg--user";
+          userMsg.innerHTML = `<div class="chat-sender">you · now</div><div class="chat-bubble"></div>`;
+          userMsg.querySelector(".chat-bubble").textContent = val;
+          shoutList.appendChild(userMsg);
+          shoutInput.value = "";
+
+          if (val.toLowerCase() === "feed") {
+            const reply = document.createElement("div");
+            reply.className = "chat-msg";
+            reply.innerHTML = `
+              <div class="chat-sender"><span>OpenFileBot · now</span></div>
+              <div class="agent-reply-stack">
+                <div class="agent-item agent-item--locked">
+                  <span class="type-chip" style="border-color: var(--border-accent);">VIDEO</span>
+                  <span style="font-size:9px;color:var(--ink-subtle);">Locked</span>
+                </div>
+              </div>
+            `;
+            shoutList.appendChild(reply);
+          }
+
+          shoutList.parentElement.scrollTop = shoutList.parentElement.scrollHeight;
+        });
+      }
+
+      // Collections 'Get access' feedback
+      document.querySelectorAll(".js-access").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          btn.textContent = "Signature requested…";
+          setTimeout(() => {
+            btn.textContent = "Get access";
+          }, 1600);
+        });
+      });
+
+      // Settings toggles & chips
+      document.querySelectorAll(".js-toggle").forEach((sw) => {
+        sw.addEventListener("click", () => {
+          const isOn = sw.classList.toggle("is-on");
+          sw.setAttribute("aria-checked", isOn ? "true" : "false");
+        });
+      });
+
+      document.querySelectorAll(".js-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          chip.classList.toggle("is-on");
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
