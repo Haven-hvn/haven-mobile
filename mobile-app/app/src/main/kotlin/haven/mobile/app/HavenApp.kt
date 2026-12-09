@@ -22,6 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Icon
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavDestination
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -32,6 +35,7 @@ import haven.mobile.core.design.component.HavenNavigationBar
 import haven.mobile.core.design.component.HavenScreen
 import haven.mobile.feature.watch.MiniPlayerBar
 import androidx.compose.runtime.LaunchedEffect
+import haven.mobile.feature.identity.IdentityAvatar
 import haven.mobile.feature.identity.IdentityViewModel
 import haven.mobile.feature.watch.NowPlayingViewModel
 import haven.mobile.feature.watch.shouldShowMiniPlayer
@@ -45,23 +49,21 @@ import haven.mobile.feature.watch.shouldShowMiniPlayer
  * are one thumb-tap apart instead of unreachable.
  *
  * Library is the exception that floats: its sections bar is an overlay over the feed rather
- * than a Scaffold slot, driven by the same immersive-chrome state as the feed's own top bar
- * and rail. Tapping media (or the auto-hide timer expiring while a video plays) hides all of
+ * than a Scaffold slot, driven by the same immersive-chrome state as the feed's rail. Tapping media (or the auto-hide timer expiring while a video plays) hides all of
  * it together; scrolling between feed items never brings it back. The state lives here, above
  * the nav graph, precisely so page swipes cannot reset it.
  */
 @Composable
 fun HavenApp(
     navController: NavHostController,
-    isDebugBuild: Boolean,
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination: NavDestination? = backStackEntry?.destination
     val currentRoute = currentDestination?.route
 
-    val destinations = remember(isDebugBuild) {
-        if (isDebugBuild) bottomDestinations + debugDestination else bottomDestinations
-    }
+    // Five slots, always — Debug no longer takes a sixth in debug builds; its
+    // entry lives in Profile. The last slot renders the identity avatar.
+    val destinations = bottomDestinations
     val showNavigationBar = destinations.any { it.route == currentRoute }
 
     // Immersive chrome for the library feed: `libraryChromeVisible` is the raw toggle
@@ -117,6 +119,14 @@ fun HavenApp(
                         destinations = destinations,
                         currentRoute = currentRoute,
                         onSelect = { destination -> navController.switchTab(destination) },
+                        avatarContent = {
+                            val active = identityState.active
+                            if (active != null) {
+                                IdentityAvatar(identity = active, size = 26)
+                            } else {
+                                Icon(imageVector = Icons.Default.Person, contentDescription = null)
+                            }
+                        },
                     )
                 }
             }
@@ -166,6 +176,14 @@ fun HavenApp(
                         destinations = destinations,
                         currentRoute = currentRoute,
                         onSelect = { destination -> navController.switchTab(destination) },
+                        avatarContent = {
+                            val active = identityState.active
+                            if (active != null) {
+                                IdentityAvatar(identity = active, size = 26)
+                            } else {
+                                Icon(imageVector = Icons.Default.Person, contentDescription = null)
+                            }
+                        },
                     )
                 }
             }

@@ -6,8 +6,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
@@ -29,7 +26,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.filled.LibraryAddCheck
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,10 +49,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -78,10 +70,6 @@ import haven.mobile.core.domain.WatchUnavailableNotice
 import haven.mobile.core.domain.signDisclosureBatchBody
 import haven.mobile.core.domain.UNAVAILABLE_NOTICE_MILLIS
 import haven.mobile.core.domain.unavailableReturnMessage
-import haven.mobile.core.wallet.WalletIdentity
-import haven.mobile.feature.identity.IdentityAvatar
-import haven.mobile.feature.identity.IdentityChip
-import haven.mobile.feature.identity.IdentitySwitcherSheet
 import haven.mobile.feature.identity.IdentityViewModel
 import haven.mobile.feature.watch.FeedPager
 import kotlinx.coroutines.delay
@@ -120,7 +108,6 @@ fun LibraryScreen(
     val uiState by viewModel.uiState.collectAsState()
     val walletAddress by viewModel.walletAddress.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
-    var showIdentitySwitcher by remember { mutableStateOf(false) }
     var headerExpanded by rememberSaveable { mutableStateOf(false) }
     val filtersActive = (uiState as? LibraryUiState.Ready)?.let { state ->
         state.query.isNotBlank() || state.category != LibraryCategory.ALL ||
@@ -148,7 +135,6 @@ fun LibraryScreen(
     }
 
     val selecting = (uiState as? LibraryUiState.Ready)?.selecting == true
-    val selectedCount = (uiState as? LibraryUiState.Ready)?.selectedIds?.size ?: 0
     val readyState = uiState as? LibraryUiState.Ready
     val reconnectBanner = identityState.active != null && !identityState.isLive
     // Chrome is forced visible whenever something on screen needs acting on — a
@@ -160,13 +146,13 @@ fun LibraryScreen(
         readyState?.refreshError != null || readyState == null
     val effectiveChromeVisible = chromeVisible || forceChromeVisible
     LaunchedEffect(effectiveChromeVisible) { onChromeEffectiveChange(effectiveChromeVisible) }
-    val overFeed = readyState?.items?.isNotEmpty() == true
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Overlaid top chrome: a transparent slim toolbar over the feed (scrim +
-        // translucent pills keep its text/icons legible; banners and the filter
-        // header carry their own surface). AnimatedVisibility collapses it
-        // entirely so hiding chrome never resizes the pager underneath.
+        // No top bar at all: the feed is pure media. This overlay column only
+        // ever holds transient surfaces — the sync status row, banners, and
+        // the expanded filter header (each with its own background) — and
+        // identity lives on the bottom bar's avatar tab. AnimatedVisibility
+        // collapses it entirely so hiding chrome never resizes the pager.
         AnimatedVisibility(
             visible = effectiveChromeVisible,
             modifier = Modifier
@@ -177,99 +163,6 @@ fun LibraryScreen(
             exit = fadeOut() + slideOutVertically { -it / 3 },
         ) {
             Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    if (overFeed) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .height(128.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
-                                    ),
-                                ),
-                        )
-                    }
-                    // On-demand top edge (replaces the old HavenTopBar, then the
-                    // first slim toolbar): while browsing, the user is watching
-                    // — the top edge carries only a mini identity avatar (who
-                    // am I, live or stale; tap to switch). Filter entry lives
-                    // on the feed rail, selection entry is long-press or the
-                    // Details sheet, and refresh is the long pull / silent
-                    // sync. The full toolbar exists only where its actions are
-                    // the task: selection mode (count + Done) and non-feed
-                    // states (identity + refresh for recovery).
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (selecting) {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm)) {
-                                    Text(
-                                        text = if (selectedCount == 0) "Select items" else "$selectedCount selected",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = "Tick pages, then unlock or download them together.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.weight(1f))
-                            LibraryToolbarButton(onClick = { viewModel.setSelecting(false) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Done selecting",
-                                )
-                            }
-                        } else if (readyState != null) {
-                            identityState.active?.let { identity ->
-                                MiniIdentityButton(
-                                    identity = identity,
-                                    isLive = identityState.isLive,
-                                    onClick = { showIdentitySwitcher = true },
-                                )
-                            }
-                        } else {
-                            if (identityState.active != null) {
-                                // Non-feed states: identity/recovery is the task,
-                                // so the full chip (name + connection state) and
-                                // refresh return. Translucent backing keeps the
-                                // chip's text legible over bright poster art.
-                                Surface(
-                                    shape = MaterialTheme.shapes.small,
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                                ) {
-                                    IdentityChip(
-                                        identity = identityState.active,
-                                        isLive = identityState.isLive,
-                                        onClick = { showIdentitySwitcher = true },
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.weight(1f))
-                            LibraryToolbarButton(
-                                onClick = { viewModel.refresh(userInitiated = true) },
-                                enabled = uiState !is LibraryUiState.Loading,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Refresh library",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
 
                 // Transient sync state (the old top-bar subtitle's syncing half):
                 // counts persist in the filter header chips, so this row only
@@ -372,14 +265,6 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
-
-        if (showIdentitySwitcher) {
-            IdentitySwitcherSheet(
-                state = identityState,
-                viewModel = identityViewModel,
-                onDismiss = { showIdentitySwitcher = false },
-            )
         }
 
         when (val state = uiState) {
@@ -732,68 +617,6 @@ private fun UnavailableNotice(
 }
 
 /**
- * Browsing-state identity: a mini avatar with a live/stale dot — the glanceable
- * "who am I" without the full chip's text crowding every chrome reveal. Tap
- * opens the same switcher the chip did. The full chip returns in non-feed
- * states, where identity/reconnect is the task.
- */
-@Composable
-private fun MiniIdentityButton(
-    identity: WalletIdentity,
-    isLive: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clickable(onClick = onClick)
-            .semantics {
-                contentDescription =
-                    "Switch identity, ${identity.displayLabel}, " +
-                        if (isLive) "connected" else "reconnect to sign"
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        IdentityAvatar(identity = identity, size = 32)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .size(10.dp)
-                .background(
-                    color = if (isLive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    shape = CircleShape,
-                )
-                .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
-        )
-    }
-}
-
-/**
- * One slim-toolbar action: a translucent circular pill so the icon stays
- * legible over bright video while the toolbar row itself stays transparent.
- */
-@Composable
-private fun LibraryToolbarButton(
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    icon: @Composable () -> Unit,
-) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-        modifier = Modifier.size(40.dp),
-    ) {
-        IconButton(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            icon()
-        }
-    }
-}
-
-/**
  * The batch entry point: what is checked gets unlocked or downloaded together.
  *
  * Unlock fetches keys only (one signature per gate, rows open instantly after);
@@ -876,6 +699,14 @@ private fun SelectionActionBar(
                 }
 
                 else -> {
+                    // The selection count lives here now (there is no top bar
+                    // to carry it); Clear below is also the mode's Done.
+                    Text(
+                        text = if (checked.isEmpty()) "Select items" else "${checked.size} selected",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(HavenSpacing.sm))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
                     ) {

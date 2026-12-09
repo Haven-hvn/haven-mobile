@@ -1,7 +1,6 @@
 package haven.mobile.app
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.RocketLaunch
@@ -56,15 +55,20 @@ fun watchRouteFor(itemId: String): String = "watch/$itemId"
  * "why is my library empty" arrives at the worst possible moment. Launches sits next to the feed
  * because it is the feed's complement: global discovery without gate membership, for finding
  * premieres to pump rather than reading what you can already open.
+ *
+ * The last slot is who-you-are: the active identity's avatar (Instagram-style, bottom-right)
+ * opening the Profile screen — settings, identities, and wallet all in one. Debug has no bar
+ * slot anymore (it crowded debug builds to six); its entry lives in Profile, debug builds only.
  */
 val bottomDestinations: List<HavenDestination> = listOf(
     HavenDestination(route = "library", label = "Library", icon = Icons.Default.VideoLibrary),
     HavenDestination(route = "community", label = "Feed", icon = Icons.Default.Groups),
     HavenDestination(route = "launches", label = "Launches", icon = Icons.Default.RocketLaunch),
     HavenDestination(route = "collections", label = "Communities", icon = Icons.Default.Explore),
-    HavenDestination(route = "settings", label = "Settings", icon = Icons.Default.Settings),
+    HavenDestination(
+        route = "settings",
+        label = "Profile",
+        icon = Icons.Default.Settings,
+        isAvatar = true,
+    ),
 )
-
-/** Appended only in debug builds — see AppScaffold. */
-val debugDestination: HavenDestination =
-    HavenDestination(route = "debug", label = "Debug", icon = Icons.Default.BugReport)

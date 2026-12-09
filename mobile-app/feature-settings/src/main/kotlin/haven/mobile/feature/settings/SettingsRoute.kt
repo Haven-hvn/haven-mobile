@@ -8,11 +8,15 @@ import androidx.navigation.compose.composable
 fun NavGraphBuilder.settingsRoute(
     navController: NavController,
     onNavigateBack: () -> Unit,
+    onOpenDebug: (() -> Unit)? = null,
+    showDebugEntry: Boolean = false,
 ) {
     composable("settings") {
         SettingsScreen(
             navController = navController,
             onNavigateBack = onNavigateBack,
+            onOpenDebug = onOpenDebug,
+            showDebugEntry = showDebugEntry,
         )
     }
 }

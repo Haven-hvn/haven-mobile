@@ -58,6 +58,8 @@ fun AppNavGraph(
         settingsRoute(
             navController = navController,
             onNavigateBack = { navController.popBackStack() },
+            onOpenDebug = { navController.navigate(AppRoute.Debug.route()) },
+            showDebugEntry = BuildConfig.DEBUG,
         )
         composable(AppRoute.Debug.route()) { DebugRoute() }
 

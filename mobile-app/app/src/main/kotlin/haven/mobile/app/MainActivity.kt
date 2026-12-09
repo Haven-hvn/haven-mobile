@@ -46,7 +46,6 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
                     HavenApp(
                         navController = navController,
-                        isDebugBuild = BuildConfig.DEBUG,
                     )
                 }
             }

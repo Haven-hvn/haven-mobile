@@ -48,6 +48,13 @@ data class HavenDestination(
     val label: String,
     val icon: ImageVector,
     val selectedIcon: ImageVector = icon,
+    /**
+     * Render [HavenNavigationBar]'s avatar slot instead of [icon] — the
+     * profile/identity tab ("who am I", bottom-right). The caller supplies
+     * the avatar content (core-design stays free of feature types); [icon]
+     * remains the fallback when no avatar content is provided.
+     */
+    val isAvatar: Boolean = false,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,6 +117,7 @@ fun HavenNavigationBar(
     currentRoute: String?,
     onSelect: (HavenDestination) -> Unit,
     modifier: Modifier = Modifier,
+    avatarContent: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier = modifier) {
         HorizontalDivider(
@@ -126,10 +134,14 @@ fun HavenNavigationBar(
                     selected = selected,
                     onClick = { onSelect(destination) },
                     icon = {
-                        Icon(
-                            imageVector = if (selected) destination.selectedIcon else destination.icon,
-                            contentDescription = null,
-                        )
+                        if (destination.isAvatar && avatarContent != null) {
+                            avatarContent()
+                        } else {
+                            Icon(
+                                imageVector = if (selected) destination.selectedIcon else destination.icon,
+                                contentDescription = null,
+                            )
+                        }
                     },
                     label = { Text(destination.label, maxLines = 1) },
                     alwaysShowLabel = true,

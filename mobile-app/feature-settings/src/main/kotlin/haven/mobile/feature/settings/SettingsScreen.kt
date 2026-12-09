@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -205,6 +207,8 @@ private fun SettingChoiceChips(
 fun SettingsScreen(
     navController: NavController,
     onNavigateBack: () -> Unit,
+    onOpenDebug: (() -> Unit)? = null,
+    showDebugEntry: Boolean = false,
     viewModel: SettingsViewModel = hiltViewModel(),
     identityViewModel: IdentityViewModel = hiltViewModel(),
 ) {
@@ -226,7 +230,7 @@ fun SettingsScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         HavenTopBar(
-            title = "Settings",
+            title = "Profile",
             onBack = onNavigateBack,
         )
 
@@ -627,6 +631,25 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                 )
+            }
+
+            if (showDebugEntry && onOpenDebug != null) {
+                item {
+                    SectionHeader(label = "Developer")
+                    Spacer(Modifier.height(HavenSpacing.md))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onOpenDebug,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BugReport,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(HavenSpacing.sm))
+                        Text("Debug tools")
+                    }
+                }
             }
 
             item {
