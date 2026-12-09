@@ -14,6 +14,7 @@ import haven.mobile.core.wallet.WalletSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -68,6 +69,12 @@ class SecurityCleanupImpl @Inject constructor(
             unlockedStore.clearFor(walletAddress)
             havenCache.clearUnlockedFor(walletAddress)
         }
+        // Extracted cover art is derived from decrypted content and filed shared
+        // (not per wallet), so it goes with the wallet too — it regenerates on
+        // the next open under whichever identity comes next.
+        steps += runStep("artwork") {
+            withContext(Dispatchers.IO) { File(context.cacheDir, "haven-artwork").deleteRecursively() }
+        }
 
         if (clearOnDisconnect) {
             steps += runStep("content_cache") { havenCache.clearFor(walletAddress) }
@@ -93,6 +100,9 @@ class SecurityCleanupImpl @Inject constructor(
         steps += runStep("unlocked_content") {
             unlockedStore.clearFor(walletAddress)
             havenCache.clearUnlockedFor(walletAddress)
+        }
+        steps += runStep("artwork") {
+            withContext(Dispatchers.IO) { File(context.cacheDir, "haven-artwork").deleteRecursively() }
         }
         steps += runStep("content_cache") { havenCache.clearFor(walletAddress) }
         steps += runStep("media_mirror") { mediaRepository.clearFor(walletAddress) }

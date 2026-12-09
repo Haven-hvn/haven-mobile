@@ -8,6 +8,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
@@ -40,9 +42,14 @@ class HavenPlaybackService : MediaSessionService() {
         val renderersFactory = NextRenderersFactory(applicationContext)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
+        // Index seeking is the fallback for an MP3 with no usable seek table: a song is a seek
+        // into its album's file, so "not seekable" would mean "cannot start".
+        val extractors = DefaultExtractorsFactory()
+            .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
+
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(FeeRoutingDataSourceFactory()),
+                DefaultMediaSourceFactory(FeeRoutingDataSourceFactory(), extractors),
             )
             .setRenderersFactory(renderersFactory)
             .setAudioAttributes(
@@ -56,6 +63,8 @@ class HavenPlaybackService : MediaSessionService() {
             )
             // A talk or a set is long-form; pausing on an unplugged headset is what a listener expects.
             .setHandleAudioBecomingNoisy(true)
+            // The next track is fetched while this one plays, possibly with the lid closed.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
         mediaSession = MediaSession.Builder(this, player).build()

@@ -24,6 +24,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import kotlinx.coroutines.delay
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.design.component.ConfirmDialog
@@ -66,6 +68,36 @@ private fun MediaKind.feedKindLabel(): String = when (this) {
     MediaKind.IMAGE -> "Images"
     MediaKind.DOCUMENT -> "Documents"
     MediaKind.FILE -> "Files"
+}
+
+/** How long a one-shot settings outcome stays on screen before it clears itself. */
+private const val SETTINGS_MESSAGE_MILLIS = 4_000L
+
+/**
+ * Transient outcome notice under the top bar (same auto-dismiss pattern as the
+ * feed's unavailable notice): the message is shown for a few seconds, then
+ * consumed so it does not reappear on the next recomposition.
+ */
+@Composable
+private fun SettingsMessageNotice(message: String, onDismiss: () -> Unit) {
+    LaunchedEffect(message) {
+        delay(SETTINGS_MESSAGE_MILLIS)
+        onDismiss()
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
+        )
+    }
 }
 
 /**
@@ -103,12 +135,6 @@ fun SettingsScreen(
     var quotaGiB by rememberSaveable { mutableStateOf<Float?>(null) }
     var ttlDays by rememberSaveable { mutableStateOf<Float?>(null) }
 
-    LaunchedEffect(state.message) {
-        // Messages are one-shot; the screen shows them inline and clears them so they do not
-        // reappear on the next recomposition.
-        if (state.message != null) viewModel.consumeMessage()
-    }
-
     Column(modifier = Modifier.fillMaxSize()) {
         HavenTopBar(
             title = "Settings",
@@ -123,6 +149,10 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             )
+        }
+
+        state.message?.let { msg ->
+            SettingsMessageNotice(message = msg, onDismiss = { viewModel.consumeMessage() })
         }
 
         LazyColumn(

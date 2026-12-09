@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,8 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +73,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -315,7 +319,7 @@ private fun FeedPage(
         if (isSettled && ready != null && content != null) {
             when (content) {
                 is ContentState.Ready -> when (effectiveKind) {
-                    MediaKind.VIDEO -> FeedVideoStage(file = content.file)
+                    MediaKind.VIDEO -> FeedVideoStage(file = content.file, selecting = selecting)
                     MediaKind.AUDIO -> FeedAudioStage(
                         item = ready.item,
                         file = content.file,
@@ -335,7 +339,7 @@ private fun FeedPage(
                         chapters = chapters,
                         playQueue = emptyList(),
                     )
-                    else -> FeedVideoStage(streamUri = content.uri)
+                    else -> FeedVideoStage(streamUri = content.uri, selecting = selecting)
                 }
                 else -> Unit // poster + state affordance below
             }
@@ -736,7 +740,7 @@ private fun RailIconButton(
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null) {
+private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null, selecting: Boolean = false) {
     val controller by if (streamUri != null) {
         rememberPlaybackController(streamUri = streamUri)
     } else {
@@ -750,6 +754,12 @@ private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null) {
     val progress = rememberPlaybackProgress(controller)
     val isPlaying = rememberIsPlaying(controller)
     var showChrome by remember { mutableStateOf(true) }
+    // Autoplay is with sound by decision; this pill is the in-page way back off it.
+    // Scoped to the settled stage: swiping away and back starts sounded again.
+    var muted by remember { mutableStateOf(false) }
+    LaunchedEffect(controller, muted) {
+        controller?.setVolume(if (muted) 0f else 1f)
+    }
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(isPlaying, showChrome) {
         if (isPlaying && showChrome) {
@@ -803,6 +813,36 @@ private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null) {
                     .size(24.dp),
                 color = MaterialTheme.colorScheme.primary,
             )
+        }
+
+        if (player != null && !selecting) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(HavenSpacing.md)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                    .clickable {
+                        muted = !muted
+                        showChrome = true
+                    }
+                    .semantics { this.contentDescription = if (muted) "Unmute" else "Mute" }
+                    .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(HavenSpacing.sm))
+                Text(
+                    text = if (muted) "Sound off" else "Sound on",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                )
+            }
         }
 
         if (player != null && !isPlaying) {

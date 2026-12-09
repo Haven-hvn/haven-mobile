@@ -213,6 +213,9 @@ class FeedPreparationManager @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // The spool wraps cancellation into a plain failure: an evicted warm
+            // must stay cancelled (and unresurrected in the state map), not Failed.
+            currentCoroutineContext().ensureActive()
             publish(media.id, FeedPrepState.Failed(e.message ?: "Preparation failed"))
             return null
         }

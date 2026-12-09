@@ -373,7 +373,7 @@ class WatchViewModel @Inject constructor(
                         "This item's content is no longer available from any provider, so it can't be unlocked right now.",
                     )
                     logStage("failed code=${failure.code} msg=${failure.message}")
-                    content.value = failure.toFailure("")
+                    if (itemId.value == media.id) content.value = failure.toFailure("")
                     return@launch
                 }
                 // Value before signature, part two: a read-only balance check
@@ -545,7 +545,7 @@ class WatchViewModel @Inject constructor(
                         "This item's content is no longer available from any provider, so it can't be unlocked right now.",
                     )
                     logStage("failed code=${failure.code} msg=${failure.message}")
-                    content.value = failure.toFailure("")
+                    if (itemId.value == media.id) content.value = failure.toFailure("")
                     return Result.failure(failure)
                 }
             }
@@ -587,7 +587,7 @@ class WatchViewModel @Inject constructor(
         // no fetch-then-stream two-pass, and a later failure never discards the
         // downloaded bytes foc has already installed.
         val fetchStage = if (contentKey != null) UnlockStage.STREAMING else UnlockStage.LOADING
-        if (!havenCache.exists(piece.pieceCid)) {
+        if (!havenCache.exists(piece.pieceCid) && itemId.value == media.id) {
             content.value = fetchStartedState()
         }
         var cipherBytes = 0L
@@ -601,7 +601,11 @@ class WatchViewModel @Inject constructor(
 
         val onProgress: (Long) -> Unit = { written ->
             plainBytes = written
-            content.value = streamingState(fetchStage, expectedBytes, written)
+            // A superseded open publishes nothing (see Stage 1.5's guard): late
+            // progress from the spool must not overwrite the settled page's state.
+            if (itemId.value == media.id) {
+                content.value = streamingState(fetchStage, expectedBytes, written)
+            }
         }
         val staged = if (keepUnlocked) {
             unlockedStore.write(piece.pieceCid, plaintext, onProgress)
@@ -630,7 +634,7 @@ class WatchViewModel @Inject constructor(
                 "fetch failed id=${media.id} code=${failure.code} " +
                     "msg=${failure.message} ctBytes=$cipherBytes ptBytes=$plainBytes$unlockDiag",
             )
-            content.value = failure
+            if (itemId.value == media.id) content.value = failure
             return Result.failure(throwable)
         }
         val file = staged.getOrNull()
@@ -652,7 +656,9 @@ class WatchViewModel @Inject constructor(
      */
     private suspend fun acquireKey(media: MediaItem, piece: cloud.filecoin.foc.cache.PieceRef): Result<ByteArray> {
         var key: ByteArray?
-        content.value = ContentState.Working(UnlockStage.UNLOCKING)
+        if (itemId.value == media.id) {
+            content.value = ContentState.Working(UnlockStage.UNLOCKING)
+        }
         key = aesKeyCache.getSuspend(haven.mobile.core.haven.aol.walletPieceKey(walletSession.address.value, piece.pieceCid))
         logStage("key id=${media.id} cached=${key != null}")
         if (key == null) {
@@ -669,18 +675,20 @@ class WatchViewModel @Inject constructor(
                             "this archive readable for everyone.",
                     )
                     logStage("unlock failed id=${media.id} code=${failure.code} (canister dry)")
-                    content.value = failure
+                    if (itemId.value == media.id) content.value = failure
                     return Result.failure(throwable)
                 }
                 if (throwable is HavenError.MarketCapNotReached) {
                     // The cap moved back under the target between pre-check and unlock,
                     // or the pre-check couldn't reach the canister.
-                    content.value = ContentState.LockedDrip(throwable.required, throwable.actual)
+                    if (itemId.value == media.id) {
+                        content.value = ContentState.LockedDrip(throwable.required, throwable.actual)
+                    }
                     return Result.failure(throwable)
                 }
                 val failure = throwable.toFailure("Could not unlock this item.")
                 logStage("unlock failed id=${media.id} code=${failure.code} msg=${failure.message}")
-                content.value = failure
+                if (itemId.value == media.id) content.value = failure
                 return Result.failure(throwable)
             }
             key = unlocked.getOrNull()
@@ -851,7 +859,13 @@ class WatchViewModel @Inject constructor(
         }
         return runCatching {
             target.parentFile?.mkdirs()
-            target.writeBytes(bytes)
+            // Atomic like the spool: a half-written cover must never look complete.
+            val part = File(target.parentFile, "${target.name}.part")
+            part.writeBytes(bytes)
+            if (!part.renameTo(target)) {
+                part.delete()
+                error("artwork rename failed for ${target.name}")
+            }
             target
         }.getOrNull()?.also {
             logStage("artwork wrote id=${target.nameWithoutExtension} bytes=${it.length()}")
