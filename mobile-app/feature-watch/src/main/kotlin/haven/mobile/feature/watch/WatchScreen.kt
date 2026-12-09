@@ -518,7 +518,6 @@ private fun PlayerViewer(
         MediaMeta(
             media = media,
             walletAddress = walletAddress,
-            diagnostics = diagnostics,
             onToggleFavourite = onToggleFavourite,
             onShare = onShare,
         )
@@ -637,7 +636,6 @@ private fun AudioViewer(
         MediaMeta(
             media = media,
             walletAddress = walletAddress,
-            diagnostics = diagnostics,
             onToggleFavourite = onToggleFavourite,
             onShare = onShare,
         )
@@ -770,7 +768,6 @@ private fun ImageViewer(
         MediaMeta(
             media = media,
             walletAddress = walletAddress,
-            diagnostics = diagnostics,
             onToggleFavourite = onToggleFavourite,
             onShare = onShare,
         )
@@ -856,7 +853,6 @@ internal fun DocumentViewer(
                     media = media,
                     inset = false,
                     walletAddress = walletAddress,
-                    diagnostics = diagnostics,
                     onToggleFavourite = onToggleFavourite,
                     onShare = onShare,
                 )
@@ -1055,7 +1051,6 @@ internal fun FileViewer(
             media = media,
             inset = false,
             walletAddress = walletAddress,
-            diagnostics = diagnostics,
             onToggleFavourite = { viewModel.toggleFavourite(media) },
             onShare = { shareMedia(context, media) },
         )
@@ -1109,7 +1104,6 @@ internal fun MediaMeta(
     media: MediaItem,
     inset: Boolean = true,
     walletAddress: String? = null,
-    diagnostics: List<String> = emptyList(),
     attestation: AttestationState? = null,
     onToggleFavourite: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
@@ -1212,28 +1206,6 @@ internal fun MediaMeta(
                     }
                 }
             }
-        }
-        media.pieceRef?.pieceCid?.let { cid ->
-            Spacer(Modifier.height(HavenSpacing.md))
-            Explain(
-                question = "Where this is stored",
-                body = "OpenFileBot finds this file by its content, not by a location — the reference below " +
-                    "is what identifies it across every provider holding a copy.\n\n$cid",
-                copyText = cid,
-                copyLabel = "Copy CID",
-            )
-        }
-        // The pipeline trail is not failure-only: on a playing track this is the only
-        // place that says what staging actually did (artwork extracted or not, byte
-        // counts), and the copy button lets a report paste it without adb.
-        if (diagnostics.isNotEmpty()) {
-            Spacer(Modifier.height(HavenSpacing.md))
-            Explain(
-                question = "Diagnostics",
-                body = diagnostics.joinToString("\n"),
-                copyText = diagnostics.joinToString("\n"),
-                copyLabel = "Copy trail",
-            )
         }
         Spacer(Modifier.height(HavenSpacing.lg))
     }

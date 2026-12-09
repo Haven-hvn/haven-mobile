@@ -1558,7 +1558,6 @@ private fun FeedDetailsSheet(
             MediaMeta(
                 media = media,
                 walletAddress = walletAddress,
-                diagnostics = diagnostics,
                 attestation = ready?.attestation,
                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                 onShare = { shareMedia(context, media) },
