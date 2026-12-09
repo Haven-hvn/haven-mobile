@@ -21,6 +21,14 @@ jobs:
         with:
           path: haven-mobile
 
+      # feature-watch depends on studio.zaha.uniswap:* from mavenLocal only;
+      # publish it here so CI (fresh ~/.m2) can resolve it.
+      - name: Checkout launch-kotlin-sdk (Uniswap v4 SDK)
+        uses: actions/checkout@v4
+        with:
+          repository: Haven-hvn/launch-kotlin-sdk
+          path: launch-kotlin-sdk
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -71,6 +79,13 @@ jobs:
 
       - name: Build vetkeys native libraries
         run: bash haven-mobile/mobile-app/tools/build-vetkeys-android.sh
+
+      - name: Publish Uniswap SDK to mavenLocal
+        working-directory: launch-kotlin-sdk
+        run: |
+          echo "org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8" >> gradle.properties
+          ./gradlew :uniswap-sdk:publishToMavenLocal :uniswap-sdk-flow:publishToMavenLocal -x test
+          ls -R ~/.m2/repository/studio/zaha/uniswap
 
       - name: Run unit tests
         working-directory: haven-mobile/mobile-app
