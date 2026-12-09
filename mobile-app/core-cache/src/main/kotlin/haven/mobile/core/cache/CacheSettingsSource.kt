@@ -1,6 +1,7 @@
 package haven.mobile.core.cache
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * The user's cache preferences, as the cache sees them.
@@ -23,7 +24,20 @@ interface CacheSettingsSource {
      * `decryptOnStore`) instead of as ciphertext. On by default.
      */
     val keepUnlocked: Flow<Boolean>
+
+    /**
+     * Budget for staged plaintext ([PlaintextSpool]), in bytes. A per-identity setting
+     * (Songbook's model): one long video is larger than any fixed budget a phone-safe
+     * default would pick, so the reader chooses the room for ready-to-play copies.
+     */
+    val spoolBudgetBytes: Flow<Long> get() = flowOf(DEFAULT_SPOOL_BUDGET_BYTES)
 }
+
+/** Default staged-plaintext budget: 8 GiB. */
+const val DEFAULT_SPOOL_BUDGET_BYTES: Long = 8L * 1024 * 1024 * 1024
+
+/** Smallest staged-plaintext budget the app accepts: 1 GiB, the former constant. */
+const val MIN_SPOOL_BUDGET_BYTES: Long = 1L * 1024 * 1024 * 1024
 
 /** [CacheSettingsSource.quotaBytes] value meaning "size automatically" (foc `AutoQuota`). */
 const val AUTOMATIC_QUOTA: Long = 0L

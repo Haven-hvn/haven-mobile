@@ -69,6 +69,15 @@ interface SettingsRepository {
     /** Stores [url] verbatim (trimmed); blank resets to the default room. */
     suspend fun setShoutboxRoomUrl(url: String) = Unit
 
+    /**
+     * Budget for staged plaintext (the spool the player reads), in bytes, per identity.
+     * Defaults to 8 GiB and never reads below 1 GiB, so a stored value from a smaller
+     * device cannot make a long video unstageable here.
+     */
+    val spoolBudgetBytes: Flow<Long>
+
+    suspend fun setSpoolBudgetBytes(bytes: Long)
+
     suspend fun setCacheQuotaBytes(bytes: Long)
     suspend fun setCacheTtlDays(days: Int)
     suspend fun setClearOnDisconnect(enabled: Boolean)

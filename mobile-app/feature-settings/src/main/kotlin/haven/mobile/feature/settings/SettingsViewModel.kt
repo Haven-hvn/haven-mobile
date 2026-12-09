@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import haven.mobile.core.cache.AUTOMATIC_QUOTA
+import haven.mobile.core.cache.DEFAULT_SPOOL_BUDGET_BYTES
 import haven.mobile.core.cache.HavenCache
+import haven.mobile.core.cache.MIN_SPOOL_BUDGET_BYTES
 import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.DEFAULT_SHOUTBOX_ROOM_URL
 import haven.mobile.core.cache.mirror.SettingsRepository
@@ -53,6 +55,8 @@ data class SettingsUiState(
     val enabledChains: Set<HavenChain>,
     /** Application-wide Filecoin network for piece retrieval. Calibration until changed. */
     val focNetwork: FocNetworkChoice = FocNetworkChoice.CALIBRATION,
+    /** Room for staged plaintext copies the player reads. 8 GiB until changed. */
+    val spoolBudgetBytes: Long = DEFAULT_SPOOL_BUDGET_BYTES,
     val usage: CacheUsage?,
     val recentEvents: List<String>,
     val isWorking: Boolean = false,
@@ -111,7 +115,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<SettingsUiState> =
-        combine(withFocNetwork, walletSession.address, transient, settingsRepository.shoutboxRoomUrl) { (prefs, foc, onlyHeld, kinds, hideSeen), address, t, roomUrl ->
+        combine(withFocNetwork, walletSession.address, transient, settingsRepository.shoutboxRoomUrl, settingsRepository.spoolBudgetBytes) { (prefs, foc, onlyHeld, kinds, hideSeen), address, t, roomUrl, spoolBytes ->
             SettingsUiState(
                 walletAddress = address,
                 quotaBytes = prefs.quotaBytes,
@@ -128,6 +132,7 @@ class SettingsViewModel @Inject constructor(
                     FocChain.MAINNET -> FocNetworkChoice.MAINNET
                     null -> FocNetworkChoice.AUTOMATIC
                 },
+                spoolBudgetBytes = spoolBytes,
                 usage = t.usage,
                 recentEvents = t.events,
                 isWorking = t.working,
@@ -169,6 +174,14 @@ class SettingsViewModel @Inject constructor(
             settingsRepository.setCacheQuotaBytes(bytes)
             record("cache.quota_bytes = $bytes")
             refreshUsage()
+        }
+    }
+
+    fun setSpoolBudgetBytes(bytes: Long) {
+        val coerced = bytes.coerceAtLeast(MIN_SPOOL_BUDGET_BYTES)
+        viewModelScope.launch {
+            settingsRepository.setSpoolBudgetBytes(coerced)
+            record("cache.spool_budget_bytes = $coerced")
         }
     }
 

@@ -4,6 +4,7 @@ import android.net.Uri
 import cloud.filecoin.foc.cache.PieceRef
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.PlaintextSpool
+import haven.mobile.core.cache.SpoolPins
 import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.crypto.AesKeyCache
@@ -72,6 +73,9 @@ sealed interface FeedPrepared {
  *  - **Never touches locked or pump pages.** [shouldPrepare] refuses feed-locked items
  *    (type-only — there is nothing to warm) and legacy drip gates that cannot unlock
  *    in-app. Only VIDEO/AUDIO warm; other kinds settle-prepare as before.
+ *  - **Pins what it retains.** Pieces for items still in the window are published to
+ *    [SpoolPins] (Songbook pins its queue lookahead the same way), so a spool trim
+ *    over budget never evicts the warm-ahead files this manager just staged.
  *
  * Preparation reuses the settled pipeline's own stages, minus publishing: spool /
  * unlocked-store hits first, then a seekable FEE session when the piece is uncached
@@ -86,6 +90,7 @@ class FeedPreparationManager @Inject constructor(
     private val unlockedStore: UnlockedStore,
     private val havenCipher: HavenCipher,
     private val plaintextSpool: PlaintextSpool,
+    private val spoolPins: SpoolPins,
     private val aesKeyCache: AesKeyCache,
     private val mediaRepository: MediaRepository,
     private val walletSession: WalletSession,
@@ -182,7 +187,11 @@ class FeedPreparationManager @Inject constructor(
     fun forget(id: String) {
         val task = synchronized(tasks) { tasks.remove(id) }
         if (task?.isCompleted == false) task.cancel()
-        pieceById.remove(id)?.let { FeeStreamRegistry.forget(it) }
+        val removedCid = pieceById.remove(id)
+        if (removedCid != null) {
+            FeeStreamRegistry.forget(removedCid)
+            publishSpoolPins()
+        }
         _states.update { it - id }
     }
 
@@ -190,7 +199,14 @@ class FeedPreparationManager @Inject constructor(
     fun forgetAll() {
         tasks.keys.toList().forEach { forget(it) }
         FeeStreamRegistry.forgetAll()
+        pieceById.clear()
+        publishSpoolPins()
         _states.value = emptyMap()
+    }
+
+    /** Pins every retained item's piece, so spool trims leave the window alone (see [SpoolPins]). */
+    private fun publishSpoolPins() {
+        spoolPins.set(pieceById.values.toSet())
     }
 
     private fun shouldPrepare(media: MediaItem): Boolean {
@@ -207,6 +223,7 @@ class FeedPreparationManager @Inject constructor(
     private suspend fun execute(media: MediaItem): FeedPrepared? {
         val piece = media.pieceRef ?: return null
         pieceById[media.id] = piece.pieceCid
+        publishSpoolPins()
         publish(media.id, FeedPrepState.Working)
         val prepared = try {
             prepareInternal(media, piece)

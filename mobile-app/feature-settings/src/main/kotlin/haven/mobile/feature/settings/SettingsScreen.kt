@@ -411,6 +411,17 @@ fun SettingsScreen(
                     },
                 )
                 Spacer(Modifier.height(HavenSpacing.md))
+                SettingChoiceChips(
+                    title = "Room for what is ready to play",
+                    description = "Opening something gated makes a decrypted copy for the player to read. " +
+                        "The copies are dropped oldest first, never the ones in the current feed " +
+                        "window, and can always be made again. A long video needs as much room here " +
+                        "as its file.",
+                    options = SPOOL_CHOICES.map(::formatBytes),
+                    selectedIndex = nearestIndex(SPOOL_CHOICES, state.spoolBudgetBytes),
+                    onSelect = { viewModel.setSpoolBudgetBytes(SPOOL_CHOICES[it]) },
+                )
+                Spacer(Modifier.height(HavenSpacing.md))
                 Row(horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm)) {
                     OutlinedButton(
                         onClick = { pending = PendingAction.CLEAR_CACHE },
@@ -681,3 +692,10 @@ private const val BYTES_PER_GIB = 1024L * 1024L * 1024L
 
 private fun Long.toGiB(): Float = (this.toDouble() / BYTES_PER_GIB).toFloat()
 private fun Float.gibToBytes(): Long = (this.toDouble() * BYTES_PER_GIB).toLong()
+
+/** Staged-plaintext budgets offered in Storage (Songbook's spool choices). */
+private val SPOOL_CHOICES: List<Long> = listOf(1L, 2L, 4L, 8L, 16L, 32L).map { it * BYTES_PER_GIB }
+
+/** The choice closest to [value], so a value set elsewhere still shows a selection. */
+private fun nearestIndex(choices: List<Long>, value: Long): Int =
+    choices.indices.minByOrNull { kotlin.math.abs(choices[it] - value) } ?: 0

@@ -16,12 +16,11 @@ data class CacheConfig(
     val hedgeDelayMillis: Long = 200,
     val chunkSize: Int = 256 * 1024,
     /**
-     * Budget for *decrypted* content staged on disk ([PlaintextSpool]), separate from the ciphertext
-     * quota above.
-     *
-     * Deliberately much smaller: staged plaintext is a convenience copy that can always be rebuilt
-     * from the ciphertext cache, and on a 16GB device it is the thing most likely to run the user out
-     * of space. 1 GiB holds a couple of feature-length videos, and the oldest is dropped first.
+     * Fallback budget for *decrypted* content staged on disk ([PlaintextSpool]), separate from
+     * the ciphertext quota above — used only if the reader's spool-budget setting cannot be
+     * read. The setting itself (see `CacheSettingsSource.spoolBudgetBytes`) defaults to 8 GiB
+     * with a 1 GiB floor: staged plaintext is a convenience copy that can always be rebuilt
+     * from the ciphertext cache, and the oldest is dropped first.
      */
     val plaintextBudgetBytes: Long = 1L * 1024 * 1024 * 1024,
 )

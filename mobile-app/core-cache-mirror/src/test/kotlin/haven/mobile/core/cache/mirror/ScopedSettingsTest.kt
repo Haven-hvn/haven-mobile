@@ -1,6 +1,8 @@
 package haven.mobile.core.cache.mirror
 
 import cloud.filecoin.foc.cache.FocChain
+import haven.mobile.core.cache.DEFAULT_SPOOL_BUDGET_BYTES
+import haven.mobile.core.cache.MIN_SPOOL_BUDGET_BYTES
 import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.domain.MediaKind
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -66,6 +68,18 @@ class ScopedSettingsTest {
         assertEquals(FocChain.CALIBRATION, parseFocNetwork("calibration"))
         assertEquals(FocChain.MAINNET, parseFocNetwork("mainnet"))
         assertEquals(null, parseFocNetwork("auto"))
+    }
+
+    @Test
+    fun `spool budget defaults to 8 GiB and never reads below the 1 GiB floor`() {
+        assertEquals(8L * 1024 * 1024 * 1024, DEFAULT_SPOOL_BUDGET_BYTES)
+        assertEquals(1L * 1024 * 1024 * 1024, MIN_SPOOL_BUDGET_BYTES)
+        // Unreadable parses to null so the flow's default applies.
+        assertEquals(null, parseSpoolBudget(null))
+        assertEquals(null, parseSpoolBudget("junk"))
+        // Below the floor is raised to it; at/above it, the stored value stands.
+        assertEquals(MIN_SPOOL_BUDGET_BYTES, parseSpoolBudget("536870912"))
+        assertEquals(16L * 1024 * 1024 * 1024, parseSpoolBudget("17179869184"))
     }
 
     @Test

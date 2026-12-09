@@ -6,6 +6,7 @@ import haven.mobile.core.domain.error.HavenError
 import haven.mobile.core.wallet.WalletSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
@@ -53,7 +54,18 @@ class PlaintextSpoolImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val walletSession: WalletSession,
     private val config: CacheConfig,
+    private val settings: CacheSettingsSource,
+    private val pins: SpoolPins,
 ) : PlaintextSpool {
+
+    /** The user's budget, never below the floor; the static default if the setting is unreadable. */
+    private suspend fun budgetBytes(): Long =
+        runCatching { settings.spoolBudgetBytes.first() }
+            .getOrDefault(config.plaintextBudgetBytes)
+            .coerceAtLeast(MIN_SPOOL_BUDGET_BYTES)
+
+    private fun pinnedNames(): Set<String> =
+        pins.snapshot().map { "${sanitise(it)}$STAGED_SUFFIX" }.toSet()
 
     override suspend fun find(pieceCid: String): File? = withContext(Dispatchers.IO) {
         val file = fileFor(pieceCid) ?: return@withContext null
@@ -103,7 +115,7 @@ class PlaintextSpoolImpl @Inject constructor(
                     )
                 }
 
-                trimToBudget(target)
+                trimToBudget(target, budgetBytes())
                 return@withContext Result.success(target)
             } catch (e: Exception) {
                 // One retry for the transient ENOENT where the cache dir
@@ -185,22 +197,25 @@ class PlaintextSpoolImpl @Inject constructor(
             .take(MAX_NAME_LENGTH)
 
     /**
-     * Oldest-touched-first trim, skipping the file just written. Staged plaintext is a convenience
-     * copy — the ciphertext cache is the durable one — so dropping it is always safe.
+     * Oldest-touched-first trim, skipping the file just written and every pinned piece
+     * ([SpoolPins] — the feed window being read around). Staged plaintext is a convenience
+     * copy — the ciphertext cache is the durable one — so dropping it is always safe, but
+     * evicting what the reader is about to swipe to would turn warm-ahead into a re-fetch.
      */
-    private fun trimToBudget(justWritten: File) {
+    private fun trimToBudget(justWritten: File, budget: Long) {
         val wallet = walletSession.address.value ?: return
         val directory = directoryFor(wallet)
         val files = directory.listFiles { file -> file.isFile && file.name.endsWith(STAGED_SUFFIX) }
             ?: return
 
         var total = files.sumOf { it.length() }
-        if (total <= config.plaintextBudgetBytes) return
+        if (total <= budget) return
 
+        val keep = pinnedNames()
         files.sortedBy { it.lastModified() }
-            .filter { it.absolutePath != justWritten.absolutePath }
+            .filter { it.absolutePath != justWritten.absolutePath && it.name !in keep }
             .forEach { candidate ->
-                if (total <= config.plaintextBudgetBytes) return
+                if (total <= budget) return
                 val size = candidate.length()
                 if (candidate.delete()) total -= size
             }

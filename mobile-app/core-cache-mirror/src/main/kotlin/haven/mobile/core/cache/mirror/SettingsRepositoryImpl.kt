@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import cloud.filecoin.foc.cache.FocChain
+import haven.mobile.core.cache.DEFAULT_SPOOL_BUDGET_BYTES
+import haven.mobile.core.cache.MIN_SPOOL_BUDGET_BYTES
 import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.wallet.WalletSession
@@ -23,6 +25,14 @@ internal fun scopedSettingsKey(walletLower: String?, base: String): String =
 
 /** Per-identity value wins, then the legacy global value, then the default. */
 internal fun <T> resolveScoped(scoped: T?, legacy: T?, default: T): T = scoped ?: legacy ?: default
+
+/**
+ * Parses a stored spool budget. Unreadable reads as null (the flow's 8 GiB default applies);
+ * anything below the 1 GiB floor is raised to it, so a value written for a smaller device
+ * cannot make a long video unstageable here.
+ */
+internal fun parseSpoolBudget(raw: String?): Long? =
+    raw?.toLongOrNull()?.coerceAtLeast(MIN_SPOOL_BUDGET_BYTES)
 
 /**
  * Parses a stored FOC network. Missing or unreadable reads as calibration — the default
@@ -72,6 +82,7 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val CLEAR_BASE = "cache.clear_on_disconnect"
         private const val CHAINS_BASE = "access.enabled_chains"
         private const val KEEP_BASE = "cache.keep_unlocked"
+        private const val SPOOL_BASE = "cache.spool_budget_bytes"
         private const val ONLY_HELD_BASE = "feed.only_held"
         private const val HIDE_SEEN_BASE = "feed.hide_seen"
         private const val MEDIA_KINDS_BASE = "feed.media_kinds"
@@ -125,6 +136,9 @@ class SettingsRepositoryImpl @Inject constructor(
     override val keepUnlocked: Flow<Boolean> =
         scopedFlow(KEEP_BASE, true) { it.toBooleanStrictOrNull() }
 
+    override val spoolBudgetBytes: Flow<Long> =
+        scopedFlow(SPOOL_BASE, DEFAULT_SPOOL_BUDGET_BYTES) { parseSpoolBudget(it) }
+
     override val onlyHeldInFeed: Flow<Boolean> =
         scopedFlow(ONLY_HELD_BASE, false) { it.toBooleanStrictOrNull() }
 
@@ -170,6 +184,9 @@ class SettingsRepositoryImpl @Inject constructor(
             }
         }
     }
+
+    override suspend fun setSpoolBudgetBytes(bytes: Long) =
+        write(SPOOL_BASE, bytes.coerceAtLeast(MIN_SPOOL_BUDGET_BYTES).toString())
 
     override suspend fun setCacheQuotaBytes(bytes: Long) = write(QUOTA_BASE, bytes.toString())
 
