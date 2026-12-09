@@ -3,6 +3,8 @@ package haven.mobile.feature.settings
 import haven.mobile.core.cache.AUTOMATIC_QUOTA
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,7 +53,6 @@ import haven.mobile.core.design.component.ConfirmDialog
 import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.MonoIdentifier
 import haven.mobile.core.design.component.SectionHeader
-import haven.mobile.core.design.component.SettingChoiceRow
 import haven.mobile.core.design.component.SettingSliderRow
 import haven.mobile.core.design.component.SettingSwitchRow
 import haven.mobile.core.design.component.formatBytes
@@ -97,6 +100,92 @@ private fun SettingsMessageNotice(message: String, onDismiss: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
         )
+    }
+}
+
+/** A setting's name and what it does, with its choices after or under it (Songbook's SettingText). */
+@Composable
+private fun SettingTextBlock(title: String, description: String?) {
+    Column {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (description != null) {
+            Spacer(Modifier.height(HavenSpacing.xs))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** A setting where any number of choices can be on at once, as chips (Songbook's SettingMultiChoice). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingMultiChoiceChips(
+    title: String,
+    description: String?,
+    options: List<String>,
+    selected: Set<Int>,
+    onToggle: (Int) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SettingTextBlock(title = title, description = description)
+        Spacer(Modifier.height(HavenSpacing.sm))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
+        ) {
+            options.forEachIndexed { index, option ->
+                FilterChip(
+                    selected = index in selected,
+                    onClick = { onToggle(index) },
+                    label = { Text(text = option, maxLines = 1, style = MaterialTheme.typography.labelMedium) },
+                    shape = MaterialTheme.shapes.small,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/** A setting with a few fixed choices, one of which is in force, as chips (Songbook's SettingChoice). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingChoiceChips(
+    title: String,
+    description: String?,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SettingTextBlock(title = title, description = description)
+        Spacer(Modifier.height(HavenSpacing.sm))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
+        ) {
+            options.forEachIndexed { index, option ->
+                FilterChip(
+                    selected = index == selectedIndex,
+                    onClick = { onSelect(index) },
+                    label = { Text(text = option, maxLines = 1, style = MaterialTheme.typography.labelMedium) },
+                    shape = MaterialTheme.shapes.small,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                )
+            }
+        }
     }
 }
 
@@ -345,34 +434,54 @@ fun SettingsScreen(
                 )
             }
 
+            // Songbook's combined access panel: which chains membership is checked on, what
+            // that costs, and the Filecoin network uploads are fetched from — one section,
+            // because both are "where does this device ask about what you hold".
             item {
-                SectionHeader(label = "Filecoin network")
-                Spacer(Modifier.height(HavenSpacing.sm))
+                SectionHeader(label = "Membership and networks")
+                Spacer(Modifier.height(HavenSpacing.md))
+                SettingMultiChoiceChips(
+                    title = "Check membership on",
+                    description = "A gate's rule names a chain. Each chain here is one more place this " +
+                        "wallet's holdings are read at every refresh. A gate on a chain that is off " +
+                        "shows as not checked.",
+                    options = HavenChain.entries.map { chain ->
+                        if (chain.isTestnet) "${chain.label} (test network)" else chain.label
+                    },
+                    selected = HavenChain.entries.indices
+                        .filter { HavenChain.entries[it] in state.enabledChains }
+                        .toSet(),
+                    onToggle = { index -> viewModel.toggleChain(HavenChain.entries[index]) },
+                )
+                Spacer(Modifier.height(HavenSpacing.md))
                 Text(
-                    text = "Which Filecoin Onchain Cloud network your content is fetched from. " +
-                        "Automatic matches each record to its gate chain, falling back to the " +
-                        "server's network.",
+                    text = "Access follows membership, but not to the second. Membership is read at each " +
+                        "refresh, and what this device has already unlocked stays playable until it " +
+                        "leaves the cache. Losing a gate asset does not reach into this device and " +
+                        "take things back.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(HavenSpacing.md))
-                SettingChoiceRow(
-                    title = "Automatic",
-                    supporting = "Per record: gate chain, then the server default",
-                    selected = state.focNetwork == FocNetworkChoice.AUTOMATIC,
-                    onSelect = { viewModel.setFocNetwork(FocNetworkChoice.AUTOMATIC) },
-                )
-                SettingChoiceRow(
-                    title = "Calibration",
-                    supporting = "Filecoin test network",
-                    selected = state.focNetwork == FocNetworkChoice.CALIBRATION,
-                    onSelect = { viewModel.setFocNetwork(FocNetworkChoice.CALIBRATION) },
-                )
-                SettingChoiceRow(
-                    title = "Mainnet",
-                    supporting = "Filecoin mainnet",
-                    selected = state.focNetwork == FocNetworkChoice.MAINNET,
-                    onSelect = { viewModel.setFocNetwork(FocNetworkChoice.MAINNET) },
+                Spacer(Modifier.height(HavenSpacing.lg))
+                SettingChoiceChips(
+                    title = "Filecoin network",
+                    description = "Where uploads are fetched from. Automatic follows each upload's own " +
+                        "record. This one setting is for the whole app, not per identity.",
+                    options = listOf("Automatic", "Mainnet", "Calibration (test)"),
+                    selectedIndex = when (state.focNetwork) {
+                        FocNetworkChoice.AUTOMATIC -> 0
+                        FocNetworkChoice.MAINNET -> 1
+                        FocNetworkChoice.CALIBRATION -> 2
+                    },
+                    onSelect = { index ->
+                        viewModel.setFocNetwork(
+                            when (index) {
+                                1 -> FocNetworkChoice.MAINNET
+                                2 -> FocNetworkChoice.CALIBRATION
+                                else -> FocNetworkChoice.AUTOMATIC
+                            },
+                        )
+                    },
                 )
             }
 
@@ -451,34 +560,6 @@ fun SettingsScreen(
                             Text("Reset to default")
                         }
                     }
-                }
-            }
-
-            item {
-                SectionHeader(label = "Networks")
-                Spacer(Modifier.height(HavenSpacing.sm))
-                Text(
-                    // Deliberately not a decision anyone has to make. Every live network is on from
-                    // first launch — asking a reader to pick a chain before they can see anything is a
-                    // configuration step standing in front of the product, and most people could not
-                    // answer it. This is here to turn one *off*.
-                    text = "OpenFileBot looks for the assets that open an archive on all of these. " +
-                        "They're on by default — switch one off if you'd rather it wasn't checked.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(HavenSpacing.md))
-                HavenChain.entries.forEach { chain ->
-                    SettingSwitchRow(
-                        title = chain.label,
-                        supporting = if (chain.isTestnet) {
-                            "Test network — off unless you're testing"
-                        } else {
-                            null
-                        },
-                        checked = chain in state.enabledChains,
-                        onCheckedChange = { viewModel.toggleChain(chain) },
-                    )
                 }
             }
 

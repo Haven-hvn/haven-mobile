@@ -20,7 +20,7 @@ interface CacheSettingsSource {
 
     /**
      * "Keep unlocked content on this device": gated pieces are stored decrypted (see
-     * `decryptOnStore`) instead of as ciphertext. Off by default.
+     * `decryptOnStore`) instead of as ciphertext. On by default.
      */
     val keepUnlocked: Flow<Boolean>
 }

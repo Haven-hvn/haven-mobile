@@ -25,6 +25,30 @@ internal fun scopedSettingsKey(walletLower: String?, base: String): String =
 internal fun <T> resolveScoped(scoped: T?, legacy: T?, default: T): T = scoped ?: legacy ?: default
 
 /**
+ * Parses a stored FOC network. Missing or unreadable reads as calibration — the default
+ * deployment network — so "automatic" ([null]) is only ever the explicit `auto` choice a
+ * reader made in Settings, never the accidental result of a bad write.
+ */
+internal fun parseFocNetwork(raw: String?): FocChain? = when (raw) {
+    "calibration" -> FocChain.CALIBRATION
+    "mainnet" -> FocChain.MAINNET
+    "auto" -> null
+    else -> FocChain.CALIBRATION
+}
+
+/**
+ * Parses a stored enabled-chains list. Missing, empty or unreadable reads as Sepolia only —
+ * the default for a reader who has never touched the setting, mirrored from Songbook. A
+ * stored value that no longer parses must not leave a reader with nothing checked.
+ */
+internal fun parseEnabledChains(raw: String?): Set<HavenChain> =
+    raw?.split(",")
+        ?.mapNotNull { name -> HavenChain.entries.firstOrNull { it.name == name.trim() } }
+        ?.toSet()
+        ?.takeIf { it.isNotEmpty() }
+        ?: setOf(HavenChain.ETH_SEPOLIA)
+
+/**
  * Parses a stored media-kind list. Missing, empty or unreadable reads as every kind:
  * a stored value that no longer parses must not leave the feed showing nothing.
  */
@@ -55,6 +79,7 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val FOC_NETWORK_KEY = "foc.network"
         private const val FOC_NETWORK_CALIBRATION = "calibration"
         private const val FOC_NETWORK_MAINNET = "mainnet"
+        private const val FOC_NETWORK_AUTO = "auto"
         private const val SEPARATOR = ","
         /** Automatic (`AUTOMATIC_QUOTA`): foc sizes the cache from free space. */
         private const val DEFAULT_QUOTA_BYTES = 0L
@@ -88,11 +113,7 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override val focNetwork: Flow<FocChain?> =
         context.settingsDataStore.data.map { prefs ->
-            when (prefs[stringPreferencesKey(FOC_NETWORK_KEY)]) {
-                FOC_NETWORK_CALIBRATION -> FocChain.CALIBRATION
-                FOC_NETWORK_MAINNET -> FocChain.MAINNET
-                else -> null
-            }
+            parseFocNetwork(prefs[stringPreferencesKey(FOC_NETWORK_KEY)])
         }
 
     override val cacheTtlDays: Flow<Int> =
@@ -102,7 +123,7 @@ class SettingsRepositoryImpl @Inject constructor(
         scopedFlow(CLEAR_BASE, DEFAULT_CLEAR_ON_DISCONNECT) { it.toBooleanStrictOrNull() }
 
     override val keepUnlocked: Flow<Boolean> =
-        scopedFlow(KEEP_BASE, false) { it.toBooleanStrictOrNull() }
+        scopedFlow(KEEP_BASE, true) { it.toBooleanStrictOrNull() }
 
     override val onlyHeldInFeed: Flow<Boolean> =
         scopedFlow(ONLY_HELD_BASE, false) { it.toBooleanStrictOrNull() }
@@ -123,13 +144,10 @@ class SettingsRepositoryImpl @Inject constructor(
             val lower = address?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
             context.settingsDataStore.data.map { prefs ->
                 val raw = prefs[keyFor(CHAINS_BASE, lower)] ?: prefs[legacyKeyFor(CHAINS_BASE)]
-                val stored = raw
-                    ?.split(SEPARATOR)
-                    ?.mapNotNull { name -> HavenChain.entries.firstOrNull { it.name == name } }
-                    ?.toSet()
-                // Empty or unreadable falls back to the defaults: a stored value that no longer
-                // parses must not leave a reader with nothing checked and no explanation.
-                stored?.takeIf { it.isNotEmpty() } ?: HavenChain.mainnets.toSet()
+                // Empty or unreadable falls back to the defaults (see parseEnabledChains): a
+                // stored value that no longer parses must not leave a reader with nothing
+                // checked and no explanation.
+                parseEnabledChains(raw)
             }
         }
 
@@ -147,7 +165,8 @@ class SettingsRepositoryImpl @Inject constructor(
             when (network) {
                 FocChain.CALIBRATION -> prefs[stringPreferencesKey(FOC_NETWORK_KEY)] = FOC_NETWORK_CALIBRATION
                 FocChain.MAINNET -> prefs[stringPreferencesKey(FOC_NETWORK_KEY)] = FOC_NETWORK_MAINNET
-                null -> prefs.remove(stringPreferencesKey(FOC_NETWORK_KEY))
+                // Automatic is stored explicitly: a missing key now reads as calibration.
+                null -> prefs[stringPreferencesKey(FOC_NETWORK_KEY)] = FOC_NETWORK_AUTO
             }
         }
     }

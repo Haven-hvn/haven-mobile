@@ -14,7 +14,7 @@ interface SettingsRepository {
     val cacheTtlDays: Flow<Int>
     val clearOnDisconnect: Flow<Boolean>
 
-    /** Store gated content decrypted so it opens without a key or network. Off by default. */
+    /** Store gated content decrypted so it opens without a key or network. On by default. */
     val keepUnlocked: Flow<Boolean>
 
     /**
@@ -48,8 +48,8 @@ interface SettingsRepository {
      * Which of Haven-AOL's chains to check for access.
      *
      * A reader's assets are spread across chains, and every chain in scope is a balance query per gate —
-     * so this is both a correctness setting and a cost one. Defaults to the mainnets; Sepolia is
-     * available for anyone testing against it and off by default.
+     * so this is both a correctness setting and a cost one. Defaults to Sepolia only (the testnet
+     * catalogue this deployment reads); the mainnets are available for anyone whose gates live there.
      *
      * An empty set is treated as "the defaults" rather than "check nothing", so a bad write cannot
      * silently empty someone's library.
@@ -82,9 +82,10 @@ interface SettingsRepository {
      * per wallet, because the network is a property of the deployment being read, not of the
      * identity reading it.
      *
-     * `null` (the default) means automatic: per-record gate chain when present, otherwise
-     * inferred from the Arkiv endpoint (testnet means calibration, anything else mainnet).
-     * A non-null value forces that network for every record.
+     * Defaults to [FocChain.CALIBRATION]: a missing or unreadable stored value reads as
+     * calibration, so automatic is the explicit choice, stored as such. `null` means automatic:
+     * per-record gate chain when present, otherwise inferred from the Arkiv endpoint (testnet
+     * means calibration, anything else mainnet). A non-null value forces that network for every record.
      *
      * Unlike the cache preferences this is stored under a plain (unscoped) DataStore key —
      * it is not per identity, and [clearFor] deliberately leaves it alone.

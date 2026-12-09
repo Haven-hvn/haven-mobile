@@ -1,5 +1,7 @@
 package haven.mobile.core.cache.mirror
 
+import cloud.filecoin.foc.cache.FocChain
+import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.domain.MediaKind
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -36,6 +38,34 @@ class ScopedSettingsTest {
             setOf(MediaKind.VIDEO, MediaKind.AUDIO),
             parseFeedMediaKinds("VIDEO,AUDIO"),
         )
+    }
+
+    @Test
+    fun `missing or unreadable chains default to Sepolia only`() {
+        // Songbook's membership default: a reader who never touched the setting checks
+        // Sepolia, never "nothing" and never the mainnet set by accident.
+        assertEquals(setOf(HavenChain.ETH_SEPOLIA), parseEnabledChains(null))
+        assertEquals(setOf(HavenChain.ETH_SEPOLIA), parseEnabledChains(""))
+        assertEquals(setOf(HavenChain.ETH_SEPOLIA), parseEnabledChains("NOPE"))
+    }
+
+    @Test
+    fun `stored chains parse back to the selection`() {
+        assertEquals(
+            setOf(HavenChain.ETH_MAINNET, HavenChain.BASE_MAINNET),
+            parseEnabledChains("ETH_MAINNET,BASE_MAINNET"),
+        )
+    }
+
+    @Test
+    fun `missing or unreadable FOC network defaults to calibration`() {
+        // Automatic is the explicit `auto` choice, never the missing-key result.
+        assertEquals(FocChain.CALIBRATION, parseFocNetwork(null))
+        assertEquals(FocChain.CALIBRATION, parseFocNetwork(""))
+        assertEquals(FocChain.CALIBRATION, parseFocNetwork("NOPE"))
+        assertEquals(FocChain.CALIBRATION, parseFocNetwork("calibration"))
+        assertEquals(FocChain.MAINNET, parseFocNetwork("mainnet"))
+        assertEquals(null, parseFocNetwork("auto"))
     }
 
     @Test

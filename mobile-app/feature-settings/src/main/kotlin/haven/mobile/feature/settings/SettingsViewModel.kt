@@ -29,7 +29,8 @@ data class CacheUsage(
 
 /**
  * Which Filecoin Onchain Cloud network to fetch pieces from.
- * [AUTOMATIC] keeps the per-record inference (gate chain, then the Arkiv endpoint).
+ * [AUTOMATIC] keeps the per-record inference (gate chain, then the Arkiv endpoint);
+ * [CALIBRATION] is the default a reader who never chooses gets (mirrored from Songbook).
  */
 enum class FocNetworkChoice { AUTOMATIC, CALIBRATION, MAINNET }
 
@@ -38,8 +39,8 @@ data class SettingsUiState(
     val quotaBytes: Long,
     val ttlDays: Int,
     val clearOnDisconnect: Boolean,
-    /** Gated content is stored decrypted on this device. */
-    val keepUnlocked: Boolean = false,
+    /** Gated content is stored decrypted on this device. On by default. */
+    val keepUnlocked: Boolean = true,
     /** The feed hides locked items; only what this wallet holds is shown. */
     val onlyHeldInFeed: Boolean = false,
     /** The feed hides items already opened and not hearted. On by default. */
@@ -48,10 +49,10 @@ data class SettingsUiState(
     val feedMediaKinds: Set<MediaKind> = MediaKind.entries.toSet(),
     /** The XMTP shoutbox room URL; the public room by default. */
     val shoutboxRoomUrl: String = DEFAULT_SHOUTBOX_ROOM_URL,
-    /** Which of Haven-AOL's chains are checked for access. */
+    /** Which of Haven-AOL's chains are checked for access. Sepolia only until changed. */
     val enabledChains: Set<HavenChain>,
-    /** Application-wide Filecoin network for piece retrieval. */
-    val focNetwork: FocNetworkChoice = FocNetworkChoice.AUTOMATIC,
+    /** Application-wide Filecoin network for piece retrieval. Calibration until changed. */
+    val focNetwork: FocNetworkChoice = FocNetworkChoice.CALIBRATION,
     val usage: CacheUsage?,
     val recentEvents: List<String>,
     val isWorking: Boolean = false,
@@ -140,8 +141,8 @@ class SettingsViewModel @Inject constructor(
                 quotaBytes = DEFAULT_QUOTA_BYTES,
                 ttlDays = DEFAULT_TTL_DAYS,
                 clearOnDisconnect = true,
-                enabledChains = HavenChain.mainnets.toSet(),
-                focNetwork = FocNetworkChoice.AUTOMATIC,
+                enabledChains = setOf(HavenChain.ETH_SEPOLIA),
+                focNetwork = FocNetworkChoice.CALIBRATION,
                 usage = null,
                 recentEvents = emptyList(),
             ),
