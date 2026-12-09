@@ -9,11 +9,12 @@ tags: ["v1", "e2e"]
 # ── 1. Cold start lands on the gate ──────────────────────────────────────────────────────────
 - launchApp:
     clearState: true
-- assertVisible: "HAVEN"
-- assertVisible: "An archive only you can open."
+- assertVisible: "OpenFileBot"
+- assertVisible:
+    text: "Connect a wallet to see the content it holds the keys to.*"
 # The three assurances are the anxiety-reducers; if they regress, so does first-run conversion.
-- assertVisible: "A signature, not a transaction"
-- assertVisible: "Works offline"
+- assertVisible: "A signature, not a payment"
+- assertVisible: "Works without a signal"
 
 # ── 2. Connect ───────────────────────────────────────────────────────────────────────────────
 # Reown owns the connect control, so the label comes from AppKit. Without wallet.projectId the

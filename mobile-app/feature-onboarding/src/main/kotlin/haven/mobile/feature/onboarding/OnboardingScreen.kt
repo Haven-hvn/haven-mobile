@@ -1,5 +1,7 @@
 package haven.mobile.feature.onboarding
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
@@ -23,6 +25,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,12 +35,16 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -70,8 +77,8 @@ private val NEVER_ASKED_FOR = listOf(
  * time a wallet asks for a signature — saying "no gas, no transaction, here is what you will
  * see" up front removes the reason to bail out.
  *
- * This is also the only place the brand serif appears (`HavenTextStyles.editorial`), which is
- * what keeps it a signature rather than a texture.
+ * The hero is the OpenFileBot mark and wordmark from the Juice onboarding design; the
+ * assurances below it keep the app's existing left-aligned native structure.
  */
 @Composable
 fun OnboardingScreen(
@@ -97,27 +104,27 @@ fun OnboardingScreen(
     ) {
         Spacer(Modifier.height(HavenSpacing.xxxl))
 
-        HavenSeal()
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            OpenFileBotMark()
+        }
 
         Spacer(Modifier.height(HavenSpacing.xl))
 
         Text(
-            text = "Haven",
-            style = HavenTheme.text.overline,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.height(HavenSpacing.md))
-        Text(
-            text = "An archive only you can open.",
-            style = HavenTheme.text.editorial,
+            text = "Meet\nOpenFileBot",
+            style = MaterialTheme.typography.displaySmall,
             color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(HavenSpacing.md))
         Text(
             text = "Connect a wallet to see the content it holds the keys to. Everything is " +
                 "decrypted on this device and cached for offline viewing.",
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
 
         Spacer(Modifier.height(HavenSpacing.xl))
@@ -125,13 +132,13 @@ fun OnboardingScreen(
         Assurance(
             icon = Icons.Default.Fingerprint,
             title = "A signature, not a payment",
-            body = "Haven asks your wallet to sign a message proving the address is yours. It costs " +
+            body = "OpenFileBot asks your wallet to sign a message proving the address is yours. It costs " +
                 "nothing and moves nothing — like signing your name rather than writing a cheque.",
         )
         Assurance(
             icon = Icons.Default.EnhancedEncryption,
             title = "Only your device can open it",
-            body = "Content is decrypted here, on this phone. Haven has no server holding your key " +
+            body = "Content is decrypted here, on this phone. OpenFileBot has no server holding your key " +
                 "and no account holding your library.",
         )
         Assurance(
@@ -145,7 +152,7 @@ fun OnboardingScreen(
         // The web's "what you are never asked for" list, which is the most effective thing on that
         // page: every item is an absence a reader has learned to expect from an app like this.
         Text(
-            text = "What Haven never asks for",
+            text = "What OpenFileBot never asks for",
             style = HavenTheme.text.overline,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -173,7 +180,7 @@ fun OnboardingScreen(
 
         Explain(
             question = "What is a wallet, and do I need one?",
-            body = "A wallet is an app that holds a key and signs messages with it. That is all Haven " +
+            body = "A wallet is an app that holds a key and signs messages with it. That is all OpenFileBot " +
                 "needs it for — it never asks a wallet to spend anything. If you do not have one, the " +
                 "connect button lists the ones it works with and where to get them.",
         )
@@ -237,18 +244,22 @@ fun OnboardingScreen(
                     )
                 }
             } else {
-                Button(
+                OutlinedButton(
                     onClick = { viewModel.connect() },
                     enabled = uiState !is OnboardingUiState.Connecting,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(30.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
                 ) {
                     Text(
                         text = if (uiState is OnboardingUiState.Connecting) "Connecting…" else "Connect wallet",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                     )
                 }
                 Spacer(Modifier.height(HavenSpacing.md))
@@ -383,21 +394,76 @@ private fun ConnectingStatus(viewModel: OnboardingViewModel) {
     }
 }
 
-/** Ember ring with the Haven monogram — the launcher mark, drawn in type. */
+/**
+ * The OpenFileBot robot mark (Juice onboarding design): a violet rounded head with antennae
+ * and two calm eyes, over a softer halo stroke. The web original blurs the halo; Canvas has
+ * no blur filter, so a wider low-alpha stroke in the halo colour is the native approximation.
+ * Geometry is the 150-unit web mark scaled to the 150dp box.
+ */
 @Composable
-private fun HavenSeal(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(56.dp)
-            .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "H",
-            style = HavenTheme.text.editorial.copy(fontSize = 26.sp, lineHeight = 30.sp),
-            color = MaterialTheme.colorScheme.primary,
-            textAlign = TextAlign.Center,
+private fun OpenFileBotMark(modifier: Modifier = Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    val ink = MaterialTheme.colorScheme.onSurface
+    val halo = Color(0xFF53537D)
+    Canvas(modifier = modifier.size(150.dp)) {
+        val unit = size.width / 150f
+        val headLeft = 27f * unit
+        val headTop = 45f * unit
+        val headSize = Size(96f * unit, 82f * unit)
+        val corner = CornerRadius(30f * unit, 30f * unit)
+        // Halo: wider, dimmer stroke behind the crisp head and antennae.
+        drawRoundRect(
+            color = halo.copy(alpha = 0.55f),
+            topLeft = Offset(headLeft, headTop),
+            size = headSize,
+            cornerRadius = corner,
+            style = Stroke(width = 14f * unit),
         )
+        drawLine(
+            color = halo.copy(alpha = 0.55f),
+            start = Offset(54f * unit, 22f * unit),
+            end = Offset(54f * unit, headTop),
+            strokeWidth = 8f * unit,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = halo.copy(alpha = 0.55f),
+            start = Offset(96f * unit, 22f * unit),
+            end = Offset(96f * unit, headTop),
+            strokeWidth = 8f * unit,
+            cap = StrokeCap.Round,
+        )
+        // Crisp head and antennae, with the faint inner highlight the web mark carries.
+        drawRoundRect(
+            color = accent,
+            topLeft = Offset(headLeft, headTop),
+            size = headSize,
+            cornerRadius = corner,
+            style = Stroke(width = 12f * unit),
+        )
+        drawRoundRect(
+            color = ink.copy(alpha = 0.22f),
+            topLeft = Offset(headLeft, headTop),
+            size = headSize,
+            cornerRadius = corner,
+            style = Stroke(width = 2f * unit),
+        )
+        drawLine(
+            color = accent,
+            start = Offset(54f * unit, 23f * unit),
+            end = Offset(54f * unit, headTop),
+            strokeWidth = 8f * unit,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = accent,
+            start = Offset(96f * unit, 23f * unit),
+            end = Offset(96f * unit, headTop),
+            strokeWidth = 8f * unit,
+            cap = StrokeCap.Round,
+        )
+        drawCircle(ink, radius = 7f * unit, center = Offset(61f * unit, 87f * unit))
+        drawCircle(ink, radius = 7f * unit, center = Offset(89f * unit, 87f * unit))
     }
 }
 
@@ -453,11 +519,11 @@ private fun Assurance(
 internal fun friendlyConnectError(message: String): String = when {
     message.contains("AppKitNotInitialized", ignoreCase = true) ||
         message.contains("projectId", ignoreCase = true) ->
-        "Wallet connections aren't available in this build of Haven."
+        "Wallet connections aren't available in this build of OpenFileBot."
     message.contains("NoAddressReturned", ignoreCase = true) ->
         "That wallet didn't return an address. Try another wallet."
     message.contains("InvalidSignatureFormat", ignoreCase = true) ->
-        "The signature came back in a form Haven couldn't read. Please try again."
+        "The signature came back in a form OpenFileBot couldn't read. Please try again."
     message.contains("ConnectFailed", ignoreCase = true) ||
         message.contains("not connected", ignoreCase = true) ->
         "Your wallet didn't respond. Open the wallet app and approve the connection."

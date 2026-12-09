@@ -62,8 +62,8 @@ object ReownBootstrap {
             attempted = true
             return try {
                 val appMetaData = Core.Model.AppMetaData(
-                    name = appName.ifBlank { "Haven" },
-                    description = appDescription.ifBlank { "Haven — gated media" },
+                    name = appName.ifBlank { "OpenFileBot" },
+                    description = appDescription.ifBlank { "OpenFileBot — gated media" },
                     url = "https://haven",
                     icons = listOfNotNull(appIconUrl.takeIf { it.isNotBlank() }),
                     redirect = redirectUrl.ifBlank { "haven://connect" },

@@ -432,7 +432,7 @@ fun SettingsScreen(
                     // first launch — asking a reader to pick a chain before they can see anything is a
                     // configuration step standing in front of the product, and most people could not
                     // answer it. This is here to turn one *off*.
-                    text = "Haven looks for the assets that open an archive on all of these. " +
+                    text = "OpenFileBot looks for the assets that open an archive on all of these. " +
                         "They're on by default — switch one off if you'd rather it wasn't checked.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -514,7 +514,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(HavenSpacing.md))
                 Text(
-                    text = "Haven Mobile 0.1.0",
+                    text = "OpenFileBot Mobile 0.1.0",
                     style = HavenTheme.text.monoSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

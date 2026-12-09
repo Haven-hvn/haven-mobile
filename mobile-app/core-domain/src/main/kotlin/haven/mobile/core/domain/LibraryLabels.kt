@@ -111,7 +111,7 @@ fun signDisclosureHeadline(firstTime: Boolean): String =
 val SIGN_DISCLOSURE_GUARANTEES: List<String> = listOf(
     "Proves you hold the token this item requires",
     "No transaction and no gas fee — nothing leaves your wallet",
-    "Haven will never ask for your seed phrase",
+    "OpenFileBot will never ask for your seed phrase",
 )
 
 /**
@@ -121,18 +121,18 @@ val SIGN_DISCLOSURE_GUARANTEES: List<String> = listOf(
  * persistent epoch cache's doing, not a promise this screen makes per item.
  */
 const val SIGN_DISCLOSURE_SESSION_NOTE =
-    "Haven keeps this item's key encrypted on this device, so reopening it later won't ask you to sign again. Keys are wiped when you disconnect."
+    "OpenFileBot keeps this item's key encrypted on this device, so reopening it later won't ask you to sign again. Keys are wiped when you disconnect."
 
 /** The long answer, behind "Why am I signing?" — present, never in the way. */
 const val SIGN_DISCLOSURE_WHY_BODY =
     "This item is encrypted. Its key is released only to a wallet that holds the token it " +
         "requires, and a signature is how you prove that wallet is yours: your wallet signs a " +
-        "message, Haven's key service checks it, and the key is derived on this device.\n\n" +
+        "message, OpenFileBot's key service checks it, and the key is derived on this device.\n\n" +
         "That signature cannot move funds, approve spending, or change anything on-chain — it " +
         "is a proof, not a payment. Before you sign, check in your wallet that the request is a " +
-        "message signature from Haven and that it shows no amount and no gas fee.\n\n" +
+        "message signature from OpenFileBot and that it shows no amount and no gas fee.\n\n" +
         "If a wallet prompt ever shows a transaction, asks for a fee, or asks for your seed " +
-        "phrase, stop and reject it — that request did not come from Haven."
+        "phrase, stop and reject it — that request did not come from OpenFileBot."
 
 /**
  * Stated only when a read-only balance check (no signature) already proved

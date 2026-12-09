@@ -1,7 +1,7 @@
 {
   "name": "haven-xmtp-agent",
   "version": "0.1.0",
-  "description": "Haven XMTP agent: answers feed/ask queries over XMTP, judging every item by the sender wallet's holdings. Unlocked items ship full metadata; locked items ship media type only.",
+  "description": "OpenFileBot XMTP agent: answers feed/ask queries over XMTP, judging every item by the sender wallet's holdings. Unlocked items ship full metadata; locked items ship media type only.",
   "private": true,
   "type": "module",
   "main": "dist/src/agent.js",

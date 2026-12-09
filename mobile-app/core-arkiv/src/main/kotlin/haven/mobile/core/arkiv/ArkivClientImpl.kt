@@ -987,7 +987,7 @@ class ArkivClientImpl @Inject constructor(
         } else {
             Result.failure(
                 HavenError.NetworkError(
-                    "This build of Haven can't look for new content.",
+                    "This build of OpenFileBot can't look for new content.",
                 ),
             )
         }

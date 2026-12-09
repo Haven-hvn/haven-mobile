@@ -66,7 +66,7 @@ open class HavenAolImpl @Inject constructor(
             // Rendered directly by the viewer's error state, so it says what the reader can conclude
             // — not which build property is missing.
             return Result.failure(
-                HavenError.CanisterCallFailed("This build of Haven can't unlock content."),
+                HavenError.CanisterCallFailed("This build of OpenFileBot can't unlock content."),
             )
         }
         val address = session.address.value ?: return Result.failure(HavenError.WalletNotConnected("No wallet connected"))
@@ -98,7 +98,7 @@ open class HavenAolImpl @Inject constructor(
                 )
                 return Result.failure(
                     HavenError.UnsupportedGateMetadata(
-                        "This item's gate record is inconsistent, so Haven won't try to unlock it.",
+                        "This item's gate record is inconsistent, so OpenFileBot won't try to unlock it.",
                     ),
                 )
             }
@@ -109,7 +109,7 @@ open class HavenAolImpl @Inject constructor(
                     val label = if (sealed.version > 0) " v${sealed.version}" else ""
                     Result.failure(
                         HavenError.UnsupportedGateMetadata(
-                            "This item is sealed with Haven-AOL$label — this build unwraps v1, v3 and v4 seals only.",
+                            "This item is sealed in a format$label this build doesn't unwrap — it unwraps v1, v3 and v4 seals only.",
                         ),
                     )
                 }
@@ -147,7 +147,7 @@ open class HavenAolImpl @Inject constructor(
         }
         val gateChain = haven.mobile.core.domain.HavenChain.parse(sealed.chain)
             ?: return Result.failure(
-                HavenError.UnsupportedGateMetadata("This item is gated on a network Haven can't check."),
+                HavenError.UnsupportedGateMetadata("This item is gated on a network OpenFileBot can't check."),
             )
         val chainVariant = gateChain.aolVariant
         // The signature must commit to the chain actually checked: Sepolia gates sign
@@ -238,7 +238,7 @@ open class HavenAolImpl @Inject constructor(
             Result.success(aesKey)
         } catch (e: Exception) {
             timber.log.Timber.w(e, "Sealed v1 unlock failed")
-            Result.failure(HavenError.CanisterCallFailed("Haven couldn't unlock this sealed item."))
+            Result.failure(HavenError.CanisterCallFailed("OpenFileBot couldn't unlock this sealed item."))
         }
     }
 
@@ -315,7 +315,7 @@ open class HavenAolImpl @Inject constructor(
         )
         val gateChain = haven.mobile.core.domain.HavenChain.parse(sealed.chain)
             ?: return Result.failure(
-                HavenError.UnsupportedGateMetadata("This item is gated on a network Haven can't check."),
+                HavenError.UnsupportedGateMetadata("This item is gated on a network OpenFileBot can't check."),
             )
         val requestEpoch = java.math.BigInteger.valueOf(epoch)
         val effectiveEpoch = if (threshold.signum() == 0) java.math.BigInteger.ZERO else requestEpoch
@@ -526,7 +526,7 @@ open class HavenAolImpl @Inject constructor(
             throw e
         } catch (e: Exception) {
             timber.log.Timber.w(e, "Sealed v%s unlock failed", inputs.key.protocol)
-            return Result.failure(HavenError.CanisterCallFailed("Haven couldn't unlock this sealed item."))
+            return Result.failure(HavenError.CanisterCallFailed("OpenFileBot couldn't unlock this sealed item."))
         } finally {
             transport.secretKey.fill(0)
         }
@@ -707,7 +707,7 @@ open class HavenAolImpl @Inject constructor(
             }
         } catch (e: Exception) {
             timber.log.Timber.w(e, "HavenAol call failed (method=%s)", method)
-            Result.failure(HavenError.CanisterCallFailed("Haven couldn't reach the service that unlocks this item."))
+            Result.failure(HavenError.CanisterCallFailed("OpenFileBot couldn't reach the service that unlocks this item."))
         }
     }
 
@@ -947,7 +947,7 @@ open class HavenAolImpl @Inject constructor(
                 .getOrElse { return allFailed(it) }
         } catch (e: Exception) {
             timber.log.Timber.w(e, "Sealed v1 batch unlock failed")
-            return allFailed(HavenError.CanisterCallFailed("Haven couldn't unlock these sealed items."))
+            return allFailed(HavenError.CanisterCallFailed("OpenFileBot couldn't unlock these sealed items."))
         }
         val decoded = try {
             dev.ic.kotlin.candid.CandidDecoder.decode(replyArg)

@@ -22,7 +22,7 @@ class CrashActivity : AppCompatActivity() {
         val startupText = StartupTracer.read(this)
 
         val title = TextView(this).apply {
-            text = "Haven — startup crash"
+            text = "OpenFileBot — startup crash"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(32, 48, 32, 16)
@@ -47,7 +47,7 @@ class CrashActivity : AppCompatActivity() {
             setOnClickListener {
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "Haven crash")
+                    putExtra(Intent.EXTRA_SUBJECT, "OpenFileBot crash")
                     putExtra(Intent.EXTRA_TEXT, combined)
                 }
                 startActivity(Intent.createChooser(send, "Share crash log"))

@@ -85,7 +85,7 @@ export function parseCommand(raw: string): AgentCommand {
 }
 
 export const HELP_TEXT = [
-  'Haven agent — the public catalogue, judged by your wallet.',
+  'OpenFileBot agent — the public catalogue, judged by your wallet.',
   '',
   'Commands:',
   '  feed        Latest published items (optional count, e.g. "feed 20")',

@@ -33,7 +33,7 @@ tags: ["v1", "file"]
 # Optional since the disclosure above: with a gated fixture this screen only appears after a
 # real wallet signature, which this flow cannot perform.
 - assertVisible:
-    text: "Haven can't display this type inline.*"
+    text: "OpenFileBot can't display this type inline.*"
     optional: true
 - assertVisible:
     text: "Save to device|Unlock and save"

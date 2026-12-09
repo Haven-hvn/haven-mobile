@@ -39,8 +39,8 @@ class HavenApplication : Application() {
         val ok = ReownBootstrap.initialize(
             projectId = projectId,
             application = this,
-            appName = "Haven",
-            appDescription = "Haven — gated media",
+            appName = "OpenFileBot",
+            appDescription = "OpenFileBot — gated media",
             appIconUrl = "",
             redirectUrl = "haven://connect"
         )

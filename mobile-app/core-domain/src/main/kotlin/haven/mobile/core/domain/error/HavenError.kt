@@ -85,7 +85,7 @@ sealed class HavenError(
      */
     class RateLimited(
         val retryAtEpochMillis: Long,
-        override val message: String = "Haven's index is busy right now; try again shortly.",
+        override val message: String = "OpenFileBot's index is busy right now; try again shortly.",
         override val cause: Throwable? = null
     ) : HavenError("RATE_LIMITED", message, cause)
 

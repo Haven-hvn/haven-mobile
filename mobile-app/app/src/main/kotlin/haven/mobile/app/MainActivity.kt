@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
             val text = crashLog.readText().take(4000)
             crashLog.delete()
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Haven — previous crash")
+                .setTitle("OpenFileBot — previous crash")
                 .setMessage(text)
                 .setPositiveButton("Share") { _, _ ->
                     val intent = Intent(Intent.ACTION_SEND).apply {

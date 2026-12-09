@@ -28,15 +28,16 @@ object HavenPalette {
     private const val NEUTRAL_HUE = 266f
     /** Warm cast for paper stock and near-white ink — never pure white, never pure grey. */
     private const val WARM_HUE = 85f
-    /** The seal. One accent for the whole product. */
-    private const val EMBER_HUE = 44f
+    /** The accent hue (Juice #8867ff, OKLCH H≈289). One accent for the whole product. */
+    private const val EMBER_HUE = 288.6f
 
-    // ── Ember (brand accent) ─────────────────────────────────────────────────────────────
-    /** Ember on dark: bright enough to survive the void, carries dark text when filled. */
-    val EmberBright: Color = ok(0.715f, 0.190f, EMBER_HUE)
-    /** Ember on light: deep enough to carry near-white text at AA when filled. */
-    val EmberDeep: Color = ok(0.575f, 0.203f, 33f)
-    val EmberLift: Color = ok(0.800f, 0.170f, 54f)
+    // ── Accent (brand accent; token names predate the OpenFileBot rebrand) ────────────────
+    /** Accent on dark: Juice #8867ff (L0.626 C0.216 H289), bright enough to survive the void. */
+    val EmberBright: Color = ok(0.626f, 0.216f, EMBER_HUE)
+    /** Accent on light: the OpenFileBot mark's #6257ff (L0.572 C0.239 H279), carries near-white text. */
+    val EmberDeep: Color = ok(0.572f, 0.239f, 278.6f)
+    /** Accent hover/lift on dark: Juice #a58bff (L0.710 C0.166 H292). */
+    val EmberLift: Color = ok(0.710f, 0.166f, 291.9f)
     val EmberInk: Color = ok(0.160f, 0.018f, 60f)
 
     // ── Network hues ─────────────────────────────────────────────────────────────────────
@@ -156,8 +157,8 @@ internal val LocalHavenAccents = staticCompositionLocalOf { HavenAccents.Void }
 internal val HavenVoidScheme: ColorScheme = darkColorScheme(
     primary = HavenPalette.EmberBright,
     onPrimary = HavenPalette.EmberInk,
-    primaryContainer = Oklch.color(0.330f, 0.105f, 40f),
-    onPrimaryContainer = Oklch.color(0.900f, 0.070f, 62f),
+    primaryContainer = Oklch.color(0.330f, 0.105f, 288.6f),
+    onPrimaryContainer = Oklch.color(0.900f, 0.070f, 288.6f),
     inversePrimary = HavenPalette.EmberDeep,
 
     secondary = Oklch.color(0.760f, 0.030f, 250f),
@@ -202,8 +203,8 @@ internal val HavenVoidScheme: ColorScheme = darkColorScheme(
 internal val HavenPaperScheme: ColorScheme = lightColorScheme(
     primary = HavenPalette.EmberDeep,
     onPrimary = HavenPalette.PaperRaised,
-    primaryContainer = Oklch.color(0.920f, 0.050f, 58f),
-    onPrimaryContainer = Oklch.color(0.350f, 0.140f, 32f),
+    primaryContainer = Oklch.color(0.920f, 0.050f, 288.6f),
+    onPrimaryContainer = Oklch.color(0.350f, 0.140f, 278.6f),
     inversePrimary = HavenPalette.EmberBright,
 
     secondary = Oklch.color(0.470f, 0.035f, 258f),

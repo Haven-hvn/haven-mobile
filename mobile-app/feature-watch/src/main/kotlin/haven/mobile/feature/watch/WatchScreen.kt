@@ -950,7 +950,7 @@ private fun FileViewer(
 
         Spacer(Modifier.height(HavenSpacing.lg))
         Text(
-            text = "Haven can't display this type inline. Saving decrypts it to a location you " +
+            text = "OpenFileBot can't display this type inline. Saving decrypts it to a location you " +
                 "choose, where other apps can read it.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1034,7 +1034,7 @@ private fun FileViewer(
         ConfirmDialog(
             title = "Save this file?",
             body = "Once saved, the decrypted file is readable by any app on this phone and is no " +
-                "longer covered by Haven's cache wipe. This warning is only shown once.",
+                "longer covered by OpenFileBot's cache wipe. This warning is only shown once.",
             confirmLabel = "Save anyway",
             onConfirm = {
                 context.getSharedPreferences(FILE_PREFS, android.content.Context.MODE_PRIVATE)
@@ -1167,7 +1167,7 @@ private fun MediaMeta(
             Spacer(Modifier.height(HavenSpacing.md))
             Explain(
                 question = "Where this is stored",
-                body = "Haven finds this file by its content, not by a location — the reference below " +
+                body = "OpenFileBot finds this file by its content, not by a location — the reference below " +
                     "is what identifies it across every provider holding a copy.\n\n$cid",
                 copyText = cid,
                 copyLabel = "Copy CID",

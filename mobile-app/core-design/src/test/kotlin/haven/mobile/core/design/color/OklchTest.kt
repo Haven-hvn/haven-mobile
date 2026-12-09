@@ -64,12 +64,12 @@ class OklchTest {
     }
 
     @Test
-    fun `ember is a warm orange`() {
-        // The brand accent: red dominant, green mid, blue lowest. If this inverts, the seal has
-        // turned blue and something is wrong with the matrix.
-        val ember = HavenPalette.EmberBright
-        assertTrue(ember.red > ember.green, "ember red should exceed green")
-        assertTrue(ember.green > ember.blue, "ember green should exceed blue")
+    fun `accent is the OpenFileBot violet`() {
+        // The brand accent (Juice #8867ff): blue dominant, red mid, green lowest. If this
+        // inverts, the accent has turned warm and something is wrong with the matrix.
+        val accent = HavenPalette.EmberBright
+        assertTrue(accent.blue > accent.red, "accent blue should exceed red")
+        assertTrue(accent.red > accent.green, "accent red should exceed green")
     }
 
     @Test

@@ -186,8 +186,8 @@ fun CollectionsScreen(
                     }
                     item {
                         Explain(
-                            question = "Does Haven take a cut?",
-                            body = "No. Acquiring happens on the open market, not from us, and Haven is " +
+                            question = "Does OpenFileBot take a cut?",
+                            body = "No. Acquiring happens on the open market, not from us, and OpenFileBot is " +
                                 "not part of the transaction. There is no subscription and no fee to open " +
                                 "an archive you already have access to.",
                         )

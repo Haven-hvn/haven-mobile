@@ -33,8 +33,8 @@ object WalletDataStoreModule {
         // but we don't rely on it at runtime.
         return WalletConfig(
             projectId = "02760a75be7577c92e7d39f1de04db31",
-            appName = "Haven",
-            appDescription = "Haven — gated media",
+            appName = "OpenFileBot",
+            appDescription = "OpenFileBot — gated media",
             appIconUrl = "",
             redirectUrl = "haven://connect",
         )

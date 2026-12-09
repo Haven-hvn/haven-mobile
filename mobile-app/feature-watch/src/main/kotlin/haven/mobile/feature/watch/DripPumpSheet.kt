@@ -171,7 +171,7 @@ fun DripPumpScreen(
     val target = pump.targetLabel
     val tokenLabel = pump.tokenAddress?.let { shortAddress(it) } ?: "gate token"
     val chainLabel = pump.chain?.label ?: "its chain"
-    val shareText = "Help pump $tokenLabel to $target to premiere \"${media.title}\" on Haven"
+    val shareText = "Help pump $tokenLabel to $target to premiere \"${media.title}\" on OpenFileBot"
 
     Column(
         modifier = modifier
