@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
@@ -99,6 +100,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import haven.mobile.core.cache.mirror.ResumeCursor
+import haven.mobile.core.design.component.AttestationState
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.component.FavouriteButton
 import haven.mobile.core.design.component.KeyStatusChip
@@ -179,6 +181,7 @@ fun FeedPager(
     val playQueue by viewModel.playQueue.collectAsState()
     val walletAddress by viewModel.walletSession.address.collectAsState()
     val resumeCursor by viewModel.resumeCursor.collectAsState()
+    val followedOwners by viewModel.followedOwners.collectAsState()
     val serviceController by rememberServiceController()
     var detailsItem by remember { mutableStateOf<MediaItem?>(null) }
 
@@ -344,6 +347,7 @@ fun FeedPager(
                 onOpenDetails = { detailsItem = it },
                 onToggleFilters = onToggleFilters,
                 filtersHighlighted = filtersHighlighted,
+                followedOwners = followedOwners,
                 chromeVisible = chromeVisible,
                 onToggleChrome = onToggleChrome,
                 onShowChrome = onShowChrome,
@@ -370,6 +374,7 @@ fun FeedPager(
                 viewModel = viewModel,
                 onClose = { detailsItem = null },
                 onEnterSelectionMode = onEnterSelectionMode,
+                followedOwners = followedOwners,
             )
         }
     }
@@ -408,6 +413,7 @@ private fun FeedPage(
     onHideChrome: () -> Unit = {},
     onToggleFilters: () -> Unit = {},
     filtersHighlighted: Boolean = false,
+    followedOwners: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
     Box(
@@ -614,6 +620,10 @@ private fun FeedPage(
                 // Title hugs the bottom stack: directly above the slim seekbar row on
                 // video (row height + gap), or just above the sections bar otherwise.
                 bottomInset = (if (liveVideo) 56.dp else HavenSpacing.lg) + FEED_NAV_CLEARANCE,
+                attestation = ready?.attestation,
+                following = item.owner.lowercase() in followedOwners,
+                showFollow = walletAddress != null && !item.owner.equals(walletAddress, ignoreCase = true),
+                onToggleFollow = { viewModel.toggleFollow(item.owner) },
             )
             FeedRail(
                 item = ready?.item ?: item,
@@ -751,7 +761,15 @@ private fun LockedFeedPage(kind: MediaKind, onTrade: (() -> Unit)?) {
 
 /** Bottom scrim, title and the one-line facts (`Video · 4:07 · 12 MB · 2d ago`). */
 @Composable
-private fun FeedMetaOverlay(item: MediaItem, showText: Boolean, bottomInset: androidx.compose.ui.unit.Dp) {
+private fun FeedMetaOverlay(
+    item: MediaItem,
+    showText: Boolean,
+    bottomInset: androidx.compose.ui.unit.Dp,
+    attestation: AttestationState? = null,
+    following: Boolean = false,
+    showFollow: Boolean = false,
+    onToggleFollow: () -> Unit = {},
+) {
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -807,6 +825,57 @@ private fun FeedMetaOverlay(item: MediaItem, showText: Boolean, bottomInset: and
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    // Trust state for the playing item (migrated from the retired
+                    // Feed tab's badges): only the decisive verdicts show here;
+                    // unverified is the common case and stays in Details.
+                    when (attestation) {
+                        AttestationState.VERIFIED -> {
+                            Spacer(Modifier.width(HavenSpacing.sm))
+                            Icon(
+                                imageVector = Icons.Default.VerifiedUser,
+                                contentDescription = "Attestation verified",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(HavenSpacing.xxs))
+                            Text(
+                                text = "Verified",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.85f),
+                            )
+                        }
+                        AttestationState.FAILED -> {
+                            Spacer(Modifier.width(HavenSpacing.sm))
+                            Icon(
+                                imageVector = Icons.Default.Error,
+                                contentDescription = "Attestation failed",
+                                tint = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(HavenSpacing.xxs))
+                            Text(
+                                text = "Failed check",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.errorContainer,
+                            )
+                        }
+                        else -> Unit
+                    }
+                }
+                if (showFollow) {
+                    Surface(
+                        onClick = onToggleFollow,
+                        shape = MaterialTheme.shapes.large,
+                        color = Color.Black.copy(alpha = 0.45f),
+                        border = BorderStroke(HavenSpacing.hairline, Color.White.copy(alpha = 0.25f)),
+                    ) {
+                        Text(
+                            text = if (following) "Following" else "+ Follow",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.xxs),
+                        )
+                    }
                 }
             }
         }
@@ -1293,6 +1362,7 @@ private fun FeedDetailsSheet(
     viewModel: WatchViewModel,
     onClose: () -> Unit,
     onEnterSelectionMode: () -> Unit = {},
+    followedOwners: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
     val content = ready?.content
@@ -1428,6 +1498,13 @@ private fun FeedDetailsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (walletAddress != null && !media.owner.equals(walletAddress, ignoreCase = true)) {
+                    Spacer(Modifier.width(HavenSpacing.sm))
+                    val following = media.owner.lowercase() in followedOwners
+                    TextButton(onClick = { viewModel.toggleFollow(media.owner) }) {
+                        Text(if (following) "Following" else "Follow")
+                    }
+                }
             }
 
             val isAudio = effectiveKind == MediaKind.AUDIO || media.kind == MediaKind.AUDIO
@@ -1482,6 +1559,7 @@ private fun FeedDetailsSheet(
                 media = media,
                 walletAddress = walletAddress,
                 diagnostics = diagnostics,
+                attestation = ready?.attestation,
                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                 onShare = { shareMedia(context, media) },
             )

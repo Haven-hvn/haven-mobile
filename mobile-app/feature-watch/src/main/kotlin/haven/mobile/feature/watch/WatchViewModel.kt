@@ -12,8 +12,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.PlaintextSpool
 import haven.mobile.core.cache.UnlockedStore
+import haven.mobile.core.attestation.AttestationVerifier
 import haven.mobile.core.cache.mirror.BoardComment
 import haven.mobile.core.cache.mirror.FavouritesStore
+import haven.mobile.core.cache.mirror.FollowStore
 import haven.mobile.core.cache.mirror.ResumeCursor
 import haven.mobile.core.cache.mirror.SeenStore
 import haven.mobile.core.cache.mirror.MediaRepository
@@ -31,6 +33,7 @@ import haven.mobile.core.domain.artworkFileFor
 import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.error.HavenError
+import haven.mobile.core.design.component.AttestationState
 import haven.mobile.core.haven.aol.HavenAol
 import haven.mobile.core.wallet.WalletSession
 import kotlinx.coroutines.Dispatchers
@@ -123,6 +126,8 @@ sealed interface WatchUiState {
         val item: MediaItem,
         val content: ContentState,
         val comments: List<BoardComment> = emptyList(),
+        /** Canister-attestation verdict for [item]; null until verification lands. */
+        val attestation: AttestationState? = null,
     ) : WatchUiState
 }
 
@@ -157,6 +162,8 @@ class WatchViewModel @Inject constructor(
     private val aesKeyCache: AesKeyCache,
     private val mediaRepository: MediaRepository,
     private val favouritesStore: FavouritesStore,
+    private val followStore: FollowStore,
+    private val attestationVerifier: AttestationVerifier,
     private val seenStore: SeenStore,
     private val gateAccessChecker: GateAccessChecker,
     private val nowPlaying: NowPlayingRepository,
@@ -264,7 +271,42 @@ class WatchViewModel @Inject constructor(
     val resumeCursor: StateFlow<ResumeCursor> = seenStore.resumeCursor
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ResumeCursor.Loading)
 
-    val uiState: StateFlow<WatchUiState> = combine(itemId, item, content, favouriteIds, comments) { id, media, contentState, favourites, commentsList ->
+    /** Publishers this wallet follows (local bookmarks; drive the Following filter). */
+    val followedOwners: StateFlow<Set<String>> = followStore.followedOwners
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+
+    /**
+     * Attestation verdict for the open item. Verified here (settled item only)
+     * rather than for a whole list — the retired Feed tab verified its list;
+     * in the feed the verdict decorates the meta line and the details sheet
+     * for the item actually playing. Cached per id: heart stamps re-emit the
+     * item and must not re-verify. No attestation on the entity reads
+     * [AttestationState.UNVERIFIED], matching the old feed's vocabulary.
+     */
+    private val attestationCache = mutableMapOf<String, AttestationState>()
+    private val attestation = MutableStateFlow<AttestationState?>(null)
+
+    init {
+        viewModelScope.launch {
+            item.collect { media ->
+                if (media == null) {
+                    attestation.value = null
+                    return@collect
+                }
+                attestationCache[media.id]?.let { cached ->
+                    if (itemId.value == media.id) attestation.value = cached
+                    return@collect
+                }
+                val verdict = media.attestation?.let { att ->
+                    attestationVerifier.verify(att, media).toAttestationState()
+                } ?: AttestationState.UNVERIFIED
+                attestationCache[media.id] = verdict
+                if (itemId.value == media.id) attestation.value = verdict
+            }
+        }
+    }
+
+    private val uiStateBase: StateFlow<WatchUiState> = combine(itemId, item, content, favouriteIds, comments) { id, media, contentState, favourites, commentsList ->
         when {
             id == null -> WatchUiState.Loading
             // A feed-locked item is not this wallet's to open — and its metadata is not
@@ -283,6 +325,11 @@ class WatchViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), WatchUiState.Loading)
 
+    val uiState: StateFlow<WatchUiState> =
+        combine(uiStateBase, attestation) { state, verdict ->
+            if (state is WatchUiState.Ready) state.copy(attestation = verdict) else state
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), WatchUiState.Loading)
+
     /** Heart or un-heart [media] on this device only. Locked items never reach a viewer. */
     fun toggleFavourite(media: MediaItem) {
         if (media.feedLocked) return
@@ -290,6 +337,17 @@ class WatchViewModel @Inject constructor(
             favouritesStore.setFavourite(media.id, !media.isFavourite)
         }
     }
+
+    /** Follow or unfollow a publisher on this device only; never grants access by itself. */
+    fun toggleFollow(owner: String) {
+        val target = owner.trim().lowercase().takeIf { it.isNotEmpty() } ?: return
+        viewModelScope.launch {
+            followStore.setFollowed(target, target !in followedOwners.value)
+        }
+    }
+
+    private fun Result<Unit>.toAttestationState(): AttestationState =
+        if (isSuccess) AttestationState.VERIFIED else AttestationState.FAILED
 
     /** Called once per screen entry; also refreshes the entity from Arkiv in the background. */
     fun open(id: String) {

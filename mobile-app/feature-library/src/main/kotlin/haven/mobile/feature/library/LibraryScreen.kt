@@ -1,5 +1,8 @@
 package haven.mobile.feature.library
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.filled.LibraryAddCheck
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,6 +53,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -63,6 +68,7 @@ import haven.mobile.core.design.component.ErrorState
 import haven.mobile.core.design.component.HavenSearchField
 import haven.mobile.core.design.component.LibrarySkeleton
 import haven.mobile.core.domain.FEED_LAUNCH_QUERY_KEY
+import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.WATCH_UNAVAILABLE_NOTICE_KEY
@@ -85,7 +91,7 @@ import kotlinx.coroutines.delay
  * they hold the gate asset.
  *
  * Reads one stream (the Room mirror), so it behaves the same on a train as on wifi.
- * Search and the kind filters sit behind the top bar's filter toggle, collapsed by
+ * Search and the kind filters sit behind the feed rail's Filters toggle, collapsed by
  * default so the page gets the screen; an active filter re-expands the header so the
  * narrowing is never invisible.
  */
@@ -94,7 +100,7 @@ import kotlinx.coroutines.delay
 fun LibraryScreen(
     navController: NavController,
     // Immersive chrome state, hoisted to the app shell so the bottom sections bar
-    // follows the same visibility as this screen's top bar and the feed overlays.
+    // follows the same visibility as this screen's feed overlays.
     // The state deliberately lives above the pager: scrolling between items never
     // resets it, so a hidden bar stays hidden on the next page.
     chromeVisible: Boolean = true,
@@ -108,10 +114,11 @@ fun LibraryScreen(
     val uiState by viewModel.uiState.collectAsState()
     val walletAddress by viewModel.walletAddress.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
+    val context = LocalContext.current
     var headerExpanded by rememberSaveable { mutableStateOf(false) }
     val filtersActive = (uiState as? LibraryUiState.Ready)?.let { state ->
         state.query.isNotBlank() || state.category != LibraryCategory.ALL ||
-            state.offlineOnly || state.favouritesOnly
+            state.offlineOnly || state.favouritesOnly || state.followingOnly
     } == true
     LaunchedEffect(filtersActive) {
         if (filtersActive) headerExpanded = true
@@ -241,6 +248,9 @@ fun LibraryScreen(
                                 onCategoryChange = viewModel::selectCategory,
                                 onToggleOffline = viewModel::toggleOfflineOnly,
                                 onToggleFavourites = viewModel::toggleFavouritesOnly,
+                                followingOnly = state.followingOnly,
+                                followingCount = state.followingCount,
+                                onToggleFollowing = viewModel::toggleFollowingOnly,
                                 onCollapse = { headerExpanded = false },
                             )
                         }
@@ -299,11 +309,11 @@ fun LibraryScreen(
                 Box(modifier = Modifier.fillMaxSize()) {
                 // Empty because the holdings-only setting hid every locked row.
                 val holdingsEmpty = state.onlyHeld && state.query.isBlank() &&
-                    !state.offlineOnly && !state.favouritesOnly
+                    !state.offlineOnly && !state.favouritesOnly && !state.followingOnly
                 // Empty because Settings switched the remaining kinds off.
                 val typesEmpty = state.feedMediaKinds.size < MediaKind.entries.size &&
                     state.query.isBlank() && !state.offlineOnly && !state.favouritesOnly &&
-                    !holdingsEmpty
+                    !state.followingOnly && !holdingsEmpty
                 when {
                     state.totalCount == 0 -> EmptyState(
                         icon = Icons.Default.LibraryAddCheck,
@@ -320,7 +330,13 @@ fun LibraryScreen(
                             holdingsEmpty ->
                                 "Your wallet doesn't hold anything here yet, and locked items " +
                                     "are hidden. Turn off \u201cShow only what I hold\u201d in Settings " +
-                                    "to browse the full feed."
+                                    "to browse the full feed. Access follows what you hold: " +
+                                    "hold a community's asset (Trade on a locked item) and its " +
+                                    "archive opens; pass it on and access ends \u2014 there is nothing " +
+                                    "to sign up for, and no fee to open what you already hold."
+                            state.followingOnly && state.query.isBlank() && !state.offlineOnly ->
+                                "Not following anyone yet. Open something and tap Follow " +
+                                    "there \u2014 that publisher's items collect here, on this device only."
                             typesEmpty ->
                                 "Nothing here matches the media types shown in Settings. " +
                                     "Enable more types there, or show all of them here."
@@ -351,6 +367,7 @@ fun LibraryScreen(
                                 viewModel.selectCategory(LibraryCategory.ALL)
                                 if (state.offlineOnly) viewModel.toggleOfflineOnly()
                                 if (state.favouritesOnly) viewModel.toggleFavouritesOnly()
+                                if (state.followingOnly) viewModel.toggleFollowingOnly()
                             }
                         },
                     )
@@ -365,6 +382,7 @@ fun LibraryScreen(
                             state.category.name,
                             state.offlineOnly.toString(),
                             state.favouritesOnly.toString(),
+                            state.followingOnly.toString(),
                             state.showHidden.toString(),
                             state.onlyHeld.toString(),
                             state.hideSeen.toString(),
@@ -378,7 +396,7 @@ fun LibraryScreen(
                         keyReadyIds = state.keyReadyIds,
                         onToggleSelection = viewModel::toggleSelection,
                         onCheckItem = viewModel::checkItem,
-                        onTrade = { navController.openTradingFor(it) },
+                        onTrade = { navController.openTradingFor(it, context) },
                         modifier = Modifier.fillMaxSize(),
                         chromeVisible = effectiveChromeVisible,
                         onToggleChrome = { if (!state.selecting) onChromeToggle() },
@@ -418,13 +436,14 @@ fun LibraryScreen(
 }
 
 /**
- * A locked card's chest: one same-tab switch to wherever this item's gate asset trades
- * (see [lockedUnlockTarget]). For a drip premiere the Launches tab also receives the
+ * A locked card's chest: one tap to wherever this item's gate asset trades
+ * (see [lockedUnlockTarget]) — the open market for regular gates, or the
+ * Launches tab for a drip premiere, which also receives the
  * gate token as its search, handed over through the destination's saved-state handle —
  * the same mechanism the viewer uses to return its unavailable notice here — because a
  * reader facing a type-only locked card has no title to search by themselves.
  */
-private fun NavController.openTradingFor(item: MediaItem) {
+private fun NavController.openTradingFor(item: MediaItem, context: Context) {
     fun NavController.switchTab(route: String) {
         navigate(route) {
             popUpTo(graph.findStartDestination().id) { saveState = true }
@@ -443,7 +462,27 @@ private fun NavController.openTradingFor(item: MediaItem) {
             }
         }
 
-        LockedUnlockTarget.Communities -> switchTab("collections")
+        // Regular gates: straight to the token's market page (the URL the
+        // retired Communities cards used) — the locked item is the discovery,
+        // no intermediate tab. No parseable gate token falls back to Launches
+        // discovery rather than a dead tap.
+        LockedUnlockTarget.Market -> {
+            val gate = item.gate
+            val chain = gate?.chain?.let { HavenChain.parse(it) }
+            val token = gate?.tokenAddress?.takeIf { it.isNotBlank() }
+            if (gate != null && chain != null && token != null) {
+                runCatching {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://mint.club/token/${chain.mintClubKey}/$token"),
+                        ),
+                    )
+                }
+            } else {
+                switchTab("launches")
+            }
+        }
     }
 }
 
@@ -466,6 +505,9 @@ private fun LibraryHeader(
     onCategoryChange: (LibraryCategory) -> Unit,
     onToggleOffline: () -> Unit,
     onToggleFavourites: () -> Unit,
+    followingOnly: Boolean,
+    followingCount: Int,
+    onToggleFollowing: () -> Unit,
     onCollapse: () -> Unit,
 ) {
     Column(
@@ -535,6 +577,32 @@ private fun LibraryHeader(
                 leadingIcon = {
                     Icon(
                         imageVector = if (favouritesOnly) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                shape = MaterialTheme.shapes.small,
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+            )
+
+            // Following third: publishers, not items — the persistent form of
+            // publisher search (follow from a playing item's meta or Details).
+            FilterChip(
+                selected = followingOnly,
+                onClick = onToggleFollowing,
+                label = {
+                    Text(
+                        text = if (followingCount > 0) "Following $followingCount" else "Following",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.PersonAdd,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )

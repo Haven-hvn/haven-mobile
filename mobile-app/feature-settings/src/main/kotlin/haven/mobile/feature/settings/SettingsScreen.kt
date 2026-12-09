@@ -209,6 +209,7 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onOpenDebug: (() -> Unit)? = null,
     showDebugEntry: Boolean = false,
+    onOpenShoutbox: (() -> Unit)? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
     identityViewModel: IdentityViewModel = hiltViewModel(),
 ) {
@@ -574,6 +575,15 @@ fun SettingsScreen(
                         TextButton(onClick = viewModel::resetShoutboxRoomUrl) {
                             Text("Reset to default")
                         }
+                    }
+                }
+                if (onOpenShoutbox != null) {
+                    Spacer(Modifier.height(HavenSpacing.sm))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onOpenShoutbox,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Open shoutbox")
                     }
                 }
             }

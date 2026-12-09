@@ -12,6 +12,7 @@ android {
 dependencies {
     ksp("com.google.dagger:hilt-compiler:2.61")
     implementation(project(":core-domain"))
+    implementation(project(":core-attestation"))
     implementation(project(":core-design"))
     implementation(project(":core-haven-aol"))
     implementation(project(":core-crypto"))

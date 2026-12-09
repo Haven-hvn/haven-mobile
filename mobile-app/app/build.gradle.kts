@@ -102,7 +102,6 @@ dependencies {
     implementation(project(":feature-library"))
     implementation(project(":feature-watch"))
     implementation(project(":feature-community"))
-    implementation(project(":feature-collections"))
     implementation(project(":feature-launches"))
     implementation(project(":feature-settings"))
     implementation(project(":feature-identity"))

@@ -6,6 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.FavouritesStore
+import haven.mobile.core.cache.mirror.FollowStore
 import haven.mobile.core.cache.mirror.SeenStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.cache.mirror.SettingsRepository
@@ -73,6 +74,10 @@ sealed interface LibraryUiState {
         val favouritesOnly: Boolean,
         /** How many mirrored items carry a heart — the Favourites chip's count. */
         val favouriteCount: Int,
+        /** Following-only filter: items from followed publishers (local follows). */
+        val followingOnly: Boolean = false,
+        /** How many mirrored items are from followed publishers — the Following chip's count. */
+        val followingCount: Int = 0,
         /** Holdings-only switch is on: locked rows are hidden, counts follow what is shown. */
         val onlyHeld: Boolean,
         /** Media kinds shown (Settings); restricted sets hide other kinds entirely. */
@@ -130,6 +135,10 @@ internal data class Filters(
     val seenIds: Set<String> = emptySet(),
     /** Hide-seen (Settings): opened-and-unhearted rows leave the list entirely. */
     val hideSeen: Boolean = false,
+    /** Following-only filter: narrowed to followed publishers' items. */
+    val followingOnly: Boolean = false,
+    /** Lowercased publisher addresses this wallet follows (local bookmarks). */
+    val followedOwners: Set<String> = emptySet(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -143,6 +152,7 @@ class LibraryViewModel @Inject constructor(
     private val aesKeyCache: AesKeyCache,
     private val hiddenItems: HiddenItemsStore,
     private val favouritesStore: FavouritesStore,
+    private val followStore: FollowStore,
     private val seenStore: SeenStore,
     private val unlockedStore: UnlockedStore,
     private val settingsRepository: SettingsRepository,
@@ -152,6 +162,7 @@ class LibraryViewModel @Inject constructor(
     private val category = MutableStateFlow(LibraryCategory.ALL)
     private val offlineOnly = MutableStateFlow(false)
     private val favouritesOnly = MutableStateFlow(false)
+    private val followingOnly = MutableStateFlow(false)
     private val refreshing = MutableStateFlow(false)
     private val syncing = MutableStateFlow(false)
     private val refreshError = MutableStateFlow<String?>(null)
@@ -170,6 +181,10 @@ class LibraryViewModel @Inject constructor(
     private val favouriteIds: StateFlow<Set<String>> = favouritesStore.favouriteIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
 
+    /** Publisher addresses the reader follows on this device (local bookmarks). */
+    private val followedOwners: StateFlow<Set<String>> = followStore.followedOwners
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+
     /** Holdings-only feed switch (Settings); when on, locked rows never reach the screen. */
     private val onlyHeldInFeed: StateFlow<Boolean> = settingsRepository.onlyHeldInFeed
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
@@ -178,9 +193,9 @@ class LibraryViewModel @Inject constructor(
     private val seenIds: StateFlow<Set<String>> = seenStore.seenIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
 
-    /** Hide-seen feed switch (Settings); on by default. */
+    /** Hide-seen feed switch (Settings); off by default. */
     private val hideSeenInFeed: StateFlow<Boolean> = settingsRepository.hideSeenInFeed
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
     /** Media kinds the feed shows (Settings); every kind by default. */
     private val feedMediaKinds: StateFlow<Set<MediaKind>> = settingsRepository.feedMediaKinds
@@ -241,6 +256,7 @@ class LibraryViewModel @Inject constructor(
         combine(
             query, category, offlineOnly, showHidden, hiddenIds, favouritesOnly,
             onlyHeldInFeed, feedMediaKinds, seenIds, hideSeenInFeed,
+            followingOnly, followedOwners,
         ) { args ->
             @Suppress("UNCHECKED_CAST")
             Filters(
@@ -254,6 +270,8 @@ class LibraryViewModel @Inject constructor(
                 allowedKinds = args[7] as Set<MediaKind>,
                 seenIds = args[8] as Set<String>,
                 hideSeen = args[9] as Boolean,
+                followingOnly = args[10] as Boolean,
+                followedOwners = args[11] as Set<String>,
             )
         }.stateIn(
             viewModelScope,
@@ -317,6 +335,8 @@ class LibraryViewModel @Inject constructor(
                     offlineCount = counted.count { it.isOnDevice() },
                     favouritesOnly = f.favouritesOnly,
                     favouriteCount = counted.count { it.isFavourite },
+                    followingOnly = f.followingOnly,
+                    followingCount = counted.count { it.owner.lowercase() in f.followedOwners },
                     onlyHeld = onlyHeld,
                     feedMediaKinds = allowedKinds,
                     counts = countByCategory(counted),
@@ -393,6 +413,10 @@ class LibraryViewModel @Inject constructor(
 
     fun toggleFavouritesOnly() {
         favouritesOnly.value = !favouritesOnly.value
+    }
+
+    fun toggleFollowingOnly() {
+        followingOnly.value = !followingOnly.value
     }
 
     /** Heart or un-heart [id] on this device only; the stamped list re-emits from the store. */
@@ -768,6 +792,10 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
         .filter { it.kind in filters.allowedKinds }
         .filter { !filters.offlineOnly || it.isOnDevice() }
         .filter { !filters.favouritesOnly || it.isFavourite }
+        // Following is a local bookmark axis like Favourites: the followed set
+        // is publishers (owners), stamped by address — a follow grants no
+        // access, it only narrows the feed to those publishers' rows.
+        .filter { !filters.followingOnly || it.owner.lowercase() in filters.followedOwners }
         // Hide-seen (Settings): opened and not hearted leaves the feed. A heart keeps
         // the row — hearting is the reader saying "keep this in front of me".
         .filter { !filters.hideSeen || it.isFavourite || it.id !in filters.seenIds }
@@ -777,11 +805,16 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
         .filter { filters.showHidden || it.id !in filters.hiddenIds }
         .filter { item ->
             needle.isEmpty() || if (item.feedLocked) {
+                // Locked rows stay oracle-safe: no title/owner matching, ever.
                 item.kind.feedTypeLabel().lowercase().contains(needle)
             } else {
+                // Publisher search (owner address / creator handle) lives here
+                // for unlocked rows — the retired Feed tab's one unique search.
                 item.title.lowercase().contains(needle) ||
                     item.description?.lowercase()?.contains(needle) == true ||
-                    item.pieceRef?.pieceCid?.lowercase()?.contains(needle) == true
+                    item.pieceRef?.pieceCid?.lowercase()?.contains(needle) == true ||
+                    item.owner.lowercase().contains(needle) ||
+                    item.creatorHandle?.lowercase()?.contains(needle) == true
             }
         }
         .sortedWith(

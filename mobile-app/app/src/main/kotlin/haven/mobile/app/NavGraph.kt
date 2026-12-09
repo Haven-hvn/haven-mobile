@@ -4,8 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import haven.mobile.feature.collections.collectionsRoute
-import haven.mobile.feature.community.communityRoute
+import haven.mobile.feature.community.SHOUTBOX_ROUTE
 import haven.mobile.feature.community.shoutboxRoute
 import haven.mobile.feature.launches.launchesRoute
 import haven.mobile.feature.library.libraryRoute
@@ -50,9 +49,7 @@ fun AppNavGraph(
             onChromeHide = onLibraryChromeHide,
             onChromeEffectiveChange = onLibraryChromeEffectiveChange,
         )
-        collectionsRoute(navController = navController)
         watchRoute(navController = navController)
-        communityRoute(navController = navController)
         shoutboxRoute(navController = navController)
         launchesRoute(navController = navController)
         settingsRoute(
@@ -60,6 +57,7 @@ fun AppNavGraph(
             onNavigateBack = { navController.popBackStack() },
             onOpenDebug = { navController.navigate(AppRoute.Debug.route()) },
             showDebugEntry = BuildConfig.DEBUG,
+            onOpenShoutbox = { navController.navigate(SHOUTBOX_ROUTE) },
         )
         composable(AppRoute.Debug.route()) { DebugRoute() }
 

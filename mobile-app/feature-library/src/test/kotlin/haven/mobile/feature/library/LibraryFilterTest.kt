@@ -165,6 +165,37 @@ class LibraryFilterTest {
         )
     }
 
+    @Test
+    fun `search matches publisher on unlocked rows only`() {
+        // Publisher search (owner address / creator handle) is unlocked-only:
+        // a locked row must never match by owner — that would oracle redacted
+        // metadata one yes/no at a time, exactly like title search.
+        val mira = item(id = "m", title = "Deep dive", kind = MediaKind.VIDEO, day = 5, owner = "0xMiraPublisher", creatorHandle = "mira")
+        val other = item(id = "o", title = "Other cut", kind = MediaKind.VIDEO, day = 4, owner = "0xOther")
+        val lockedMira = item(id = "L", title = "Hidden", kind = MediaKind.VIDEO, day = 6, locked = true, owner = "0xMiraPublisher")
+        val all = listOf(mira, other, lockedMira)
+
+        assertEquals(listOf("m"), applyFilters(all, filters(query = "mira")).map { it.id })
+        assertEquals(listOf("m"), applyFilters(all, filters(query = "0xmira")).map { it.id })
+        assertEquals(listOf("o"), applyFilters(all, filters(query = "0xother")).map { it.id })
+    }
+
+    @Test
+    fun `following-only narrows to followed publishers`() {
+        val followed = item(id = "f", title = "F", kind = MediaKind.VIDEO, day = 5, owner = "0xAAA")
+        val plain = item(id = "p", title = "P", kind = MediaKind.VIDEO, day = 6, owner = "0xBBB")
+        val both = listOf(followed, plain)
+
+        assertEquals(
+            listOf("f"),
+            applyFilters(both, filters(followingOnly = true, followedOwners = setOf("0xaaa"))).map { it.id },
+        )
+        assertEquals(
+            2,
+            applyFilters(both, filters(followingOnly = false, followedOwners = setOf("0xaaa"))).size,
+        )
+    }
+
     private fun filters(
         query: String = "",
         category: LibraryCategory = LibraryCategory.ALL,
@@ -176,6 +207,8 @@ class LibraryFilterTest {
         allowedKinds: Set<MediaKind> = MediaKind.entries.toSet(),
         seenIds: Set<String> = emptySet(),
         hideSeen: Boolean = false,
+        followingOnly: Boolean = false,
+        followedOwners: Set<String> = emptySet(),
     ) = Filters(
         query = query,
         category = category,
@@ -187,6 +220,8 @@ class LibraryFilterTest {
         allowedKinds = allowedKinds,
         seenIds = seenIds,
         hideSeen = hideSeen,
+        followingOnly = followingOnly,
+        followedOwners = followedOwners,
     )
 
     @Test
@@ -289,10 +324,13 @@ class LibraryFilterTest {
         locked: Boolean = false,
         block: Long? = null,
         favourite: Boolean = false,
+        owner: String = "0xabc",
+        creatorHandle: String? = null,
     ) = MediaItem(
         id = id,
         kind = kind,
-        owner = "0xabc",
+        owner = owner,
+        creatorHandle = creatorHandle,
         title = title,
         description = description,
         mimeType = null,

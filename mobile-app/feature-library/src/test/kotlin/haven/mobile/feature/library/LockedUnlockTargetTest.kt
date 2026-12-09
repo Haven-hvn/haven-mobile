@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test
 /**
  * The locked card's chest must land where buying this item's gate asset happens:
  * drip premieres trade on Launches (filtered by gate token, since a locked item's
- * title is deliberately unknown to the reader), everything else at Communities.
+ * title is deliberately unknown to the reader), everything else at the market.
  */
 class LockedUnlockTargetTest {
 
@@ -82,12 +82,12 @@ class LockedUnlockTargetTest {
     fun `sealed v1 and v3 gates are community holdings, not premieres`() {
         val gate = TokenGate(chain = "eip155:8453", tokenAddress = gateToken, threshold = 1.0)
         assertEquals(
-            LockedUnlockTarget.Communities,
+            LockedUnlockTarget.Market,
             item(encryptionMetadata = GateMetadata.Sealed(version = 3, encryptedAesKey = "K", epoch = 670), gate = gate)
                 .lockedUnlockTarget(),
         )
         assertEquals(
-            LockedUnlockTarget.Communities,
+            LockedUnlockTarget.Market,
             item(encryptionMetadata = GateMetadata.V1(wrappedKey = byteArrayOf(1), nonce = "n"), gate = gate)
                 .lockedUnlockTarget(),
         )
@@ -97,7 +97,7 @@ class LockedUnlockTargetTest {
     fun `plain gate with no drip metadata goes to communities`() {
         val gate = TokenGate(chain = "eip155:8453", tokenAddress = gateToken, threshold = 1.0)
         assertEquals(
-            LockedUnlockTarget.Communities,
+            LockedUnlockTarget.Market,
             item(gate = gate).lockedUnlockTarget(),
         )
     }

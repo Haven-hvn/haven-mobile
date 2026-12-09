@@ -10,6 +10,7 @@ fun NavGraphBuilder.settingsRoute(
     onNavigateBack: () -> Unit,
     onOpenDebug: (() -> Unit)? = null,
     showDebugEntry: Boolean = false,
+    onOpenShoutbox: (() -> Unit)? = null,
 ) {
     composable("settings") {
         SettingsScreen(
@@ -17,6 +18,7 @@ fun NavGraphBuilder.settingsRoute(
             onNavigateBack = onNavigateBack,
             onOpenDebug = onOpenDebug,
             showDebugEntry = showDebugEntry,
+            onOpenShoutbox = onOpenShoutbox,
         )
     }
 }

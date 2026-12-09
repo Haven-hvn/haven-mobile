@@ -1110,6 +1110,7 @@ internal fun MediaMeta(
     inset: Boolean = true,
     walletAddress: String? = null,
     diagnostics: List<String> = emptyList(),
+    attestation: AttestationState? = null,
     onToggleFavourite: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
 ) {
@@ -1140,6 +1141,24 @@ internal fun MediaMeta(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // Attestation verdict (migrated from the retired Feed tab's badges):
+        // shown in full here in Details; the feed meta shows only decisive states.
+        attestation?.let { verdict ->
+            Spacer(Modifier.height(HavenSpacing.xs))
+            Text(
+                text = when (verdict) {
+                    AttestationState.VERIFIED -> "Attestation verified by the canister"
+                    AttestationState.FAILED -> "Attestation failed \u2014 treat this item with caution"
+                    AttestationState.UNVERIFIED -> "No attestation on this item"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (verdict == AttestationState.FAILED) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
         if (!media.isCreatorVerifiable()) {
             Spacer(Modifier.height(HavenSpacing.xs))
             Text(

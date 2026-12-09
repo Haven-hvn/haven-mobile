@@ -4,7 +4,7 @@ tags: ["v1", "e2e"]
 ---
 # Covers the spine of the app: the gate, the shell's bottom navigation, a viewer, and the wipe.
 # Selectors are the visible strings from the rebuilt screens — keep them in step with
-# core-design/component and the five feature screens.
+# core-design/component and the feature screens.
 
 # ── 1. Cold start lands on the gate ──────────────────────────────────────────────────────────
 - launchApp:
@@ -50,26 +50,7 @@ tags: ["v1", "e2e"]
     text: "Nothing to read yet|No wallet connected|Offline|No matches"
     optional: true
 
-# ── 4. Communities — the way in ───────────────────────────────────────────────────────────────
-# Joining a community is how reading works, so this is where an empty library sends you.
-- tapOn: "Communities"
-- assertVisible: "Collections"
-- assertVisible:
-    text: ".*Hold what it asks for.*"
-# Access verdicts are three distinct states and must not collapse into one.
-- assertVisible:
-    text: "You're in|Not yet|Not checked"
-    optional: true
-# Requirements are stated in plain language — never a contract address.
-- assertVisible:
-    text: "Hold any 1.*|Hold [0-9,]+ .*"
-    optional: true
-# Newcomer questions are answered in place.
-- tapOn: "Why do I need to hold something?"
-- assertVisible:
-    text: ".*no company can revoke it.*"
-
-# ── 5. Watch ─────────────────────────────────────────────────────────────────────────────────
+# ── 4. Watch ─────────────────────────────────────────────────────────────────────────────────
 # Opening an item runs access check → fetch → decrypt → stage. Any of those may fail on an
 # unconfigured build, so the assertion accepts progress, a viewer, or a typed error.
 - tapOn: "Library"
@@ -82,17 +63,9 @@ tags: ["v1", "e2e"]
     optional: true
 - back
 
-# ── 6. Feed ──────────────────────────────────────────────────────────────────────────────────
-- tapOn: "Feed"
-- assertVisible: "Search the feed or a publisher"
-# Signature verdicts: three states, never collapsed.
-- assertVisible:
-    text: "Verified|Unsigned|Failed check|No community content yet|No wallet connected"
-    optional: true
-
-# ── 7. Settings ──────────────────────────────────────────────────────────────────────────────
-- tapOn: "Settings"
-- assertVisible: "Settings"
+# ── 5. Profile ──────────────────────────────────────────────────────────────────────────────
+- tapOn: "Profile"
+- assertVisible: "Profile"
 - assertVisible: "STORAGE"
 - assertVisible: "Cache limit"
 - assertVisible: "Keep content for"
@@ -113,7 +86,8 @@ tags: ["v1", "e2e"]
     text: "Every cached piece for this wallet is deleted.*"
 - tapOn: "Cancel"
 
-# ── 8. Disconnect wipes (FR-SEC-1) ───────────────────────────────────────────────────────────
+
+# ── 6. Disconnect wipes (FR-SEC-1) ───────────────────────────────────────────────────────────
 - tapOn: "Disconnect wallet"
 - assertVisible: "Disconnect wallet?"
 - tapOn: "Disconnect"
