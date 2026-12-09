@@ -865,9 +865,12 @@ private fun FeedVideoStage(
     // The shared immersive state subsumes this stage's old local seekbar timer: while
     // playing, all chrome (seekbar here, rail/meta and shell bars above) fades after a
     // grace period. Pausing always brings it back via the tap below; the center play
-    // affordance renders whenever paused regardless of chrome state.
-    LaunchedEffect(isPlaying, chromeVisible) {
-        if (isPlaying && chromeVisible && !selecting) {
+    // affordance renders whenever paused regardless of chrome state. Scrubbing suspends
+    // the timer: hiding mid-drag would pull the slider out of the composition and the
+    // pending seek (applied on drag finish) would never fire — the bar must stay under
+    // the finger until the drag ends, then the grace period restarts from release.
+    LaunchedEffect(isPlaying, chromeVisible, scrubFraction) {
+        if (isPlaying && chromeVisible && !selecting && scrubFraction == null) {
             delay(CHROME_HIDE_MS)
             onHideChrome()
         }
@@ -987,7 +990,10 @@ private fun FeedVideoStage(
                 val fraction = progressFraction(progress.positionMs, progress.durationMs)
                 Slider(
                     value = scrubFraction ?: fraction,
-                    onValueChange = { scrubFraction = it },
+                    // Touching the bar surfaces the rest of the chrome too (the bar can
+                    // be visible while paused with chrome hidden), and suspends the
+                    // auto-hide timer until the drag finishes (see the effect above).
+                    onValueChange = { scrubFraction = it; onShowChrome() },
                     onValueChangeFinished = {
                         scrubFraction?.let { f ->
                             player.seekTo((f * progress.durationMs).toLong())
