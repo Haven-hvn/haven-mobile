@@ -53,6 +53,12 @@ class SeenStore @Inject constructor(
             }
         }
 
+    /** Drops [walletAddress]'s seen set (disconnect / identity removal). */
+    suspend fun clearFor(walletAddress: String) {
+        val key = scopedKey(walletAddress.trim().lowercase())
+        context.seenDataStore.edit { prefs -> prefs.remove(key) }
+    }
+
     /** Records [id] as opened. No wallet, no write. Idempotent. */
     suspend fun markSeen(id: String) {
         val lower = walletLower() ?: return

@@ -1,7 +1,7 @@
 /**
  * The public catalogue, read straight from the Arkiv node — the same paged
- * `arkiv_query` walk the Android app performs (`core-arkiv`), minus the drip
- * folding: the agent lists the "full" media groups, which carry every media type.
+ * `arkiv_query` walk the Android app performs (`core-arkiv`), drip groups
+ * included: without them, premieres never appear in shoutbox feed replies.
  *
  * Row decoding mirrors `normalizeRpcEntity` + `toMediaItem` in ArkivClientImpl:
  * system fields (key/owner/creator/createdAt block height) first, the attributes
@@ -15,7 +15,8 @@ import { gateKey, type TokenGateRef } from './gates.js'
 export const DEFAULT_ARKIV_ENDPOINT = 'https://rpc.rabdi.db-chain.testnet.arkiv.network'
 
 const HAVEN_GROUPS_QUERY =
-  "grp = str('haven.video.full') OR grp = str('haven.audio.full') OR " +
+  "grp = str('haven.video.full') OR grp = str('haven.video.drip.series') OR " +
+  "grp = str('haven.video.drip.part') OR grp = str('haven.audio.full') OR " +
   "grp = str('haven.image.full') OR grp = str('haven.text.full') OR grp = str('haven.file.full')"
 
 const PAGE_SIZE = 100
@@ -139,28 +140,55 @@ export function parseChainId(raw: unknown): number | undefined {
   return names[value]
 }
 
+/**
+ * Shared MIME enum (ARKIV_FORMAT 2.0.0 §MIME enum — mirrors Android `mimeEnumToMime`):
+ * the `mime` attribute stores the enum int; gateway-reshaped rows may carry a string.
+ */
+const MIME_ENUM: Record<number, string> = {
+  1: 'video/mp4',
+  2: 'video/webm',
+  3: 'video/quicktime',
+  4: 'audio/mpeg',
+  5: 'audio/wav',
+  6: 'audio/ogg',
+  7: 'image/png',
+  8: 'image/jpeg',
+  9: 'image/webp',
+  10: 'image/gif',
+  11: 'image/svg+xml',
+  12: 'text/plain',
+  13: 'text/markdown',
+  14: 'application/pdf',
+}
+
+function mimeFromEnum(value: unknown): string | undefined {
+  return typeof value === 'number' ? MIME_ENUM[value] : undefined
+}
+
+/**
+ * Mirrors Android `MediaKindResolver` priority: a known mime wins (pdf is the only
+ * DOCUMENT mime; text/* has no DOCUMENT branch there and falls through), then the
+ * publisher's group. The app's extension step has no agent equivalent (no filename
+ * on the row), so group-mapped text/file rows land on FILE exactly as they do in-app.
+ */
 function kindFromGroup(grp: string | undefined, mimeType: string | undefined): MediaKindName {
+  const mime = mimeType?.toLowerCase() ?? ''
+  if (mime.startsWith('video/')) return 'VIDEO'
+  if (mime.startsWith('audio/')) return 'AUDIO'
+  if (mime.startsWith('image/')) return 'IMAGE'
+  if (mime === 'application/pdf') return 'DOCUMENT'
   switch (grp) {
     case 'haven.video.full':
     case 'haven.video.drip.series':
+    case 'haven.video.drip.part':
       return 'VIDEO'
     case 'haven.audio.full':
       return 'AUDIO'
     case 'haven.image.full':
       return 'IMAGE'
-    case 'haven.text.full':
-      return 'DOCUMENT'
-    case 'haven.file.full':
-      return 'FILE'
     default:
-      break
+      return 'FILE'
   }
-  const mime = mimeType?.toLowerCase() ?? ''
-  if (mime.startsWith('video/')) return 'VIDEO'
-  if (mime.startsWith('audio/')) return 'AUDIO'
-  if (mime.startsWith('image/')) return 'IMAGE'
-  if (mime.startsWith('text/') || mime === 'application/pdf') return 'DOCUMENT'
-  return 'FILE'
 }
 
 /** The gate blob arrives as a JSON string attribute or a decoded payload object. */
@@ -182,7 +210,8 @@ export function rowToEntry(row: JsonRecord): CatalogEntry | null {
   if (id === undefined) return null
 
   const mimeType =
-    asString(row['mime']) ?? asString(row['mimeType']) ?? asString(row['contentMimeType']) ?? asString(row['ct'])
+    asString(row['mime']) ?? mimeFromEnum(row['mime']) ??
+    asString(row['mimeType']) ?? asString(row['contentMimeType']) ?? asString(row['ct'])
   const grp = asString(row['grp'])
   const pieceCid = asString(row['piece']) ?? asString(row['pieceCid'])
   const rootCid = asString(row['fcid']) ?? asString(row['filecoinCid'])

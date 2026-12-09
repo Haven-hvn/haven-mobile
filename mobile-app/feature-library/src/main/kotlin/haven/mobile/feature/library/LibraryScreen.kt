@@ -97,6 +97,7 @@ fun LibraryScreen(
     identityViewModel: IdentityViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val walletAddress by viewModel.walletAddress.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
     var showIdentitySwitcher by remember { mutableStateOf(false) }
     var headerExpanded by rememberSaveable { mutableStateOf(false) }
@@ -383,6 +384,10 @@ fun LibraryScreen(
                             state.favouritesOnly.toString(),
                             state.showHidden.toString(),
                             state.onlyHeld.toString(),
+                            state.hideSeen.toString(),
+                            // Identity is part of the signature: an unlocked snapshot
+                            // from the previous wallet must never render under the next.
+                            walletAddress.orEmpty(),
                             state.feedMediaKinds.map { it.name }.sorted().joinToString(","),
                         ).joinToString("|"),
                         selecting = state.selecting,

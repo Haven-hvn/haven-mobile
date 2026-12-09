@@ -156,7 +156,16 @@ fun FeedPager(
     LaunchedEffect(items, snapshotKey) {
         val keyChanged = snapshotKey != lastSnapshotKey
         val grew = items.size > feedItems.size
-        if (keyChanged || grew || feedItems.isEmpty()) {
+        // Same ids, different lock/heart facts (a token sold mid-feed, a heart
+        // toggled from the rail): refresh the snapshot in place. Id-set changes
+        // are deliberately NOT reconciled here — a seen item leaving the filtered
+        // list must not move the page (that's what the snapshot is for); the
+        // caller-side key (wallet, filters) covers identity switches.
+        val sameIds = items.map { it.id } == feedItems.map { it.id }
+        val accessChanged = sameIds && items.zip(feedItems).any { (live, snap) ->
+            live.feedLocked != snap.feedLocked || live.isFavourite != snap.isFavourite
+        }
+        if (keyChanged || grew || accessChanged || feedItems.isEmpty()) {
             val keepId = feedItems.getOrNull(pagerState.settledPage)?.id
             feedItems = items
             lastSnapshotKey = snapshotKey
@@ -464,7 +473,7 @@ private fun FeedPage(
             )
             FeedRail(
                 item = ready?.item ?: item,
-                onToggleFavourite = { viewModel.toggleFavourite(item) },
+                onToggleFavourite = { viewModel.toggleFavourite(ready?.item ?: item) },
                 onShare = { shareMedia(context, item) },
                 onComments = { onOpenDetails(item) },
                 onDetails = { onOpenDetails(item) },
@@ -1156,33 +1165,49 @@ private fun FeedDetailsSheet(
             )
         }
 
-        content is ContentState.Ready && effectiveKind == MediaKind.FILE -> Box(
+        content is ContentState.Ready && effectiveKind == MediaKind.FILE -> Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 640.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
         ) {
-            FileViewer(
-                media = media,
-                staged = content.file,
-                viewModel = viewModel,
-                walletAddress = walletAddress,
-                diagnostics = diagnostics,
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 640.dp),
+            ) {
+                FileViewer(
+                    media = media,
+                    staged = content.file,
+                    viewModel = viewModel,
+                    walletAddress = walletAddress,
+                    diagnostics = diagnostics,
+                )
+            }
+            CommentsSection(comments = ready?.comments ?: emptyList())
         }
 
-        content is ContentState.Ready && effectiveKind == MediaKind.DOCUMENT -> Box(
+        content is ContentState.Ready && effectiveKind == MediaKind.DOCUMENT -> Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 640.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
         ) {
-            DocumentViewer(
-                media = media,
-                file = content.file,
-                walletAddress = walletAddress,
-                diagnostics = diagnostics,
-                onToggleFavourite = { viewModel.toggleFavourite(media) },
-                onShare = { shareMedia(context, media) },
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 640.dp),
+            ) {
+                DocumentViewer(
+                    media = media,
+                    file = content.file,
+                    walletAddress = walletAddress,
+                    diagnostics = diagnostics,
+                    onToggleFavourite = { viewModel.toggleFavourite(media) },
+                    onShare = { shareMedia(context, media) },
+                )
+            }
+            CommentsSection(comments = ready?.comments ?: emptyList())
         }
 
         else -> Column(

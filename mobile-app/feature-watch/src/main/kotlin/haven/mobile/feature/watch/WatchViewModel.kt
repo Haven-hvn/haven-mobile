@@ -327,10 +327,12 @@ class WatchViewModel @Inject constructor(
             if (media.feedLocked) {
                 // Backstop for the uiState mapping above: never stage, sign for, or
                 // disclose anything about an item this wallet cannot open.
-                content.value = ContentState.Failed(
-                    code = "LOCKED",
-                    message = "This item is locked for the connected wallet.",
-                )
+                if (itemId.value == media.id) {
+                    content.value = ContentState.Failed(
+                        code = "LOCKED",
+                        message = "This item is locked for the connected wallet.",
+                    )
+                }
                 logStage("failed code=LOCKED id=${media.id}")
                 return@launch
             }
@@ -346,16 +348,20 @@ class WatchViewModel @Inject constructor(
                 // No wallet, no signature to ask for: say so now instead of
                 // letting the reader tap "Sign to open" into a failure.
                 if (walletSession.address.value == null) {
-                    content.value = ContentState.Failed(
-                        code = "WALLET_NOT_CONNECTED",
-                        message = "Connect a wallet to open this item.",
-                    )
+                    if (itemId.value == media.id) {
+                        content.value = ContentState.Failed(
+                            code = "WALLET_NOT_CONNECTED",
+                            message = "Connect a wallet to open this item.",
+                        )
+                    }
                     logStage("failed code=WALLET_NOT_CONNECTED id=${media.id}")
                     return@launch
                 }
                 // A locked drip stage would only ever refuse the signature — say why first.
                 (havenAol.precheck(media) as? HavenError.MarketCapNotReached)?.let { locked ->
-                    content.value = ContentState.LockedDrip(locked.required, locked.actual)
+                    if (itemId.value == media.id) {
+                        content.value = ContentState.LockedDrip(locked.required, locked.actual)
+                    }
                     return@launch
                 }
                 // Value before signature, part one: never ask for a signature
@@ -386,11 +392,15 @@ class WatchViewModel @Inject constructor(
                 // the reader wait for it before they can even read what they are signing
                 // is exactly the "Preparing…" stall this screen must not have. The signed
                 // unlock remains the authority, so a late or absent verdict is safe.
-                content.value = ContentState.NeedsSignature(gateHeld = null)
+                if (itemId.value == media.id) {
+                    content.value = ContentState.NeedsSignature(gateHeld = null)
+                }
                 viewModelScope.launch {
                     val held = readGateHeld(media)
                     val current = content.value
-                    if (current is ContentState.NeedsSignature && current.gateHeld == null) {
+                    if (current is ContentState.NeedsSignature && current.gateHeld == null &&
+                        itemId.value == media.id
+                    ) {
                         content.value = current.copy(gateHeld = held)
                     }
                 }

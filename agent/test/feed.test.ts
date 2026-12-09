@@ -108,6 +108,15 @@ describe('parseCommand', () => {
     assert.deepEqual(parseCommand('FEED 500'), { name: 'feed', limit: 100 })
   })
 
+  it('parses feed kind and query words (the "feed video"-style asks)', () => {
+    assert.deepEqual(parseCommand('feed video'), { name: 'feed', limit: 50, kind: 'VIDEO' })
+    assert.deepEqual(parseCommand('feed videos 5'), { name: 'feed', limit: 5, kind: 'VIDEO' })
+    assert.deepEqual(parseCommand('feed video founding'), {
+      name: 'feed', limit: 50, kind: 'VIDEO', query: 'founding',
+    })
+    assert.deepEqual(parseCommand('feed founding'), { name: 'feed', limit: 50, query: 'founding' })
+  })
+
   it('parses ask queries verbatim', () => {
     assert.deepEqual(parseCommand('ask founding interview'), {
       name: 'ask',

@@ -6,7 +6,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.cache.PlaintextSpool
 import haven.mobile.core.cache.UnlockedStore
+import haven.mobile.core.cache.mirror.FavouritesStore
 import haven.mobile.core.cache.mirror.MediaRepository
+import haven.mobile.core.cache.mirror.SeenStore
 import haven.mobile.core.cache.mirror.SettingsRepository
 import haven.mobile.core.domain.error.HavenError
 import haven.mobile.core.haven.aol.HavenAol
@@ -43,6 +45,8 @@ class SecurityCleanupImpl @Inject constructor(
     private val plaintextSpool: PlaintextSpool,
     private val mediaRepository: MediaRepository,
     private val settingsRepository: SettingsRepository,
+    private val favouritesStore: FavouritesStore,
+    private val seenStore: SeenStore,
 ) : SecurityCleanup {
 
     override suspend fun runDisconnect(walletAddress: String): DisconnectReport {
@@ -79,6 +83,10 @@ class SecurityCleanupImpl @Inject constructor(
         if (clearOnDisconnect) {
             steps += runStep("content_cache") { havenCache.clearFor(walletAddress) }
             steps += runStep("media_mirror") { mediaRepository.clearFor(walletAddress) }
+            // Hearts/seen are per-wallet local state: they go with the mirror
+            // wipe instead of resurrecting if the wallet is re-added later.
+            steps += runStep("favourites") { favouritesStore.clearFor(walletAddress) }
+            steps += runStep("seen") { seenStore.clearFor(walletAddress) }
         }
 
         steps += runStep("wallet_session") { walletSession.disconnect() }
@@ -106,6 +114,8 @@ class SecurityCleanupImpl @Inject constructor(
         }
         steps += runStep("content_cache") { havenCache.clearFor(walletAddress) }
         steps += runStep("media_mirror") { mediaRepository.clearFor(walletAddress) }
+        steps += runStep("favourites") { favouritesStore.clearFor(walletAddress) }
+        steps += runStep("seen") { seenStore.clearFor(walletAddress) }
         steps += runStep("identity_settings") { settingsRepository.clearFor(walletAddress) }
         if (isActive) {
             steps += runStep("wallet_session") { walletSession.disconnect() }

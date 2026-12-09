@@ -10,13 +10,17 @@
  * the Android `requiredUnits` rule.
  */
 
-/** EVM chains Haven-AOL can evaluate a gate on, by EIP-155 id (mirrors core-domain HavenChain). */
+/**
+ * EVM chains the agent evaluates gates on, by EIP-155 id. Mirrors the app's default
+ * enabled set (mainnets only; Sepolia is off unless a reader enables it in Settings):
+ * a Sepolia-gated item stays locked here — fail-closed, never unlocked-by-the-agent
+ * while the app feed shows it locked.
+ */
 export const CHAIN_RPC_DEFAULTS: Record<number, string> = {
   1: 'https://ethereum-rpc.publicnode.com',
   8453: 'https://base-rpc.publicnode.com',
   42161: 'https://arbitrum-one-rpc.publicnode.com',
   10: 'https://optimism-rpc.publicnode.com',
-  11155111: 'https://ethereum-sepolia-rpc.publicnode.com',
 }
 
 export interface TokenGateRef {

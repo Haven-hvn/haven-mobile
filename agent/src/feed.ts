@@ -53,14 +53,27 @@ export interface CatalogItem {
 
 export type AgentCommand =
   | { name: 'help' }
-  | { name: 'feed'; limit: number }
+  | { name: 'feed'; limit: number; kind?: MediaKindName; query?: string }
   | { name: 'ask'; query: string; limit: number }
   | { name: 'unknown'; text: string }
+
+/** `feed <kind>` spellings (the shoutbox UI hints say "feed video"-style asks). */
+const KIND_TOKENS: Record<string, MediaKindName> = {
+  video: 'VIDEO', videos: 'VIDEO',
+  audio: 'AUDIO', audios: 'AUDIO',
+  image: 'IMAGE', images: 'IMAGE',
+  document: 'DOCUMENT', documents: 'DOCUMENT',
+  file: 'FILE', files: 'FILE',
+}
 
 export const DEFAULT_FEED_LIMIT = 50
 export const MAX_FEED_LIMIT = 100
 
-/** Parses one inbound XMTP text into a command. `feed` takes an optional count. */
+/**
+ * Parses one inbound XMTP text into a command. `feed` takes an optional count,
+ * an optional media-type word ("feed video"), and any remaining words as a
+ * lock-aware query — the same filtering `ask` does, newest-first.
+ */
 export function parseCommand(raw: string): AgentCommand {
   const text = raw.trim()
   if (text.length === 0) return { name: 'help' }
@@ -71,11 +84,25 @@ export function parseCommand(raw: string): AgentCommand {
     case '?':
       return { name: 'help' }
     case 'feed': {
-      const n = Number.parseInt(args, 10)
-      const limit = Number.isFinite(n) && n > 0
-        ? Math.min(n, MAX_FEED_LIMIT)
-        : DEFAULT_FEED_LIMIT
-      return { name: 'feed', limit }
+      let limit = DEFAULT_FEED_LIMIT
+      let kind: MediaKindName | undefined
+      const rest: string[] = []
+      for (const token of args.split(/\s+/).filter(t => t.length > 0)) {
+        if (/^[0-9]+$/.test(token)) {
+          const n = Number.parseInt(token, 10)
+          if (n > 0) limit = Math.min(n, MAX_FEED_LIMIT)
+        } else if (kind === undefined && KIND_TOKENS[token.toLowerCase()]) {
+          kind = KIND_TOKENS[token.toLowerCase()]
+        } else {
+          rest.push(token)
+        }
+      }
+      return {
+        name: 'feed',
+        limit,
+        ...(kind !== undefined ? { kind } : {}),
+        ...(rest.length > 0 ? { query: rest.join(' ') } : {}),
+      }
     }
     case 'ask':
       return { name: 'ask', query: args, limit: DEFAULT_FEED_LIMIT }
@@ -88,7 +115,7 @@ export const HELP_TEXT = [
   'OpenFileBot agent — the public catalogue, judged by your wallet.',
   '',
   'Commands:',
-  '  feed        Latest published items (optional count, e.g. "feed 20")',
+  '  feed        Latest items (e.g. "feed 20", "feed video", "feed video founding")',
   '  ask <words> Search the catalogue',
   '  help        This message',
   '',

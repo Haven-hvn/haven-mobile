@@ -51,6 +51,12 @@ class FavouritesStore @Inject constructor(
             }
         }
 
+    /** Drops [walletAddress]'s hearts (disconnect / identity removal). */
+    suspend fun clearFor(walletAddress: String) {
+        val key = scopedKey(walletAddress.trim().lowercase())
+        context.favouritesDataStore.edit { prefs -> prefs.remove(key) }
+    }
+
     /** Heart or un-heart [id] for the connected wallet. No wallet, no write. */
     suspend fun setFavourite(id: String, favourite: Boolean) {
         val lower = walletLower() ?: return

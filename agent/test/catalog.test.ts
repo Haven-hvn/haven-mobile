@@ -74,10 +74,33 @@ describe('rowToEntry', () => {
       fcid: 'bafkre1',
     })
     assert.ok(entry !== null)
-    assert.equal(entry.item.kind, 'DOCUMENT')
+    // Mirrors the Android resolver: a text group with no pdf mime is FILE there.
+    assert.equal(entry.item.kind, 'FILE')
     assert.equal(entry.item.isEncrypted, false)
     assert.equal(entry.item.pieceCid, 'bafkre1')
     assert.equal(entry.gate, undefined)
+  })
+
+  it('numeric mime enums decode like Android, and mime wins over group', () => {
+    const entry = rowToEntry({
+      id: 'k3',
+      owner: '0xdef',
+      grp: 'haven.text.full',
+      mime: 1,
+      title: 'Clip',
+      fcid: 'bafkre2',
+    })
+    assert.ok(entry !== null)
+    assert.equal(entry.item.kind, 'VIDEO')
+    assert.equal(entry.item.mimeType, 'video/mp4')
+  })
+
+  it('drip groups land on VIDEO (premieres appear in feed replies)', () => {
+    for (const grp of ['haven.video.drip.series', 'haven.video.drip.part']) {
+      const entry = rowToEntry({ id: 'k4', owner: '0xdef', grp, title: 'Premiere' })
+      assert.ok(entry !== null)
+      assert.equal(entry.item.kind, 'VIDEO')
+    }
   })
 
   it('rows without an id are dropped', () => {

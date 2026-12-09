@@ -60,7 +60,11 @@ export async function handleCommand(
   const items: CatalogItem[] = entries.map(entry => entry.item).sort(byNewestFirst)
 
   if (command.name === 'feed') {
-    return buildFeedText(items.slice(0, command.limit), accessible)
+    const filtered = items.filter(item =>
+      (command.kind === undefined || item.kind === command.kind) &&
+      (command.query === undefined || matchesQuery(item, isLocked(item, accessible), command.query)),
+    )
+    return buildFeedText(filtered.slice(0, command.limit), accessible)
   }
 
   // ask: lock-aware matching — locked rows match only by media-type label.
