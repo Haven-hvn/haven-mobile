@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
@@ -162,6 +164,11 @@ fun FeedPager(
     // gesture stay distinct by distance, not by intent guessing.
     isRefreshing: Boolean = false,
     onRefreshRequest: () -> Unit = {},
+    // Library-scope actions that moved off the (now on-demand) top toolbar:
+    // filters toggle from the rail, selection entry from the Details sheet.
+    onToggleFilters: () -> Unit = {},
+    filtersHighlighted: Boolean = false,
+    onEnterSelectionMode: () -> Unit = {},
     viewModel: WatchViewModel = hiltViewModel(),
 ) {
     val watchState by viewModel.uiState.collectAsState()
@@ -334,6 +341,8 @@ fun FeedPager(
                 onCheckItem = onCheckItem,
                 onTrade = onTrade,
                 onOpenDetails = { detailsItem = it },
+                onToggleFilters = onToggleFilters,
+                filtersHighlighted = filtersHighlighted,
                 chromeVisible = chromeVisible,
                 onToggleChrome = onToggleChrome,
                 onShowChrome = onShowChrome,
@@ -359,6 +368,7 @@ fun FeedPager(
                 playQueue = playQueue,
                 viewModel = viewModel,
                 onClose = { detailsItem = null },
+                onEnterSelectionMode = onEnterSelectionMode,
             )
         }
     }
@@ -395,6 +405,8 @@ private fun FeedPage(
     onToggleChrome: () -> Unit = {},
     onShowChrome: () -> Unit = {},
     onHideChrome: () -> Unit = {},
+    onToggleFilters: () -> Unit = {},
+    filtersHighlighted: Boolean = false,
 ) {
     val context = LocalContext.current
     Box(
@@ -608,6 +620,8 @@ private fun FeedPage(
                 onShare = { shareMedia(context, item) },
                 onComments = { onOpenDetails(item) },
                 onDetails = { onOpenDetails(item) },
+                onToggleFilters = onToggleFilters,
+                filtersHighlighted = filtersHighlighted,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(bottom = FEED_NAV_CLEARANCE),
@@ -805,6 +819,8 @@ private fun FeedRail(
     onShare: () -> Unit,
     onComments: () -> Unit,
     onDetails: () -> Unit,
+    onToggleFilters: () -> Unit = {},
+    filtersHighlighted: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -834,6 +850,19 @@ private fun FeedRail(
                     imageVector = Icons.Default.Info,
                     contentDescription = null,
                     tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        // Library-scope, but the rail is where "things I can do from here"
+        // lives while chrome is up; tinted when filters are active/open so
+        // the state is glanceable without a persistent top bar.
+        RailItem(label = "Filters") {
+            RailIconButton(contentDescription = "Toggle search and filters", onClick = onToggleFilters) {
+                Icon(
+                    imageVector = Icons.Default.FilterList,
+                    contentDescription = null,
+                    tint = if (filtersHighlighted) MaterialTheme.colorScheme.primary else Color.White,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -1262,6 +1291,7 @@ private fun FeedDetailsSheet(
     playQueue: List<QueueTrack>,
     viewModel: WatchViewModel,
     onClose: () -> Unit,
+    onEnterSelectionMode: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val content = ready?.content
@@ -1454,6 +1484,18 @@ private fun FeedDetailsSheet(
                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                 onShare = { shareMedia(context, media) },
             )
+
+            // Discoverable selection entry (the top toolbar's checklist button
+            // is gone; long-press remains the other door).
+            TextButton(onClick = { onEnterSelectionMode(); onClose() }) {
+                Icon(
+                    imageVector = Icons.Default.Checklist,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(HavenSpacing.sm))
+                Text("Select multiple")
+            }
 
             if ((content is ContentState.Ready || content is ContentState.Streaming) && ready != null) {
                 CommentsSection(comments = ready.comments)

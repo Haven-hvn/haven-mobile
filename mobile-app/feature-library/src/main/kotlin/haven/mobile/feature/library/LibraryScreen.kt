@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,12 +24,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.LibraryAddCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SearchOff
@@ -55,6 +55,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -76,6 +78,8 @@ import haven.mobile.core.domain.WatchUnavailableNotice
 import haven.mobile.core.domain.signDisclosureBatchBody
 import haven.mobile.core.domain.UNAVAILABLE_NOTICE_MILLIS
 import haven.mobile.core.domain.unavailableReturnMessage
+import haven.mobile.core.wallet.WalletIdentity
+import haven.mobile.feature.identity.IdentityAvatar
 import haven.mobile.feature.identity.IdentityChip
 import haven.mobile.feature.identity.IdentitySwitcherSheet
 import haven.mobile.feature.identity.IdentityViewModel
@@ -172,7 +176,7 @@ fun LibraryScreen(
             enter = fadeIn() + slideInVertically { -it / 3 },
             exit = fadeOut() + slideOutVertically { -it / 3 },
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     if (overFeed) {
                         Box(
@@ -187,17 +191,18 @@ fun LibraryScreen(
                                 ),
                         )
                     }
-                    // Slim floating toolbar (replaces the old HavenTopBar): the
-                    // bottom sections bar already names this destination, so a
-                    // title/count bar earns nothing over the feed. Identity
-                    // stays one tap away at the left; the view actions are
-                    // pills at the right. Item/offline counts live in the
-                    // expanded filter header's chips; the sync state is the
-                    // transient status row below.
+                    // On-demand top edge (replaces the old HavenTopBar, then the
+                    // first slim toolbar): while browsing, the user is watching
+                    // — the top edge carries only a mini identity avatar (who
+                    // am I, live or stale; tap to switch). Filter entry lives
+                    // on the feed rail, selection entry is long-press or the
+                    // Details sheet, and refresh is the long pull / silent
+                    // sync. The full toolbar exists only where its actions are
+                    // the task: selection mode (count + Done) and non-feed
+                    // states (identity + refresh for recovery).
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .statusBarsPadding()
                             .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -219,56 +224,39 @@ fun LibraryScreen(
                                     )
                                 }
                             }
-                        } else if (identityState.active != null) {
-                            // Translucent backing: the toolbar itself is
-                            // transparent over media, so the chip's text needs
-                            // its own surface to stay legible over bright video
-                            // (the top scrim alone washes out on light frames).
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                            ) {
-                                IdentityChip(
-                                    identity = identityState.active,
-                                    isLive = identityState.isLive,
-                                    onClick = { showIdentitySwitcher = true },
-                                )
-                            }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        if (selecting) {
+                            Spacer(Modifier.weight(1f))
                             LibraryToolbarButton(onClick = { viewModel.setSelecting(false) }) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Done selecting",
                                 )
                             }
-                        } else {
-                            // Filter/select act on the Ready list only (as the old
-                            // top bar gated them); refresh stays available in
-                            // loading/error states so a dead feed can recover.
-                            if (readyState != null) {
-                                LibraryToolbarButton(onClick = { headerExpanded = !headerExpanded }) {
-                                    Icon(
-                                        imageVector = Icons.Default.FilterList,
-                                        contentDescription = "Toggle search and filters",
-                                        tint = if (headerExpanded || filtersActive) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                    )
-                                }
-                                Spacer(Modifier.width(HavenSpacing.sm))
-                                LibraryToolbarButton(onClick = { viewModel.setSelecting(true) }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Checklist,
-                                        contentDescription = "Select multiple items",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Spacer(Modifier.width(HavenSpacing.sm))
+                        } else if (readyState != null) {
+                            identityState.active?.let { identity ->
+                                MiniIdentityButton(
+                                    identity = identity,
+                                    isLive = identityState.isLive,
+                                    onClick = { showIdentitySwitcher = true },
+                                )
                             }
+                        } else {
+                            if (identityState.active != null) {
+                                // Non-feed states: identity/recovery is the task,
+                                // so the full chip (name + connection state) and
+                                // refresh return. Translucent backing keeps the
+                                // chip's text legible over bright poster art.
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                                ) {
+                                    IdentityChip(
+                                        identity = identityState.active,
+                                        isLive = identityState.isLive,
+                                        onClick = { showIdentitySwitcher = true },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
                             LibraryToolbarButton(
                                 onClick = { viewModel.refresh(userInitiated = true) },
                                 enabled = uiState !is LibraryUiState.Loading,
@@ -360,6 +348,7 @@ fun LibraryScreen(
                                 onCategoryChange = viewModel::selectCategory,
                                 onToggleOffline = viewModel::toggleOfflineOnly,
                                 onToggleFavourites = viewModel::toggleFavouritesOnly,
+                                onCollapse = { headerExpanded = false },
                             )
                         }
                     }
@@ -512,6 +501,9 @@ fun LibraryScreen(
                         onHideChrome = onChromeHide,
                         isRefreshing = state.isRefreshing,
                         onRefreshRequest = { if (!state.selecting) viewModel.refresh(userInitiated = true) },
+                        onToggleFilters = { headerExpanded = !headerExpanded },
+                        filtersHighlighted = headerExpanded || filtersActive,
+                        onEnterSelectionMode = { viewModel.setSelecting(true) },
                     )
                 }
                 }
@@ -589,12 +581,24 @@ private fun LibraryHeader(
     onCategoryChange: (LibraryCategory) -> Unit,
     onToggleOffline: () -> Unit,
     onToggleFavourites: () -> Unit,
+    onCollapse: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = HavenSpacing.gutter),
     ) {
+        // Collapse lives in the header itself: while searching, the keyboard
+        // covers the feed rail, so the rail's Filters toggle must not be the
+        // only way back out.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            TextButton(onClick = onCollapse) {
+                Text("Done")
+            }
+        }
         HavenSearchField(
             value = query,
             onValueChange = onQueryChange,
@@ -724,6 +728,43 @@ private fun UnavailableNotice(
                 )
             }
         }
+    }
+}
+
+/**
+ * Browsing-state identity: a mini avatar with a live/stale dot — the glanceable
+ * "who am I" without the full chip's text crowding every chrome reveal. Tap
+ * opens the same switcher the chip did. The full chip returns in non-feed
+ * states, where identity/reconnect is the task.
+ */
+@Composable
+private fun MiniIdentityButton(
+    identity: WalletIdentity,
+    isLive: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription =
+                    "Switch identity, ${identity.displayLabel}, " +
+                        if (isLive) "connected" else "reconnect to sign"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        IdentityAvatar(identity = identity, size = 32)
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(10.dp)
+                .background(
+                    color = if (isLive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    shape = CircleShape,
+                )
+                .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
+        )
     }
 }
 
