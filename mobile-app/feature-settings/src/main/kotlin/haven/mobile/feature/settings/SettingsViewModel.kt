@@ -45,8 +45,8 @@ data class SettingsUiState(
     val keepUnlocked: Boolean = true,
     /** The feed hides locked items; only what this wallet holds is shown. */
     val onlyHeldInFeed: Boolean = false,
-    /** The feed hides items already opened and not hearted. On by default. */
-    val hideSeenInFeed: Boolean = true,
+    /** The feed hides items already opened and not hearted. Off by default. */
+    val hideSeenInFeed: Boolean = false,
     /** Media kinds the feed shows; every kind by default. */
     val feedMediaKinds: Set<MediaKind> = MediaKind.entries.toSet(),
     /** The XMTP shoutbox room URL; the public room by default. */

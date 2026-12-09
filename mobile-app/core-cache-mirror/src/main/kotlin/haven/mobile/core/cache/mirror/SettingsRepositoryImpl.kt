@@ -142,8 +142,11 @@ class SettingsRepositoryImpl @Inject constructor(
     override val onlyHeldInFeed: Flow<Boolean> =
         scopedFlow(ONLY_HELD_BASE, false) { it.toBooleanStrictOrNull() }
 
+    // Off by default: watched items stay in the feed (the reader resumes at the
+    // last-played cursor instead of the head slot silently advancing past what
+    // they just watched). Hiding seen rows is an explicit Settings choice.
     override val hideSeenInFeed: Flow<Boolean> =
-        scopedFlow(HIDE_SEEN_BASE, true) { it.toBooleanStrictOrNull() }
+        scopedFlow(HIDE_SEEN_BASE, false) { it.toBooleanStrictOrNull() }
 
     override val feedMediaKinds: Flow<Set<MediaKind>> =
         walletSession.address.flatMapLatest { address ->

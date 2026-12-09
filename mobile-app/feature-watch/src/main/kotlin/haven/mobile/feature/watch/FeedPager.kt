@@ -51,6 +51,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -93,6 +95,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import haven.mobile.core.cache.mirror.ResumeCursor
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.component.FavouriteButton
 import haven.mobile.core.design.component.KeyStatusChip
@@ -154,6 +157,11 @@ fun FeedPager(
     onToggleChrome: () -> Unit = {},
     onShowChrome: () -> Unit = {},
     onHideChrome: () -> Unit = {},
+    // Deliberate web refresh: a long pull down at the first (newest) page. Flicks
+    // between videos never trigger it — the pager paging gesture and the refresh
+    // gesture stay distinct by distance, not by intent guessing.
+    isRefreshing: Boolean = false,
+    onRefreshRequest: () -> Unit = {},
     viewModel: WatchViewModel = hiltViewModel(),
 ) {
     val watchState by viewModel.uiState.collectAsState()
@@ -162,6 +170,7 @@ fun FeedPager(
     val shuffleMode by viewModel.shuffleMode.collectAsState()
     val playQueue by viewModel.playQueue.collectAsState()
     val walletAddress by viewModel.walletSession.address.collectAsState()
+    val resumeCursor by viewModel.resumeCursor.collectAsState()
     val serviceController by rememberServiceController()
     var detailsItem by remember { mutableStateOf<MediaItem?>(null) }
 
@@ -220,6 +229,26 @@ fun FeedPager(
         snapshotFlow { pagerState.settledPage }.collect { settledPage = it }
     }
 
+    // Resume cursor: on a fresh feed entry (per snapshot key — a wallet or
+    // filter change is a fresh context), land on the last item this wallet
+    // actually played instead of always starting at the newest. The settled
+    // effect below stays gated until this has run, so a cold start never
+    // briefly opens (and plays, with sound) the wrong first video while the
+    // stored cursor is still loading. A cursor filtered out or expired
+    // restores to page 0. Watched items are no longer hidden by default, so
+    // the cursor item is normally present; background syncs inserting newer
+    // rows above it don't move it (restore is by id, not index).
+    var cursorRestoredFor by remember { mutableStateOf<String?>(null) }
+    val cursorRestored = cursorRestoredFor == snapshotKey
+    LaunchedEffect(resumeCursor, feedItems, snapshotKey) {
+        if (cursorRestoredFor == snapshotKey) return@LaunchedEffect
+        val cursorId = (resumeCursor as? ResumeCursor.Loaded)?.id ?: return@LaunchedEffect
+        if (feedItems.isEmpty()) return@LaunchedEffect
+        val index = feedItems.indexOfFirst { it.id == cursorId }
+        if (index > 0) pagerState.scrollToPage(index)
+        cursorRestoredFor = snapshotKey
+    }
+
     var lastSettledId by remember { mutableStateOf<String?>(null) }
     // Keyed on the settled item's id, NOT the feedItems list: a heart toggle (or a
     // lock-fact refresh) swaps the snapshot list instance, and re-running this effect
@@ -228,7 +257,12 @@ fun FeedPager(
     // effect sees fresh facts without re-firing on them.
     val settledItemId = feedItems.getOrNull(settledPage)?.id
     val latestFeedItems by rememberUpdatedState(feedItems)
-    LaunchedEffect(settledPage, settledItemId) {
+    LaunchedEffect(settledPage, settledItemId, cursorRestored) {
+        // Until the resume restore has run, settledPage 0 is provisional: opening
+        // it would start the wrong video (with sound) for a frame until the
+        // restore scroll lands. cursorRestored flips true once the cursor — or
+        // its absence — has been honoured, and this effect then runs for real.
+        if (!cursorRestored) return@LaunchedEffect
         val item = latestFeedItems.getOrNull(settledPage)
             ?.takeIf { it.id == settledItemId } ?: return@LaunchedEffect
         if (lastSettledId != null && lastSettledId != item.id) {
@@ -263,6 +297,19 @@ fun FeedPager(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
+        // Long-pull refresh at the newest page: the 160dp positional threshold
+        // (well past Material's default) is what separates this deliberate
+        // gesture from flicks between videos — a flick down at page 0 has no
+        // previous page to go to and never accumulates a slow 160dp overscroll.
+        // Mid-feed, pulling down pages toward newer items as before; reaching
+        // the top and continuing the pull is the refresh act.
+        val pullState = rememberPullToRefreshState(positionalThreshold = 160.dp)
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefreshRequest,
+            state = pullState,
+            modifier = Modifier.fillMaxSize(),
+        ) {
         VerticalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -292,6 +339,7 @@ fun FeedPager(
                 onShowChrome = onShowChrome,
                 onHideChrome = onHideChrome,
             )
+        }
         }
     }
 

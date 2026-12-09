@@ -484,6 +484,8 @@ fun LibraryScreen(
                         onToggleChrome = { if (!state.selecting) onChromeToggle() },
                         onShowChrome = onChromeShow,
                         onHideChrome = onChromeHide,
+                        isRefreshing = state.isRefreshing,
+                        onRefreshRequest = { if (!state.selecting) viewModel.refresh(userInitiated = true) },
                     )
                 }
                 }
