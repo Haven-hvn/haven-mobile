@@ -1,0 +1,1227 @@
+package haven.mobile.feature.watch
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import haven.mobile.core.design.HavenSpacing
+import haven.mobile.core.design.component.FavouriteButton
+import haven.mobile.core.design.component.KeyStatusChip
+import haven.mobile.core.design.component.MediaKindGlyph
+import haven.mobile.core.design.component.ShareButton
+import haven.mobile.core.design.component.durationLabel
+import haven.mobile.core.design.component.label
+import haven.mobile.core.design.component.rememberArtworkVisual
+import haven.mobile.core.design.component.summaryLine
+import haven.mobile.core.domain.MediaItem
+import haven.mobile.core.domain.MediaKind
+import haven.mobile.core.domain.artworkFileFor
+import haven.mobile.core.domain.captionLine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * The full-screen vertical feed page area: one media item per screen, swipe up/down to
+ * move between items newest-first, video and audio autoplay (with sound) when their page
+ * settles.
+ *
+ * One shared [WatchViewModel] drives every page — playback, staging and the now-playing
+ * session are singletons in the service, so per-page ViewModels would only fight over
+ * them. The settled page opens its item (`open` + `prepare`, the viewer's own calls) and
+ * hosts the live stage; neighbouring pages render poster/metadata only, which is also
+ * what keeps a swipe from staging a storm of items nobody landed on. Autoplay stops at
+ * exactly the honest boundary the viewer stops at: an item whose gate/epoch unlock is not
+ * yet cached settles on its poster with the one-time sign-to-open disclosure in the
+ * details sheet — never a cold wallet popup per swipe. Once that bucket is signed (v3/v4
+ * epoch unlocks are durable, see `EpochKeyStore`), every sibling page autoplays.
+ *
+ * The list is snapshotted on entry: opening an item marks it seen, and the hide-seen
+ * filter would otherwise pull the page out from under the reader mid-swipe. The snapshot
+ * refreshes only when the caller's filter signature changes ([snapshotKey]) or a refresh
+ * grows the catalogue, keeping the settled item in place either way.
+ *
+ * Locked pages receive only the media kind (see [LockedFeedPage]) — the type-only rule
+ * holds by construction, exactly as on the card it replaces. Selection (batch
+ * unlock/download) rides the same pages: tap toggles, long-press checks.
+ */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun FeedPager(
+    items: List<MediaItem>,
+    snapshotKey: String,
+    selecting: Boolean,
+    selectedIds: Set<String>,
+    keyReadyIds: Set<String>,
+    onToggleSelection: (String) -> Unit,
+    onCheckItem: (String) -> Unit,
+    onTrade: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: WatchViewModel = hiltViewModel(),
+) {
+    val watchState by viewModel.uiState.collectAsState()
+    val chapters by viewModel.chapters.collectAsState()
+    val diagnostics by viewModel.diagnostics.collectAsState()
+    val shuffleMode by viewModel.shuffleMode.collectAsState()
+    val playQueue by viewModel.playQueue.collectAsState()
+    val walletAddress by viewModel.walletSession.address.collectAsState()
+    val serviceController by rememberServiceController()
+    var detailsItem by remember { mutableStateOf<MediaItem?>(null) }
+
+    var feedItems by remember { mutableStateOf(items) }
+    var lastSnapshotKey by remember { mutableStateOf(snapshotKey) }
+    val pagerState = rememberPagerState(pageCount = { feedItems.size })
+
+    LaunchedEffect(items, snapshotKey) {
+        val keyChanged = snapshotKey != lastSnapshotKey
+        val grew = items.size > feedItems.size
+        if (keyChanged || grew || feedItems.isEmpty()) {
+            val keepId = feedItems.getOrNull(pagerState.settledPage)?.id
+            feedItems = items
+            lastSnapshotKey = snapshotKey
+            val index = items.indexOfFirst { it.id == keepId }
+            if (index >= 0 && index != pagerState.settledPage) pagerState.scrollToPage(index)
+        }
+    }
+
+    var settledPage by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { settledPage = it }
+    }
+
+    var lastSettledId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(settledPage, feedItems) {
+        val item = feedItems.getOrNull(settledPage) ?: return@LaunchedEffect
+        if (lastSettledId != null && lastSettledId != item.id) {
+            // Leaving a page pauses whatever it started: the previous item's surface is
+            // gone, and its audio playing over the new page would be nobody's intent.
+            serviceController?.pause()
+            detailsItem = null
+        }
+        lastSettledId = item.id
+        if (item.feedLocked) return@LaunchedEffect
+        viewModel.open(item.id)
+        if (selecting || item.isFeedPumpPage()) return@LaunchedEffect
+        viewModel.prepare(item)
+    }
+
+    val ready = watchState as? WatchUiState.Ready
+
+    Box(modifier = modifier.fillMaxSize()) {
+        VerticalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = 1,
+        ) { index ->
+            val item = feedItems[index]
+            val itemReady = ready?.takeIf { it.item.id == item.id }
+            FeedPage(
+                item = item,
+                ready = itemReady,
+                isSettled = index == settledPage,
+                selecting = selecting,
+                selected = item.id in selectedIds,
+                keyReady = item.id in keyReadyIds,
+                chapters = chapters,
+                diagnostics = diagnostics,
+                walletAddress = walletAddress,
+                shuffleMode = shuffleMode,
+                playQueue = playQueue,
+                viewModel = viewModel,
+                onToggleSelection = onToggleSelection,
+                onCheckItem = onCheckItem,
+                onTrade = onTrade,
+                onOpenDetails = { detailsItem = it },
+            )
+        }
+    }
+
+    detailsItem?.let { sheetItem ->
+        val sheetReady = ready?.takeIf { it.item.id == sheetItem.id }
+        ModalBottomSheet(
+            onDismissRequest = { detailsItem = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            FeedDetailsSheet(
+                media = sheetReady?.item ?: sheetItem,
+                ready = sheetReady,
+                chapters = chapters,
+                diagnostics = diagnostics,
+                walletAddress = walletAddress,
+                shuffleMode = shuffleMode,
+                playQueue = playQueue,
+                viewModel = viewModel,
+                onClose = { detailsItem = null },
+            )
+        }
+    }
+}
+
+/**
+ * Legacy (non-sealed) drip gates never unlock in-app: the pump sheet is the whole
+ * experience, mirroring the viewer's own predicate. Sealed v4 premieres that are still
+ * below target surface through [ContentState.LockedDrip] after `prepare` instead.
+ */
+private fun MediaItem.isFeedPumpPage(): Boolean =
+    !feedLocked && dripPump()?.let { !it.unlockable } == true
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FeedPage(
+    item: MediaItem,
+    ready: WatchUiState.Ready?,
+    isSettled: Boolean,
+    selecting: Boolean,
+    selected: Boolean,
+    keyReady: Boolean,
+    chapters: List<AudioChapter>,
+    diagnostics: List<String>,
+    walletAddress: String?,
+    shuffleMode: WatchViewModel.ShuffleMode,
+    playQueue: List<QueueTrack>,
+    viewModel: WatchViewModel,
+    onToggleSelection: (String) -> Unit,
+    onCheckItem: (String) -> Unit,
+    onTrade: (MediaItem) -> Unit,
+    onOpenDetails: (MediaItem) -> Unit,
+) {
+    val context = LocalContext.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+            .combinedClickable(
+                onClick = {
+                    when {
+                        selecting && !item.feedLocked -> onToggleSelection(item.id)
+                        !item.feedLocked && item.kind != MediaKind.VIDEO &&
+                            item.kind != MediaKind.AUDIO -> onOpenDetails(item)
+                        else -> Unit
+                    }
+                },
+                onLongClick = { if (!item.feedLocked) onCheckItem(item.id) },
+            ),
+    ) {
+        if (item.feedLocked) {
+            LockedFeedPage(
+                kind = item.kind,
+                onTrade = if (selecting) null else ({ onTrade(item) }),
+            )
+            return@Box
+        }
+
+        val content = if (isSettled) ready?.content else null
+        val effectiveKind = (content as? ContentState.Ready)?.presentationKind ?: item.kind
+        val liveAudio = content is ContentState.Streaming && item.kind == MediaKind.AUDIO ||
+            content is ContentState.Ready && effectiveKind == MediaKind.AUDIO
+        val liveVideo = content is ContentState.Streaming && item.kind == MediaKind.VIDEO ||
+            content is ContentState.Ready && effectiveKind == MediaKind.VIDEO
+
+        FeedPoster(item)
+
+        if (isSettled && ready != null && content != null) {
+            when (content) {
+                is ContentState.Ready -> when (effectiveKind) {
+                    MediaKind.VIDEO -> FeedVideoStage(file = content.file)
+                    MediaKind.AUDIO -> FeedAudioStage(
+                        item = ready.item,
+                        file = content.file,
+                        streamUri = null,
+                        chapters = chapters,
+                        playQueue = playQueue,
+                    )
+                    MediaKind.IMAGE -> FeedImageStage(item = ready.item, file = content.file)
+                    MediaKind.DOCUMENT -> FeedDocumentStage(file = content.file)
+                    MediaKind.FILE -> Unit // the poster + details sheet carry this kind
+                }
+                is ContentState.Streaming -> when (item.kind) {
+                    MediaKind.AUDIO -> FeedAudioStage(
+                        item = ready.item,
+                        file = null,
+                        streamUri = content.uri,
+                        chapters = chapters,
+                        playQueue = emptyList(),
+                    )
+                    else -> FeedVideoStage(streamUri = content.uri)
+                }
+                else -> Unit // poster + state affordance below
+            }
+
+            when (content) {
+                is ContentState.NeedsSignature -> Box(
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    Button(onClick = { onOpenDetails(item) }) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(HavenSpacing.sm))
+                        Text("Sign to open")
+                    }
+                }
+                is ContentState.Working -> Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(HavenSpacing.sm))
+                        Text(
+                            text = content.stage.label +
+                                (content.progress?.let { " ${(it * 100).toInt()}%" } ?: ""),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                        )
+                    }
+                }
+                ContentState.Idle -> if (item.kind != MediaKind.FILE) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                            .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
+                    ) {
+                        Text(
+                            text = "Preparing\u2026",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                        )
+                    }
+                }
+                is ContentState.LockedDrip -> Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(HavenSpacing.gutter),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Premiere not reached yet",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                    )
+                    Spacer(Modifier.height(HavenSpacing.sm))
+                    Button(onClick = { onOpenDetails(item) }) { Text("View premiere") }
+                }
+                is ContentState.Failed -> Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(HavenSpacing.gutter),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = content.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(HavenSpacing.sm))
+                    OutlinedButton(onClick = { viewModel.retry(item) }) { Text("Try again") }
+                }
+                else -> Unit
+            }
+        }
+
+        if (item.isFeedPumpPage()) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(HavenSpacing.gutter),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "Premiere",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                )
+                Spacer(Modifier.height(HavenSpacing.sm))
+                Button(onClick = { onOpenDetails(item) }) { Text("View premiere") }
+            }
+        }
+
+        if (selecting) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(HavenSpacing.md),
+                shape = MaterialTheme.shapes.large,
+                color = Color.Black.copy(alpha = 0.32f),
+            ) {
+                Checkbox(checked = selected, onCheckedChange = null)
+            }
+        } else {
+            FeedMetaOverlay(
+                item = ready?.item ?: item,
+                showText = !liveAudio,
+                bottomInset = if (liveVideo) 76.dp else HavenSpacing.lg,
+            )
+            FeedRail(
+                item = ready?.item ?: item,
+                onToggleFavourite = { viewModel.toggleFavourite(item) },
+                onShare = { shareMedia(context, item) },
+                onComments = { onOpenDetails(item) },
+                onDetails = { onOpenDetails(item) },
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
+            if (keyReady) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(HavenSpacing.md),
+                ) {
+                    KeyStatusChip(compact = true)
+                }
+            }
+        }
+    }
+}
+
+/** Poster under the live stage, and the whole page for neighbours still being swiped to. */
+@Composable
+private fun FeedPoster(item: MediaItem) {
+    val context = LocalContext.current
+    val artworkFile = remember(item.id) { artworkFileFor(context.cacheDir, item.id) }
+    val visual = rememberArtworkVisual(artworkFile, POSTER_ARTWORK_PX)
+    val art = visual?.bitmap
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        if (art != null) {
+            Image(
+                bitmap = art.asImageBitmap(),
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                MediaKindGlyph(kind = item.kind, size = 96.dp)
+            }
+        }
+    }
+}
+
+/**
+ * The locked page, by construction: the only input is the media kind — lock emblem,
+ * type label, and the Trade pill that takes the reader to buying the gate asset. No
+ * title, owner, artwork or time exists here to leak, in semantics or on screen.
+ */
+@Composable
+private fun LockedFeedPage(kind: MediaKind, onTrade: (() -> Unit)?) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(420.dp)
+                .background(
+                    Brush.radialGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            Color.Transparent,
+                        ),
+                    ),
+                    CircleShape,
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(HavenSpacing.md),
+        ) {
+            Surface(
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = "Locked ${kind.label()}"
+                },
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.36f)),
+            ) {
+                Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+            Text(
+                text = kind.label().uppercase(),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                letterSpacing = 2.sp,
+            )
+            if (onTrade != null) {
+                Spacer(Modifier.height(HavenSpacing.sm))
+                OutlinedButton(
+                    onClick = onTrade,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    ),
+                    modifier = Modifier
+                        .height(HavenSpacing.touchTarget)
+                        .width(148.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Inventory2,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(HavenSpacing.sm))
+                    Text("Trade")
+                }
+            }
+        }
+    }
+}
+
+/** Bottom scrim, title and the one-line facts (`Video · 4:07 · 12 MB · 2d ago`). */
+@Composable
+private fun FeedMetaOverlay(item: MediaItem, showText: Boolean, bottomInset: androidx.compose.ui.unit.Dp) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.45f)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)),
+                    ),
+                ),
+        )
+        if (showText) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = HavenSpacing.gutter, end = 76.dp, bottom = bottomInset),
+                verticalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    item.durationLabel()?.let { duration ->
+                        Surface(
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = Color.Black.copy(alpha = 0.68f),
+                            border = BorderStroke(
+                                HavenSpacing.hairline,
+                                Color.White.copy(alpha = 0.14f),
+                            ),
+                        ) {
+                            Text(
+                                text = duration,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(
+                                    horizontal = HavenSpacing.sm,
+                                    vertical = HavenSpacing.xxs,
+                                ),
+                            )
+                        }
+                        Spacer(Modifier.width(HavenSpacing.sm))
+                    }
+                    Text(
+                        text = item.summaryLine(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedRail(
+    item: MediaItem,
+    onToggleFavourite: () -> Unit,
+    onShare: () -> Unit,
+    onComments: () -> Unit,
+    onDetails: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(end = HavenSpacing.sm, bottom = HavenSpacing.lg),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(HavenSpacing.md),
+    ) {
+        RailItem(label = "Save") {
+            FavouriteButton(isFavourite = item.isFavourite, onToggle = onToggleFavourite)
+        }
+        RailItem(label = "Comments") {
+            RailIconButton(contentDescription = "Comments", onClick = onComments) {
+                Icon(
+                    imageVector = Icons.Outlined.ChatBubbleOutline,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        RailItem(label = "Share") {
+            ShareButton(onClick = onShare)
+        }
+        RailItem(label = "Details") {
+            RailIconButton(contentDescription = "Details", onClick = onDetails) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RailItem(label: String, content: @Composable () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(HavenSpacing.xxs),
+    ) {
+        content()
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.8f),
+        )
+    }
+}
+
+@Composable
+private fun RailIconButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(40.dp)
+            .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large)
+            .semantics { contentDescription = contentDescription },
+    ) {
+        icon()
+    }
+}
+
+/**
+ * Full-bleed video with Compose-owned chrome. The stock `PlayerView` controller cannot
+ * be used here: touches starting on its surface are consumed by the native view, so the
+ * pager's vertical drag would never fire. A Compose tap surface above the surface owns
+ * play/pause, and a slim seekbar sits at the bottom edge — the pager's drag works from
+ * anywhere, including mid-video.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null) {
+    val controller by if (streamUri != null) {
+        rememberPlaybackController(streamUri = streamUri)
+    } else {
+        rememberPlaybackController(file = checkNotNull(file) { "FeedVideoStage needs a file or a stream URI" })
+    }
+    EnablePictureInPicture(player = controller, enabled = true)
+    // A revisit reconnects to the service player already holding this item; resuming is
+    // the feed's contract (the viewer relied on never having paused).
+    LaunchedEffect(controller) { controller?.play() }
+
+    val progress = rememberPlaybackProgress(controller)
+    val isPlaying = rememberIsPlaying(controller)
+    var showChrome by remember { mutableStateOf(true) }
+    var scrubFraction by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(isPlaying, showChrome) {
+        if (isPlaying && showChrome) {
+            delay(CHROME_HIDE_MS)
+            showChrome = false
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
+        val player = controller
+        if (player == null) {
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(24.dp),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        } else {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    }
+                },
+                update = { view -> view.player = player },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(controller) {
+                    detectTapGestures(onTap = {
+                        val pl = controller ?: return@detectTapGestures
+                        if (pl.isPlaying) pl.pause() else pl.play()
+                        showChrome = true
+                    })
+                },
+        )
+
+        if (player != null && progress.isBuffering) {
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(24.dp),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+
+        if (player != null && !isPlaying) {
+            IconButton(
+                onClick = { player.play(); showChrome = true },
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(64.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Play",
+                    tint = Color.White,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+        }
+
+        if (player != null && (showChrome || !isPlaying)) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = HavenSpacing.gutter),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = formatPlaybackTime(progress.positionMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = formatPlaybackTime(progress.durationMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.75f),
+                    )
+                }
+                val fraction = progressFraction(progress.positionMs, progress.durationMs)
+                Slider(
+                    value = scrubFraction ?: fraction,
+                    onValueChange = { scrubFraction = it },
+                    onValueChangeFinished = {
+                        scrubFraction?.let { f ->
+                            player.seekTo((f * progress.durationMs).toLong())
+                        }
+                        scrubFraction = null
+                    },
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = HavenSpacing.xs),
+                )
+            }
+        }
+    }
+}
+
+/** Audio page: the viewer's own now-playing surface, full-bleed, plus the chapter chip. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun FeedAudioStage(
+    item: MediaItem,
+    file: File?,
+    streamUri: Uri?,
+    chapters: List<AudioChapter>,
+    playQueue: List<QueueTrack>,
+) {
+    val controller by rememberPlaybackController(file = file, queue = playQueue, streamUri = streamUri)
+    LaunchedEffect(controller, playQueue) {
+        val c = controller ?: return@LaunchedEffect
+        if (playQueue.isNotEmpty()) ensurePlayQueue(c, playQueue)
+    }
+    LaunchedEffect(controller) { controller?.play() }
+
+    val progress = rememberPlaybackProgress(controller)
+    val isPlaying = rememberIsPlaying(controller)
+    val wave = remember(item.id) { waveformBuckets(item.id) }
+    val context = LocalContext.current
+    val artworkFile = remember(item.id) { artworkFileFor(context.cacheDir, item.id) }
+    val currentChapter = controller?.let { c ->
+        playQueue.getOrNull(c.currentMediaItemIndex)?.chapterIndex?.takeIf { it >= 0 }
+    } ?: chapterIndexAt(chapters, progress.positionMs)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AudioPlayerScreen(
+            media = item,
+            controller = controller,
+            progress = progress,
+            isPlaying = isPlaying,
+            isBuffering = progress.isBuffering,
+            wave = wave,
+            artworkFile = artworkFile,
+            onSeek = { ms -> controller?.seekTo(ms) },
+            onSkipPrevious = {
+                val c = controller
+                if (c != null && playQueue.isNotEmpty() && c.hasPreviousMediaItem()) {
+                    c.seekToPreviousMediaItem()
+                } else {
+                    c?.seekTo(0L)
+                }
+            },
+            onSkipNext = {
+                val c = controller
+                if (c != null && playQueue.isNotEmpty() && c.hasNextMediaItem()) {
+                    c.seekToNextMediaItem()
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        chapters.getOrNull(currentChapter)?.let { chapter ->
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = HavenSpacing.gutter, bottom = 96.dp),
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.55f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    )
+                    Spacer(Modifier.width(HavenSpacing.sm))
+                    Text(
+                        text = chapter.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Image page: the staged photo downsampled to the screen, full-bleed. */
+@Composable
+private fun FeedImageStage(item: MediaItem, file: File) {
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val targetWidthPx = remember(configuration.screenWidthDp) {
+        with(density) { configuration.screenWidthDp.dp.roundToPx() }
+    }
+    val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath, targetWidthPx) {
+        value = withContext(Dispatchers.Default) { decodeDownsampled(file, targetWidthPx) }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+        contentAlignment = Alignment.Center,
+    ) {
+        val decoded = bitmap
+        if (decoded == null) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp))
+        } else {
+            Image(
+                bitmap = decoded.asImageBitmap(),
+                contentDescription = item.title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** Document page: the first rendered page as the poster; the sheet hosts the full viewer. */
+@Composable
+private fun FeedDocumentStage(file: File) {
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val pageWidthPx = remember(configuration.screenWidthDp) {
+        with(density) { (configuration.screenWidthDp.dp - HavenSpacing.gutter * 2).roundToPx() }
+            .coerceAtLeast(320)
+    }
+    val document = remember(file.absolutePath) { PdfDocument.open(file) }
+    DisposableEffect(document) {
+        onDispose { document.getOrNull()?.close() }
+    }
+    val opened = document.getOrNull()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        if (opened == null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+            }
+        } else {
+            val page by produceState<Bitmap?>(
+                initialValue = null,
+                file.absolutePath,
+                pageWidthPx,
+            ) {
+                value = withContext(Dispatchers.Default) { opened.renderPage(0, pageWidthPx) }
+            }
+            val rendered = page
+            if (rendered == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f / 1.414f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                }
+            } else {
+                Image(
+                    bitmap = rendered.asImageBitmap(),
+                    contentDescription = "First page",
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The details sheet: everything the viewer used to carry below the media — provenance,
+ * chapters, read-only comments — plus the states that have no page of their own
+ * (signature disclosure, pump sheet, file export, full document). Playback itself stays
+ * on the page behind the sheet.
+ */
+@Composable
+private fun FeedDetailsSheet(
+    media: MediaItem,
+    ready: WatchUiState.Ready?,
+    chapters: List<AudioChapter>,
+    diagnostics: List<String>,
+    walletAddress: String?,
+    shuffleMode: WatchViewModel.ShuffleMode,
+    playQueue: List<QueueTrack>,
+    viewModel: WatchViewModel,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val content = ready?.content
+    val pumpFacts = media.dripPump(current = (content as? ContentState.LockedDrip)?.actual)
+    val isPump = !media.feedLocked && pumpFacts != null && !pumpFacts.unlockable
+    val effectiveKind = (content as? ContentState.Ready)?.presentationKind ?: media.kind
+
+    when {
+        isPump || content is ContentState.LockedDrip -> {
+            if (pumpFacts != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 640.dp),
+                ) {
+                    DripPumpScreen(
+                        media = media,
+                        pump = pumpFacts,
+                        onRetry = if (media.feedLocked) null else ({ viewModel.retry(media) }),
+                        wallet = viewModel.walletSession,
+                        walletAddress = walletAddress,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                Text(
+                    text = "Not unlocked yet",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(HavenSpacing.xl),
+                )
+            }
+        }
+
+        content is ContentState.NeedsSignature -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp),
+        ) {
+            SignatureDisclosure(
+                media = media,
+                gateHeld = content.gateHeld,
+                walletAddress = walletAddress,
+                onUnlock = { viewModel.unlock(media) },
+                onCancel = onClose,
+            )
+        }
+
+        media.kind == MediaKind.FILE && (content == null || content is ContentState.Idle) -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp),
+        ) {
+            FileViewer(
+                media = media,
+                staged = null,
+                viewModel = viewModel,
+                walletAddress = walletAddress,
+                diagnostics = diagnostics,
+            )
+        }
+
+        content is ContentState.Ready && effectiveKind == MediaKind.FILE -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp),
+        ) {
+            FileViewer(
+                media = media,
+                staged = content.file,
+                viewModel = viewModel,
+                walletAddress = walletAddress,
+                diagnostics = diagnostics,
+            )
+        }
+
+        content is ContentState.Ready && effectiveKind == MediaKind.DOCUMENT -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp),
+        ) {
+            DocumentViewer(
+                media = media,
+                file = content.file,
+                walletAddress = walletAddress,
+                diagnostics = diagnostics,
+                onToggleFavourite = { viewModel.toggleFavourite(media) },
+                onShare = { shareMedia(context, media) },
+            )
+        }
+
+        else -> Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
+        ) {
+            Text(
+                text = media.title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(HavenSpacing.xs))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.VerifiedUser,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(HavenSpacing.sm))
+                Text(
+                    text = if (content is ContentState.Ready || content is ContentState.Streaming) {
+                        "Decrypted on-device \u00b7 ${shortAddress(media.owner)}"
+                    } else {
+                        media.captionLine(walletAddress)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            val isAudio = effectiveKind == MediaKind.AUDIO || media.kind == MediaKind.AUDIO
+            if (isAudio && (content is ContentState.Ready || content is ContentState.Streaming)) {
+                Spacer(Modifier.height(HavenSpacing.md))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { viewModel.toggleAlbumShuffle() }) {
+                        Text(
+                            if (shuffleMode == WatchViewModel.ShuffleMode.ALBUM) {
+                                "Album shuffle: on"
+                            } else {
+                                "Shuffle album"
+                            },
+                        )
+                    }
+                    Spacer(Modifier.width(HavenSpacing.sm))
+                    OutlinedButton(onClick = { viewModel.startGlobalShuffle() }) {
+                        Text(
+                            if (shuffleMode == WatchViewModel.ShuffleMode.GLOBAL) {
+                                "Global shuffle: on"
+                            } else {
+                                "Shuffle all"
+                            },
+                        )
+                    }
+                }
+                if (chapters.isNotEmpty()) {
+                    val serviceController by rememberServiceController()
+                    val sheetProgress = rememberPlaybackProgress(serviceController)
+                    val currentChapter = serviceController?.let { c ->
+                        playQueue.getOrNull(c.currentMediaItemIndex)?.chapterIndex?.takeIf { it >= 0 }
+                    } ?: chapterIndexAt(chapters, sheetProgress.positionMs)
+                    ChapterList(
+                        chapters = chapters,
+                        currentIndex = currentChapter,
+                        onSeek = { startMs ->
+                            val c = serviceController
+                            val queueIndex = playQueue.indexOfFirst {
+                                it.albumId == media.id && it.startMs == startMs
+                            }
+                            if (c != null && playQueue.isNotEmpty() && queueIndex >= 0) {
+                                c.seekTo(queueIndex, 0L)
+                            } else {
+                                c?.seekTo(startMs)
+                            }
+                        },
+                    )
+                }
+            }
+
+            MediaMeta(
+                media = media,
+                walletAddress = walletAddress,
+                diagnostics = diagnostics,
+                onToggleFavourite = { viewModel.toggleFavourite(media) },
+                onShare = { shareMedia(context, media) },
+            )
+
+            if ((content is ContentState.Ready || content is ContentState.Streaming) && ready != null) {
+                CommentsSection(comments = ready.comments)
+            }
+        }
+    }
+}
+
+private const val POSTER_ARTWORK_PX = 1024
+private const val CHROME_HIDE_MS = 2_500L

@@ -34,6 +34,7 @@ import haven.mobile.core.haven.aol.HavenAol
 import haven.mobile.core.wallet.WalletSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -188,6 +189,16 @@ class WatchViewModel @Inject constructor(
     @Volatile private var currentFile: File? = null
 
     /**
+     * The in-flight [stage] run started by [prepare]/[unlock], if any. [open] cancels it:
+     * the full-screen feed opens a new item on every page settle, and a superseded item's
+     * staging must not keep racing the newly settled page to a stop — still less publish
+     * its file/state over the new page (see the item guards in `markReady` and the
+     * streaming branch, which cover the launches this job does not own, such as the
+     * background audio materialization and SAF export).
+     */
+    private var stageJob: Job? = null
+
+    /**
      * In-app diagnostics trail: every pipeline transition, newest last, capped.
      * Rendered under the failure screen so a report needs no adb — logcat
      * gets the same lines via [logStage].
@@ -246,6 +257,8 @@ class WatchViewModel @Inject constructor(
     /** Called once per screen entry; also refreshes the entity from Arkiv in the background. */
     fun open(id: String) {
         if (itemId.value == id) return
+        stageJob?.cancel()
+        stageJob = null
         itemId.value = id
         content.value = ContentState.Idle
         _chapters.value = emptyList()
@@ -283,7 +296,7 @@ class WatchViewModel @Inject constructor(
         ) {
             return
         }
-        viewModelScope.launch {
+        stageJob = viewModelScope.launch {
             if (media.feedLocked) {
                 // Backstop for the uiState mapping above: never stage, sign for, or
                 // disclose anything about an item this wallet cannot open.
@@ -380,7 +393,7 @@ class WatchViewModel @Inject constructor(
     /** Explicit consent from the disclosure — the only path that may pop the wallet. */
     fun unlock(media: MediaItem) {
         if (content.value !is ContentState.NeedsSignature) return
-        viewModelScope.launch { stage(media, allowStreaming = true) }
+        stageJob = viewModelScope.launch { stage(media, allowStreaming = true) }
     }
 
     /** Staged file, unlocked store, or session gate key — any hit means no signature needed. */
@@ -465,6 +478,11 @@ class WatchViewModel @Inject constructor(
             !havenCache.exists(piece.pieceCid)
         ) {
             tryFeeStream(media, piece, contentKey)?.let { uri ->
+                // The reader may have swiped on while the envelope opened (feed paging
+                // opens a new item per settle): the stream is registered and stays
+                // playable by URI, but nothing about it may publish over the page that
+                // is now settled.
+                if (itemId.value != media.id) return Result.success(STREAMING_PLACEHOLDER_FILE)
                 // No staged file backs this item: stream-only state for queue/shuffle
                 // tools (toggleAlbumShuffle no-ops on a null file), chapters/artwork
                 // arrive later from the verified piece.
@@ -654,6 +672,11 @@ class WatchViewModel @Inject constructor(
         AlbumTracks(media.id, media.title, file.absolutePath, chapters)
 
     private suspend fun markReady(media: MediaItem, file: File): Result<File> {
+        // A superseded open (feed paging settled elsewhere, background audio
+        // materialization finishing after a swipe): the file is staged and cached for
+        // the next visit, but chapters/queue/now-playing/seen and the Ready state all
+        // belong to the item the reader is actually on now.
+        if (itemId.value != media.id) return Result.success(file)
         currentMedia = media
         currentFile = file
         // Presentation kind: the catalogue kind wins whenever it identified the item.
@@ -892,6 +915,10 @@ class WatchViewModel @Inject constructor(
             (if (keepUnlocked) unlockedStore.write(piece.pieceCid, plaintext)
             else plaintextSpool.write(piece.pieceCid, plaintext)).getOrNull()
         } ?: return
+        // The reader swiped on while the verified piece materialized: the file is
+        // cached for the next visit, but its chapters/artwork must not publish over
+        // the settled page (same guard as `markReady`).
+        if (itemId.value != media.id) return
         _chapters.value = resolveChapters(media, file)
         val artwork = extractEmbeddedArtwork(file, artworkFileFor(appContext.cacheDir, media.id))
         nowPlaying.open(

@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -344,7 +345,15 @@ fun WatchScreen(
                     // streaming), only where the refresh found comments. Writing discussion is
                     // a later product decision, not an accident of this section.
                     if (state.content is ContentState.Ready || state.content is ContentState.Streaming) {
-                        CommentsSection(comments = state.comments)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 240.dp)
+                                .padding(horizontal = HavenSpacing.gutter)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            CommentsSection(comments = state.comments)
+                        }
                     }
                 }
             }
@@ -362,49 +371,71 @@ fun WatchScreen(
  * Capped-height scroll of its own: the viewer above keeps its full-screen scroll.
  */
 @Composable
-private fun CommentsSection(comments: List<BoardComment>) {
+internal fun CommentsSection(comments: List<BoardComment>) {
     if (comments.isEmpty()) return
     val keys = comments.map { it.key }.toSet()
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 240.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
+            .padding(vertical = HavenSpacing.md),
     ) {
-        Text(
-            text = "Comments",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Comments",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            // The tag states the contract instead of letting an absent composer look broken:
+            // discussion is read-only in this app, by product decision.
+            Surface(
+                shape = MaterialTheme.shapes.extraSmall,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(HavenSpacing.hairline, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Text(
+                    text = "Read-only",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.xxs),
+                )
+            }
+        }
         Spacer(Modifier.height(HavenSpacing.sm))
         comments.forEach { comment ->
             val isReply = comment.parentRef != null && comment.parentRef in keys
-            Column(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = if (isReply) 16.dp else 0.dp, bottom = HavenSpacing.sm),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(HavenSpacing.hairline, MaterialTheme.colorScheme.outlineVariant),
             ) {
-                Text(
-                    text = shortAddress(comment.author),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = comment.text ?: when {
-                        comment.sealed -> "Sealed to members"
-                        comment.hasMedia -> "Media attachment"
-                        else -> "(no text)"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (comment.text != null && comment.hasMedia) {
+                Column(modifier = Modifier.padding(HavenSpacing.md)) {
                     Text(
-                        text = "Media attachment",
+                        text = shortAddress(comment.author),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(HavenSpacing.xxs))
+                    Text(
+                        text = comment.text ?: when {
+                            comment.sealed -> "Sealed to members"
+                            comment.hasMedia -> "Media attachment"
+                            else -> "(no text)"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (comment.text != null && comment.hasMedia) {
+                        Spacer(Modifier.height(HavenSpacing.xxs))
+                        Text(
+                            text = "Media attachment",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -620,7 +651,7 @@ private fun AudioViewer(
  * service player, so the list steers the same playback the mini bar mirrors.
  */
 @Composable
-private fun ChapterList(
+internal fun ChapterList(
     chapters: List<AudioChapter>,
     currentIndex: Int,
     onSeek: (Long) -> Unit,
@@ -632,7 +663,7 @@ private fun ChapterList(
     ) {
         Spacer(Modifier.height(HavenSpacing.md))
         Text(
-            text = "Tracks",
+            text = "Chapters",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -747,7 +778,7 @@ private fun ImageViewer(
 }
 
 /** Two-pass decode: measure, pick a power-of-two sample size, then decode at that size. */
-private fun decodeDownsampled(file: File, targetWidthPx: Int): Bitmap? {
+internal fun decodeDownsampled(file: File, targetWidthPx: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
     if (bounds.outWidth <= 0) return null
@@ -779,7 +810,7 @@ private fun decodeDownsampled(file: File, targetWidthPx: Int): Bitmap? {
  * in memory instead of linear in page count.
  */
 @Composable
-private fun DocumentViewer(
+internal fun DocumentViewer(
     media: MediaItem,
     file: File,
     walletAddress: String? = null,
@@ -887,7 +918,7 @@ private fun PdfPage(
  * block when the item's integrity check did not hold.
  */
 @Composable
-private fun FileViewer(
+internal fun FileViewer(
     media: MediaItem,
     staged: File?,
     viewModel: WatchViewModel,
@@ -1063,7 +1094,7 @@ private fun FileViewer(
  * Hands the item's dapp link (`/watch?v=<entityKey>`, see [shareUrl]) to the system
  * share sheet. A cancelled chooser is not an error worth surfacing.
  */
-private fun shareMedia(context: android.content.Context, media: MediaItem) {
+internal fun shareMedia(context: android.content.Context, media: MediaItem) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, media.shareUrl())
@@ -1074,7 +1105,7 @@ private fun shareMedia(context: android.content.Context, media: MediaItem) {
 }
 
 @Composable
-private fun MediaMeta(
+internal fun MediaMeta(
     media: MediaItem,
     inset: Boolean = true,
     walletAddress: String? = null,
@@ -1332,7 +1363,7 @@ private fun UnavailableAutoReturn(
  * blind-signing habit this screen exists to prevent.
  */
 @Composable
-private fun SignatureDisclosure(
+internal fun SignatureDisclosure(
     media: MediaItem,
     gateHeld: Boolean?,
     walletAddress: String?,

@@ -20,6 +20,9 @@ dependencies {
     implementation(project(":core-cache"))
     implementation(project(":core-wallet"))
     implementation(project(":feature-identity"))
+    // The full-screen feed pages (staging, streaming, players, details sheet) live with
+    // the viewer pipeline they reuse; the library owns the catalogue and chrome around them.
+    implementation(project(":feature-watch"))
     implementation(libs.androidx.compose.navigation)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.hilt.navigation)

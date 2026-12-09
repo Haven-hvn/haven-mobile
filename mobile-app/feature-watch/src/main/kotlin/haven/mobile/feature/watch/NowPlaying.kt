@@ -55,7 +55,15 @@ class NowPlayingRepository @Inject constructor() {
 fun shouldShowMiniPlayer(track: NowPlayingTrack?, currentRoute: String?): Boolean {
     if (track == null) return false
     if (currentRoute?.startsWith(WATCH_ROUTE_PREFIX) == true) return false
+    // The full-screen feed (library route) owns its own page player — transport, scrubber
+    // and now-playing title all live on the settled page — so a second mini bar over it
+    // would duplicate the controls and invite a collapse/expand fight. The bar returns
+    // on every other tab, where background audio is the thing being steered.
+    if (currentRoute == FEED_ROUTE) return false
     return true
 }
 
 private const val WATCH_ROUTE_PREFIX = "watch/"
+
+/** The library route pattern is also the full-screen feed; its pages carry their own player. */
+private const val FEED_ROUTE = "library"

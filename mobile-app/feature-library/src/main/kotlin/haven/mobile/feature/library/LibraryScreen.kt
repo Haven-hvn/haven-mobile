@@ -1,10 +1,8 @@
 package haven.mobile.feature.library
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
@@ -23,6 +19,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.LibraryAddCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SearchOff
@@ -40,17 +37,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -64,34 +60,34 @@ import haven.mobile.core.design.component.ErrorState
 import haven.mobile.core.design.component.HavenSearchField
 import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.LibrarySkeleton
-import haven.mobile.core.design.component.LockedMediaCard
-import haven.mobile.core.design.component.MediaCard
 import haven.mobile.core.domain.FEED_LAUNCH_QUERY_KEY
 import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.WATCH_UNAVAILABLE_NOTICE_KEY
 import haven.mobile.core.domain.WatchUnavailableNotice
-import haven.mobile.core.domain.artworkFileFor
-import haven.mobile.core.domain.shareUrl
 import haven.mobile.core.domain.signDisclosureBatchBody
 import haven.mobile.core.domain.UNAVAILABLE_NOTICE_MILLIS
 import haven.mobile.core.domain.unavailableReturnMessage
 import haven.mobile.feature.identity.IdentityChip
 import haven.mobile.feature.identity.IdentitySwitcherSheet
 import haven.mobile.feature.identity.IdentityViewModel
+import haven.mobile.feature.watch.FeedPager
 import kotlinx.coroutines.delay
 
 /**
  * The feed.
  *
- * One sequential scroll of the whole catalogue, newest first. The wallet's holdings
- * decide how much of an entry may be shown: unlocked entries render as full media cards,
- * locked entries as [LockedMediaCard] — media type only, no title or artwork, because
- * none of that is theirs to see until they hold the gate asset.
+ * The whole catalogue as a full-screen vertical pager, newest first: one media item
+ * fills the screen, swipe up/down moves between items, and the settled page autoplays
+ * (see `FeedPager` in feature-watch, which owns the pages, staging and players). The
+ * wallet's holdings decide how much of an entry may be shown: a locked entry is a
+ * type-only page — no title or artwork, because none of that is theirs to see until
+ * they hold the gate asset.
  *
- * Reads one stream (the Room mirror), so it behaves the same on a train as on wifi. The
- * header is fixed and only the feed scrolls, which is what keeps search and the kind
- * filters reachable in a catalogue of hundreds.
+ * Reads one stream (the Room mirror), so it behaves the same on a train as on wifi.
+ * Search and the kind filters sit behind the top bar's filter toggle, collapsed by
+ * default so the page gets the screen; an active filter re-expands the header so the
+ * narrowing is never invisible.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,6 +99,14 @@ fun LibraryScreen(
     val uiState by viewModel.uiState.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
     var showIdentitySwitcher by remember { mutableStateOf(false) }
+    var headerExpanded by rememberSaveable { mutableStateOf(false) }
+    val filtersActive = (uiState as? LibraryUiState.Ready)?.let { state ->
+        state.query.isNotBlank() || state.category != LibraryCategory.ALL ||
+            state.offlineOnly || state.favouritesOnly
+    } == true
+    LaunchedEffect(filtersActive) {
+        if (filtersActive) headerExpanded = true
+    }
     val unavailableNotice by viewModel.unavailableNotice.collectAsState()
     val currentEntry by navController.currentBackStackEntryAsState()
     val savedStateHandle = currentEntry?.savedStateHandle
@@ -133,7 +137,7 @@ fun LibraryScreen(
             },
             subtitle = (uiState as? LibraryUiState.Ready)?.let { state ->
                 when {
-                    selecting -> "Tick rows, then unlock or download them together."
+                    selecting -> "Tick pages, then unlock or download them together."
                     state.totalCount == 0 -> null
                     // Residency is the fact worth surfacing at a glance; the dapp badges it per row,
                     // and a phone benefits from the total too. A background sync is
@@ -158,6 +162,17 @@ fun LibraryScreen(
                             )
                         }
                     } else {
+                        IconButton(onClick = { headerExpanded = !headerExpanded }) {
+                            Icon(
+                                imageVector = Icons.Default.FilterList,
+                                contentDescription = "Toggle search and filters",
+                                tint = if (headerExpanded || filtersActive) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
                         IconButton(onClick = { viewModel.setSelecting(true) }) {
                             Icon(
                                 imageVector = Icons.Default.Checklist,
@@ -266,19 +281,21 @@ fun LibraryScreen(
                     RefreshErrorBanner(message = message, onDismiss = { viewModel.dismissRefreshError() })
                 }
 
-                LibraryHeader(
-                    query = state.query,
-                    counts = state.counts,
-                    selected = state.category,
-                    offlineOnly = state.offlineOnly,
-                    offlineCount = state.offlineCount,
-                    favouritesOnly = state.favouritesOnly,
-                    favouriteCount = state.favouriteCount,
-                    onQueryChange = viewModel::setQuery,
-                    onCategoryChange = viewModel::selectCategory,
-                    onToggleOffline = viewModel::toggleOfflineOnly,
-                    onToggleFavourites = viewModel::toggleFavouritesOnly,
-                )
+                if (headerExpanded) {
+                    LibraryHeader(
+                        query = state.query,
+                        counts = state.counts,
+                        selected = state.category,
+                        offlineOnly = state.offlineOnly,
+                        offlineCount = state.offlineCount,
+                        favouritesOnly = state.favouritesOnly,
+                        favouriteCount = state.favouriteCount,
+                        onQueryChange = viewModel::setQuery,
+                        onCategoryChange = viewModel::selectCategory,
+                        onToggleOffline = viewModel::toggleOfflineOnly,
+                        onToggleFavourites = viewModel::toggleFavouritesOnly,
+                    )
+                }
                 if (state.hiddenCount > 0) {
                     // Hidden items are out of the list, not gone: this is the way back.
                     TextButton(onClick = { viewModel.toggleShowHidden() }) {
@@ -292,15 +309,12 @@ fun LibraryScreen(
                     }
                 }
 
-                PullToRefreshBox(
-                    // isRefreshing is user-initiated only, so this rotating
-                    // indicator never appears for a background sync.
-                    isRefreshing = state.isRefreshing,
-                    onRefresh = { viewModel.refresh(userInitiated = true) },
-                    // Weight, not fillMaxSize: the selection action bar below needs
-                    // room in this Column, otherwise it is pushed off-screen.
-                    modifier = Modifier.weight(1f),
-                ) {
+                // The full-screen paging feed (see FeedPager). Pull-to-refresh goes with
+                // the list it served: a vertical pager owns the drag itself, so refresh
+                // is the top-bar button plus the silent background sync on entry/tab
+                // return. Weight, not fillMaxSize: the selection action bar below needs
+                // room in this Column, otherwise it is pushed off-screen.
+                Box(modifier = Modifier.weight(1f)) {
                 // Empty because the holdings-only setting hid every locked row.
                 val holdingsEmpty = state.onlyHeld && state.query.isBlank() &&
                     !state.offlineOnly && !state.favouritesOnly
@@ -357,48 +371,28 @@ fun LibraryScreen(
                         },
                     )
 
-                    else -> LazyColumn(
+                    else -> FeedPager(
+                        items = state.items,
+                        // The pager's snapshot refreshes when the filter signature
+                        // changes (or a refresh grows the catalogue); a seen item
+                        // leaving the filtered list mid-swipe must not move the page.
+                        snapshotKey = listOf(
+                            state.query,
+                            state.category.name,
+                            state.offlineOnly.toString(),
+                            state.favouritesOnly.toString(),
+                            state.showHidden.toString(),
+                            state.onlyHeld.toString(),
+                            state.feedMediaKinds.map { it.name }.sorted().joinToString(","),
+                        ).joinToString("|"),
+                        selecting = state.selecting,
+                        selectedIds = state.selectedIds,
+                        keyReadyIds = state.keyReadyIds,
+                        onToggleSelection = viewModel::toggleSelection,
+                        onCheckItem = viewModel::checkItem,
+                        onTrade = { navController.openTradingFor(it) },
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = HavenSpacing.gutter,
-                            end = HavenSpacing.gutter,
-                            top = HavenSpacing.md,
-                            bottom = HavenSpacing.xxl,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(HavenSpacing.md),
-                    ) {
-                        items(items = state.items, key = { it.id }) { item ->
-                            if (item.feedLocked) {
-                                // Type only — by construction there is no title to show.
-                                // The chest (in the heart's corner) is the one way out:
-                                // trading, where buying the gate asset unlocks this row.
-                                // It yields while selecting, like the heart does.
-                                LockedMediaCard(
-                                    kind = item.kind,
-                                    onUnlockClick = if (state.selecting) {
-                                        null
-                                    } else {
-                                        { navController.openTradingFor(item) }
-                                    },
-                                )
-                            } else {
-                                val context = LocalContext.current
-                                MediaCard(
-                                    item = item,
-                                    onClick = {
-                                        if (state.selecting) viewModel.toggleSelection(item.id)
-                                        else navController.navigate("watch/${item.id}")
-                                    },
-                                    onLongClick = { viewModel.checkItem(item.id) },
-                                    selected = if (state.selecting) item.id in state.selectedIds else null,
-                                    onToggleFavourite = { viewModel.toggleFavourite(item.id) },
-                                    onShareClick = { shareMediaItem(context, item) },
-                                    keyReady = item.id in state.keyReadyIds,
-                                    artworkFile = artworkFileFor(context.cacheDir, item.id),
-                                )
-                            }
-                        }
-                    }
+                    )
                 }
                 }
                 if (state.selecting) {
@@ -443,21 +437,6 @@ private fun NavController.openTradingFor(item: MediaItem) {
         }
 
         LockedUnlockTarget.Communities -> switchTab("collections")
-    }
-}
-
-/**
- * Hands the item's dapp link (`/watch?v=<entityKey>`, see [shareUrl]) to the system
- * share sheet — the same handoff Watch's share button makes. A cancelled chooser is
- * not an error worth surfacing.
- */
-private fun shareMediaItem(context: Context, item: MediaItem) {
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, item.shareUrl())
-    }
-    runCatching {
-        context.startActivity(Intent.createChooser(send, "Share"))
     }
 }
 

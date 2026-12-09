@@ -26,8 +26,12 @@ class NowPlayingTest {
     }
 
     @Test
+    fun `bar hides on the feed where the settled page owns the player`() {
+        assertFalse(shouldShowMiniPlayer(track, "library"))
+    }
+
+    @Test
     fun `bar shows on tab routes while something plays`() {
-        assertTrue(shouldShowMiniPlayer(track, "library"))
         assertTrue(shouldShowMiniPlayer(track, "community"))
         assertTrue(shouldShowMiniPlayer(track, "settings"))
         assertTrue(shouldShowMiniPlayer(track, null))
@@ -52,7 +56,7 @@ class NowPlayingTest {
         // Leaving the viewer collapses into the bar; nothing clears the track on the way out.
         val repository = NowPlayingRepository()
         repository.open(track)
-        assertTrue(shouldShowMiniPlayer(repository.track.value, "library"))
+        assertTrue(shouldShowMiniPlayer(repository.track.value, "settings"))
     }
 
     @Test
