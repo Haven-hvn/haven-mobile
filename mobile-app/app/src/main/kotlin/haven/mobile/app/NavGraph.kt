@@ -29,13 +29,27 @@ fun AppNavGraph(
     navController: NavHostController,
     startRoute: AppRoute = AppRoute.Onboarding,
     onConnected: () -> Unit = {},
+    // Library immersive chrome, owned by the shell (HavenApp) so the bottom
+    // sections bar can float over — and hide with — the feed.
+    libraryChromeVisible: Boolean = true,
+    onLibraryChromeToggle: () -> Unit = {},
+    onLibraryChromeShow: () -> Unit = {},
+    onLibraryChromeHide: () -> Unit = {},
+    onLibraryChromeEffectiveChange: (Boolean) -> Unit = {},
 ) {
     NavHost(
         navController = navController,
         startDestination = startRoute.route(),
     ) {
         onboardingRoute(navController = navController, onNavigate = onConnected)
-        libraryRoute(navController = navController)
+        libraryRoute(
+            navController = navController,
+            chromeVisible = libraryChromeVisible,
+            onChromeToggle = onLibraryChromeToggle,
+            onChromeShow = onLibraryChromeShow,
+            onChromeHide = onLibraryChromeHide,
+            onChromeEffectiveChange = onLibraryChromeEffectiveChange,
+        )
         collectionsRoute(navController = navController)
         watchRoute(navController = navController)
         communityRoute(navController = navController)

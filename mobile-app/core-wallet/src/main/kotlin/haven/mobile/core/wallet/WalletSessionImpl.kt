@@ -39,6 +39,9 @@ class WalletSessionImpl @Inject constructor(
     private val _address = MutableStateFlow<String?>(null)
     override val address: StateFlow<String?> = _address.asStateFlow()
 
+    private val _isRestored = MutableStateFlow(false)
+    override val isRestored: StateFlow<Boolean> = _isRestored.asStateFlow()
+
     private val _identities = MutableStateFlow<List<WalletIdentity>>(emptyList())
     override val identities: StateFlow<List<WalletIdentity>> = _identities.asStateFlow()
 
@@ -62,6 +65,7 @@ class WalletSessionImpl @Inject constructor(
         val identity = _identities.value.firstOrNull { IdentityAddress.same(it.address, address) }
         _address.value = identity?.address ?: address
         _activeIdentity.value = identity
+        _isRestored.value = true
         refreshLive()
         walletDataStore.saveIdentityState(IdentityState(_identities.value, _address.value))
     }
@@ -183,6 +187,10 @@ class WalletSessionImpl @Inject constructor(
                 }
             }
             diag("RESTORE: reconciled address=${_address.value ?: "null"} live=${_isLive.value}")
+            // Only now is a null address a real "no wallet" — until this line it
+            // meant "restore still running", and readers that treated it as
+            // disconnected flashed the connect screen over a connected wallet.
+            _isRestored.value = true
         }
     }
 

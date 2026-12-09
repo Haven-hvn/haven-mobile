@@ -55,6 +55,7 @@ class LibraryRefreshTest {
         repository = FakeMediaRepository()
         val wallet = mockk<WalletSession> {
             every { address } returns MutableStateFlow("0xabc")
+            every { isRestored } returns MutableStateFlow(true)
         }
         val hidden = mockk<HiddenItemsStore> {
             every { hiddenIds } returns flowOf(emptySet())

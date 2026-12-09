@@ -318,8 +318,13 @@ class WatchViewModel @Inject constructor(
      */
     fun prepare(media: MediaItem) {
         val current = content.value
+        // Streaming belongs here too: it is a live, playing stage, not a state to
+        // restart from. Omitting it meant any stray re-call (e.g. the feed's settled
+        // effect re-firing on a heart-toggle snapshot swap) tore down a playing
+        // stream and re-staged it from zero. retry() resets to Idle first, so genuine
+        // recovery after a stream failure is unaffected.
         if (current is ContentState.Working || current is ContentState.Ready ||
-            current is ContentState.NeedsSignature
+            current is ContentState.Streaming || current is ContentState.NeedsSignature
         ) {
             return
         }

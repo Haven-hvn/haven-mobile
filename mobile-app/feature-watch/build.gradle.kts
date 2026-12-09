@@ -26,6 +26,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.androidx.compose.navigation)
     implementation(libs.hilt.navigation)
+    // WindowCompat/insets controller for immersive (system-bar-hiding) feed pages.
+    implementation(libs.androidx.core.ktx)
     // ComponentActivity, for picture-in-picture and the SAF launcher.
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.media3)

@@ -1,5 +1,11 @@
 package haven.mobile.feature.library
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +53,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -93,6 +102,15 @@ import kotlinx.coroutines.delay
 @Composable
 fun LibraryScreen(
     navController: NavController,
+    // Immersive chrome state, hoisted to the app shell so the bottom sections bar
+    // follows the same visibility as this screen's top bar and the feed overlays.
+    // The state deliberately lives above the pager: scrolling between items never
+    // resets it, so a hidden bar stays hidden on the next page.
+    chromeVisible: Boolean = true,
+    onChromeToggle: () -> Unit = {},
+    onChromeShow: () -> Unit = {},
+    onChromeHide: () -> Unit = {},
+    onChromeEffectiveChange: (Boolean) -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
     identityViewModel: IdentityViewModel = hiltViewModel(),
 ) {
@@ -128,10 +146,51 @@ fun LibraryScreen(
 
     val selecting = (uiState as? LibraryUiState.Ready)?.selecting == true
     val selectedCount = (uiState as? LibraryUiState.Ready)?.selectedIds?.size ?: 0
+    val readyState = uiState as? LibraryUiState.Ready
+    val reconnectBanner = identityState.active != null && !identityState.isLive
+    // Chrome is forced visible whenever something on screen needs acting on — a
+    // collapsed header, selection mode, a banner, or a non-feed state — so the
+    // immersive toggle only ever hides chrome that is safe to hide. The shell's
+    // bottom bar mirrors this effective state (see onChromeEffectiveChange).
+    val forceChromeVisible = selecting || headerExpanded || filtersActive ||
+        reconnectBanner || unavailableNotice != null ||
+        readyState?.refreshError != null || readyState == null
+    val effectiveChromeVisible = chromeVisible || forceChromeVisible
+    LaunchedEffect(effectiveChromeVisible) { onChromeEffectiveChange(effectiveChromeVisible) }
+    val overFeed = readyState?.items?.isNotEmpty() == true
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        HavenTopBar(
-            title = if (selecting) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Overlaid top chrome: transparent over the feed (with a scrim for legibility),
+        // opaque over empty/loading states. AnimatedVisibility collapses it entirely
+        // so hiding chrome never resizes the pager underneath.
+        AnimatedVisibility(
+            visible = effectiveChromeVisible,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .zIndex(2f),
+            enter = fadeIn() + slideInVertically { -it / 3 },
+            exit = fadeOut() + slideOutVertically { -it / 3 },
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (overFeed) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(128.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent),
+                                    ),
+                                ),
+                        )
+                    }
+                    HavenTopBar(
+                        modifier = Modifier.fillMaxWidth(),
+                        transparent = overFeed,
+                        title = if (selecting) {
                 if (selectedCount == 0) "Select items" else "$selectedCount selected"
             } else {
                 "Library"
@@ -218,20 +277,14 @@ fun LibraryScreen(
                     )
                 }
             },
-        )
+                    )
+                }
 
-        if (showIdentitySwitcher) {
-            IdentitySwitcherSheet(
-                state = identityState,
-                viewModel = identityViewModel,
-                onDismiss = { showIdentitySwitcher = false },
-            )
-        }
-
-        if (identityState.active != null && !identityState.isLive) {
+                if (identityState.active != null && !identityState.isLive) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
                     .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -258,64 +311,92 @@ fun LibraryScreen(
             )
         }
 
+                readyState?.refreshError?.let { message ->
+                    RefreshErrorBanner(message = message, onDismiss = { viewModel.dismissRefreshError() })
+                }
+
+                if (headerExpanded) {
+                    readyState?.let { state ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)),
+                        ) {
+                            LibraryHeader(
+                                query = state.query,
+                                counts = state.counts,
+                                selected = state.category,
+                                offlineOnly = state.offlineOnly,
+                                offlineCount = state.offlineCount,
+                                favouritesOnly = state.favouritesOnly,
+                                favouriteCount = state.favouriteCount,
+                                onQueryChange = viewModel::setQuery,
+                                onCategoryChange = viewModel::selectCategory,
+                                onToggleOffline = viewModel::toggleOfflineOnly,
+                                onToggleFavourites = viewModel::toggleFavouritesOnly,
+                            )
+                        }
+                    }
+                }
+                if ((readyState?.hiddenCount ?: 0) > 0) {
+                    val state = readyState
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)),
+                    ) {
+                        TextButton(onClick = { viewModel.toggleShowHidden() }) {
+                            Text(
+                                if (state?.showHidden == true) {
+                                    "Showing ${state.hiddenCount} hidden — tap to hide"
+                                } else {
+                                    "Show ${state?.hiddenCount ?: 0} hidden"
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showIdentitySwitcher) {
+            IdentitySwitcherSheet(
+                state = identityState,
+                viewModel = identityViewModel,
+                onDismiss = { showIdentitySwitcher = false },
+            )
+        }
+
         when (val state = uiState) {
-            LibraryUiState.Loading -> LibrarySkeleton()
+            LibraryUiState.Loading -> LibrarySkeleton(
+                modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
+            )
 
             LibraryUiState.Disconnected -> EmptyState(
                 icon = Icons.Default.LibraryAddCheck,
                 title = "No wallet connected",
                 body = "Connect a wallet to load the content it has access to.",
+                modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
             )
 
             is LibraryUiState.Error -> ErrorState(
                 title = "Couldn't open your library",
                 message = state.message,
+                modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
                 onRetry = { viewModel.retry() },
             )
 
             is LibraryUiState.Ready -> {
-                // No in-flow progress bar: inserting/removing one pushed the
-                // header and grid down and back on every refresh. Background
-                // sync is named in the top-bar subtitle; a user-pulled refresh
-                // is answered by the pull indicator below.
-                state.refreshError?.let { message ->
-                    RefreshErrorBanner(message = message, onDismiss = { viewModel.dismissRefreshError() })
-                }
+                // Refresh errors, the expanded filter header, and the hidden-items
+                // affordance live in the overlaid top chrome above — not in flow —
+                // so they never resize the feed. Background sync stays named in the
+                // top-bar subtitle.
 
-                if (headerExpanded) {
-                    LibraryHeader(
-                        query = state.query,
-                        counts = state.counts,
-                        selected = state.category,
-                        offlineOnly = state.offlineOnly,
-                        offlineCount = state.offlineCount,
-                        favouritesOnly = state.favouritesOnly,
-                        favouriteCount = state.favouriteCount,
-                        onQueryChange = viewModel::setQuery,
-                        onCategoryChange = viewModel::selectCategory,
-                        onToggleOffline = viewModel::toggleOfflineOnly,
-                        onToggleFavourites = viewModel::toggleFavouritesOnly,
-                    )
-                }
-                if (state.hiddenCount > 0) {
-                    // Hidden items are out of the list, not gone: this is the way back.
-                    TextButton(onClick = { viewModel.toggleShowHidden() }) {
-                        Text(
-                            if (state.showHidden) {
-                                "Showing ${state.hiddenCount} hidden — tap to hide"
-                            } else {
-                                "Show ${state.hiddenCount} hidden"
-                            },
-                        )
-                    }
-                }
-
-                // The full-screen paging feed (see FeedPager). Pull-to-refresh goes with
-                // the list it served: a vertical pager owns the drag itself, so refresh
-                // is the top-bar button plus the silent background sync on entry/tab
-                // return. Weight, not fillMaxSize: the selection action bar below needs
-                // room in this Column, otherwise it is pushed off-screen.
-                Box(modifier = Modifier.weight(1f)) {
+                // The full-screen paging feed (see FeedPager), drawing behind the
+                // overlaid top chrome and the shell's floating sections bar. Refresh
+                // is the top-bar button plus the silent background sync on
+                // entry/tab return; a vertical pager owns its own drag.
+                Box(modifier = Modifier.fillMaxSize()) {
                 // Empty because the holdings-only setting hid every locked row.
                 val holdingsEmpty = state.onlyHeld && state.query.isBlank() &&
                     !state.offlineOnly && !state.favouritesOnly
@@ -329,6 +410,7 @@ fun LibraryScreen(
                         title = "Nothing published yet",
                         body = "The feed is the whole public catalogue, newest first. " +
                             "Nothing has been published to it yet — pull to refresh.",
+                        modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
                     )
 
                     state.items.isEmpty() -> EmptyState(
@@ -358,6 +440,7 @@ fun LibraryScreen(
                             typesEmpty -> "Show all types"
                             else -> "Clear filters"
                         },
+                        modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
                         onAction = {
                             if (holdingsEmpty) {
                                 viewModel.showEverything()
@@ -397,18 +480,30 @@ fun LibraryScreen(
                         onCheckItem = viewModel::checkItem,
                         onTrade = { navController.openTradingFor(it) },
                         modifier = Modifier.fillMaxSize(),
+                        chromeVisible = effectiveChromeVisible,
+                        onToggleChrome = { if (!state.selecting) onChromeToggle() },
+                        onShowChrome = onChromeShow,
+                        onHideChrome = onChromeHide,
                     )
                 }
                 }
                 if (state.selecting) {
-                    SelectionActionBar(
-                        state = state,
-                        onSelectAll = { viewModel.selectAllVisible(state.items) },
-                        onClear = { viewModel.setSelecting(false) },
-                        onUnlock = { viewModel.unlockSelected(state.items) },
-                        onDownload = { viewModel.downloadSelected(state.items) },
-                        onDismissBatch = { viewModel.dismissBatch() },
-                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(bottom = 88.dp)
+                            .zIndex(2f),
+                    ) {
+                        SelectionActionBar(
+                            state = state,
+                            onSelectAll = { viewModel.selectAllVisible(state.items) },
+                            onClear = { viewModel.setSelecting(false) },
+                            onUnlock = { viewModel.unlockSelected(state.items) },
+                            onDownload = { viewModel.downloadSelected(state.items) },
+                            onDismissBatch = { viewModel.dismissBatch() },
+                        )
+                    }
                 }
             }
         }

@@ -102,6 +102,18 @@ sealed interface LibraryUiState {
     data class Error(val message: String) : LibraryUiState
 }
 
+/**
+ * The mirror's own loading tri-state. It replaces the old nullable list, where null
+ * carried two meanings at once — "address/feed not resolved yet" and "no wallet" —
+ * and the UI read the first as the second, flashing "connect a wallet" over a
+ * connected wallet on every cold start and tab re-entry.
+ */
+internal sealed interface MirrorState {
+    data object Loading : MirrorState
+    data object Disconnected : MirrorState
+    data class Ready(val items: List<MediaItem>) : MirrorState
+}
+
 internal data class Filters(
     val query: String,
     val category: LibraryCategory,
@@ -206,19 +218,24 @@ class LibraryViewModel @Inject constructor(
      * The "Offline" filter narrows it to what plays with no signal, for the times that is the actual
      * question — a filter the reader chooses, not a rule the app imposes.
      */
-    private val mirror: StateFlow<List<MediaItem>?> = walletSession.address
-        .flatMapLatest { address ->
-            if (address == null) {
-                flowOf(null)
-            } else {
-                mediaRepository.observeFeed()
+    private val mirror: StateFlow<MirrorState> =
+        combine(walletSession.address, walletSession.isRestored) { address, restored ->
+            address to restored
+        }.flatMapLatest { (address, restored) ->
+            when {
+                // Session restore still running: a null address here is unknown,
+                // not disconnected — the skeleton (Loading) is the honest state.
+                !restored -> flowOf(MirrorState.Loading)
+                address == null -> flowOf(MirrorState.Disconnected)
+                else -> mediaRepository.observeFeed()
                     .catch { throwable ->
                         fatalError.value = throwable.message ?: "Could not read the local library"
                         emit(emptyList())
                     }
+                    .map { MirrorState.Ready(it) }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), MirrorState.Loading)
 
     private val filters: StateFlow<Filters> =
         combine(
@@ -261,7 +278,7 @@ class LibraryViewModel @Inject constructor(
             feedMediaKinds,
         ) { args ->
             @Suppress("UNCHECKED_CAST")
-            val rawItems = args[0] as List<MediaItem>?
+            val mirrorState = args[0] as MirrorState
             val f = args[1] as Filters
             val isRefreshing = args[2] as Boolean
             val isSyncing = args[3] as Boolean
@@ -277,20 +294,20 @@ class LibraryViewModel @Inject constructor(
             // Hearts are local state: stamp them here so filters, chips and cards all
             // read one stamped list. Locked rows carry the flag too — a hearted item
             // whose gate later slips still belongs in Favourites, as a locked card.
-            val items = rawItems?.map { it.copy(isFavourite = it.id in favourites) }
-            val counted: List<MediaItem> = when {
-                items == null -> emptyList()
-                // Chip counts follow what the feed can show, hide-seen included: a seen,
-                // unhearted row is out of the denominator just like a locked one under
-                // holdings-only, so no chip promises items the list then hides.
-                else -> items.filter {
-                    it.kind in allowedKinds && (!onlyHeld || !it.feedLocked) &&
-                        (!f.hideSeen || it.isFavourite || it.id !in f.seenIds)
-                }
+            val items = (mirrorState as? MirrorState.Ready)?.items
+                ?.map { it.copy(isFavourite = it.id in favourites) }
+                ?: emptyList()
+            // Chip counts follow what the feed can show, hide-seen included: a seen,
+            // unhearted row is out of the denominator just like a locked one under
+            // holdings-only, so no chip promises items the list then hides.
+            val counted: List<MediaItem> = items.filter {
+                it.kind in allowedKinds && (!onlyHeld || !it.feedLocked) &&
+                    (!f.hideSeen || it.isFavourite || it.id !in f.seenIds)
             }
             when {
                 hardError != null -> LibraryUiState.Error(hardError)
-                items == null -> LibraryUiState.Disconnected
+                mirrorState is MirrorState.Loading -> LibraryUiState.Loading
+                mirrorState is MirrorState.Disconnected -> LibraryUiState.Disconnected
                 else -> LibraryUiState.Ready(
                     items = applyFilters(items, f),
                     totalCount = items.size,
@@ -452,7 +469,7 @@ class LibraryViewModel @Inject constructor(
         // Locked rows are not selectable: there is nothing to unlock or download for a
         // wallet that does not hold the gate, and selecting one would only invite a
         // signature that cannot succeed.
-        if (mirror.value?.firstOrNull { it.id == id }?.feedLocked == true) return
+        if ((mirror.value as? MirrorState.Ready)?.items?.firstOrNull { it.id == id }?.feedLocked == true) return
         if (!selecting.value) selecting.value = true
         selectedIds.value = if (id in selectedIds.value) {
             selectedIds.value - id
@@ -467,7 +484,7 @@ class LibraryViewModel @Inject constructor(
      */
     fun checkItem(id: String) {
         if (batch.value is SelectionBatch.Working) return
-        if (mirror.value?.firstOrNull { it.id == id }?.feedLocked == true) return
+        if ((mirror.value as? MirrorState.Ready)?.items?.firstOrNull { it.id == id }?.feedLocked == true) return
         selecting.value = true
         if (id !in selectedIds.value) selectedIds.value = selectedIds.value + id
     }

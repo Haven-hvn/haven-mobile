@@ -7,10 +7,20 @@ import androidx.navigation.compose.composable
 
 fun NavGraphBuilder.libraryRoute(
     navController: NavController,
+    chromeVisible: Boolean = true,
+    onChromeToggle: () -> Unit = {},
+    onChromeShow: () -> Unit = {},
+    onChromeHide: () -> Unit = {},
+    onChromeEffectiveChange: (Boolean) -> Unit = {},
 ) {
     composable("library") {
         LibraryScreen(
             navController = navController,
+            chromeVisible = chromeVisible,
+            onChromeToggle = onChromeToggle,
+            onChromeShow = onChromeShow,
+            onChromeHide = onChromeHide,
+            onChromeEffectiveChange = onChromeEffectiveChange,
         )
     }
 }

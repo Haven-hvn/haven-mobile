@@ -1,15 +1,25 @@
 package haven.mobile.app
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -33,6 +43,12 @@ import haven.mobile.feature.watch.shouldShowMiniPlayer
  * there is anything to navigate to) and watch (a viewer, where chrome competes with the content
  * and video wants the full height). Everywhere else it stays, so Library, Community and Settings
  * are one thumb-tap apart instead of unreachable.
+ *
+ * Library is the exception that floats: its sections bar is an overlay over the feed rather
+ * than a Scaffold slot, driven by the same immersive-chrome state as the feed's own top bar
+ * and rail. Tapping media (or the auto-hide timer expiring while a video plays) hides all of
+ * it together; scrolling between feed items never brings it back. The state lives here, above
+ * the nav graph, precisely so page swipes cannot reset it.
  */
 @Composable
 fun HavenApp(
@@ -47,6 +63,15 @@ fun HavenApp(
         if (isDebugBuild) bottomDestinations + debugDestination else bottomDestinations
     }
     val showNavigationBar = destinations.any { it.route == currentRoute }
+
+    // Immersive chrome for the library feed: `libraryChromeVisible` is the raw toggle
+    // (tap media / auto-hide while playing); `libraryChromeEffective` is what the
+    // library reports after forcing chrome back on for banners, selection, filters,
+    // and non-feed states. Both survive navigation and rotation by design.
+    var libraryChromeVisible by rememberSaveable { mutableStateOf(true) }
+    var libraryChromeEffective by rememberSaveable { mutableStateOf(true) }
+    val isLibraryRoute = currentRoute == AppRoute.Library.route()
+    val showBarInScaffold = showNavigationBar && !isLibraryRoute
 
     val identityViewModel: IdentityViewModel = hiltViewModel()
     val identityState by identityViewModel.uiState.collectAsState()
@@ -87,7 +112,7 @@ fun HavenApp(
                         },
                     )
                 }
-                if (showNavigationBar) {
+                if (showBarInScaffold) {
                     HavenNavigationBar(
                         destinations = destinations,
                         currentRoute = currentRoute,
@@ -97,11 +122,11 @@ fun HavenApp(
             }
         },
     ) { innerPadding ->
-        // When bottomBar is hidden (onboarding/watch) don't reserve its height — otherwise
-        // Scaffold still emits a bottom inset that shows as a white strip.
+        // When bottomBar is hidden (onboarding/watch) or floating (library) don't reserve
+        // its height — otherwise Scaffold still emits a bottom inset that shows as a strip.
         // Use 0 bottom padding when bar is hidden; innerPadding already handles
         // status/navigation insets via Scaffold.
-        val contentPadding = if (showNavigationBar) innerPadding else PaddingValues(0.dp)
+        val contentPadding = if (showBarInScaffold) innerPadding else PaddingValues(0.dp)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -110,6 +135,11 @@ fun HavenApp(
         ) {
             AppNavGraph(
                 navController = navController,
+                libraryChromeVisible = libraryChromeVisible,
+                onLibraryChromeToggle = { libraryChromeVisible = !libraryChromeVisible },
+                onLibraryChromeShow = { libraryChromeVisible = true },
+                onLibraryChromeHide = { libraryChromeVisible = false },
+                onLibraryChromeEffectiveChange = { libraryChromeEffective = it },
                 onConnected = {
                     // Connecting promotes the session: land on the library and drop onboarding
                     // from the back stack so system-back does not return to the gate.
@@ -119,6 +149,26 @@ fun HavenApp(
                     }
                 },
             )
+
+            // Floating sections bar for the library feed: overlaid on the media (the
+            // Scaffold reserves no height for it on this route) and following the
+            // feed's effective chrome visibility, animations included.
+            if (isLibraryRoute && showNavigationBar) {
+                AnimatedVisibility(
+                    visible = libraryChromeEffective,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(),
+                    enter = fadeIn() + slideInVertically { it },
+                    exit = fadeOut() + slideOutVertically { it },
+                ) {
+                    HavenNavigationBar(
+                        destinations = destinations,
+                        currentRoute = currentRoute,
+                        onSelect = { destination -> navController.switchTab(destination) },
+                    )
+                }
+            }
         }
     }
 }

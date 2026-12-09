@@ -6,10 +6,19 @@ import kotlinx.coroutines.flow.StateFlow
 private val NO_IDENTITIES: StateFlow<List<WalletIdentity>> = MutableStateFlow(emptyList())
 private val NO_ACTIVE: StateFlow<WalletIdentity?> = MutableStateFlow(null)
 private val NOT_LIVE: StateFlow<Boolean> = MutableStateFlow(false)
+private val RESTORED: StateFlow<Boolean> = MutableStateFlow(true)
 
 interface WalletSession {
     /** The active (browsing) identity's address, live or stored. Null when no identity is known. */
     val address: StateFlow<String?>
+
+    /**
+     * True once stored-identity restore has reconciled [address]. False only during
+     * cold-start restore, when a null [address] means "not known yet", not "no wallet".
+     * Screens that would otherwise flash a disconnected state must gate on this.
+     * Defaults to true: sessions without an async restore have nothing to wait for.
+     */
+    val isRestored: StateFlow<Boolean> get() = RESTORED
 
     /** All known identities, in the order they were added. */
     val identities: StateFlow<List<WalletIdentity>> get() = NO_IDENTITIES

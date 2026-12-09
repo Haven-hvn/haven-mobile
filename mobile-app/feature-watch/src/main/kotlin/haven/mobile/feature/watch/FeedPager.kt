@@ -1,5 +1,8 @@
 package haven.mobile.feature.watch
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -62,6 +65,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -75,12 +79,17 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -138,6 +147,13 @@ fun FeedPager(
     onCheckItem: (String) -> Unit,
     onTrade: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
+    // Shared immersive-chrome state (owned by the library shell): when false, the settled
+    // page's rail/meta and the shell's top/bottom bars are gone and only media remains.
+    // Tapping media toggles it back; playing video/audio hides it after a grace period.
+    chromeVisible: Boolean = true,
+    onToggleChrome: () -> Unit = {},
+    onShowChrome: () -> Unit = {},
+    onHideChrome: () -> Unit = {},
     viewModel: WatchViewModel = hiltViewModel(),
 ) {
     val watchState by viewModel.uiState.collectAsState()
@@ -148,6 +164,31 @@ fun FeedPager(
     val walletAddress by viewModel.walletSession.address.collectAsState()
     val serviceController by rememberServiceController()
     var detailsItem by remember { mutableStateOf<MediaItem?>(null) }
+
+    // System bars follow the same immersive state as the app chrome: hidden for pure
+    // media, transiently revealed by a swipe, and always restored for selection mode
+    // and while a details sheet is up. Restored on dispose so leaving the feed never
+    // strands the window in immersive mode.
+    val immersive = !chromeVisible && !selecting && detailsItem == null
+    val rootView = LocalView.current
+    val systemBarController = remember(rootView) {
+        val activity = rootView.context.findActivity()
+        activity?.window?.let { WindowCompat.getInsetsController(it, rootView) }
+    }
+    LaunchedEffect(systemBarController, immersive) {
+        val controller = systemBarController ?: return@LaunchedEffect
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (immersive) controller.hide(WindowInsetsCompat.Type.systemBars())
+        else controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+    DisposableEffect(systemBarController) {
+        onDispose {
+            runCatching {
+                systemBarController?.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
 
     var feedItems by remember { mutableStateOf(items) }
     var lastSnapshotKey by remember { mutableStateOf(snapshotKey) }
@@ -180,8 +221,16 @@ fun FeedPager(
     }
 
     var lastSettledId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(settledPage, feedItems) {
-        val item = feedItems.getOrNull(settledPage) ?: return@LaunchedEffect
+    // Keyed on the settled item's id, NOT the feedItems list: a heart toggle (or a
+    // lock-fact refresh) swaps the snapshot list instance, and re-running this effect
+    // on that swap re-called prepare() under a playing page — restarting streaming
+    // video for a favourite tap. The list is read through rememberUpdatedState so the
+    // effect sees fresh facts without re-firing on them.
+    val settledItemId = feedItems.getOrNull(settledPage)?.id
+    val latestFeedItems by rememberUpdatedState(feedItems)
+    LaunchedEffect(settledPage, settledItemId) {
+        val item = latestFeedItems.getOrNull(settledPage)
+            ?.takeIf { it.id == settledItemId } ?: return@LaunchedEffect
         if (lastSettledId != null && lastSettledId != item.id) {
             // Leaving a page pauses whatever it started: the previous item's surface is
             // gone, and its audio playing over the new page would be nobody's intent.
@@ -191,7 +240,7 @@ fun FeedPager(
         lastSettledId = item.id
         // Drop warm-ahead preparations outside the settled page's neighbourhood
         // (locked settles included: the window still narrows around them).
-        viewModel.prepareFeedWindow(feedItems, settledPage)
+        viewModel.prepareFeedWindow(latestFeedItems, settledPage)
         if (item.feedLocked) return@LaunchedEffect
         viewModel.open(item.id)
         if (selecting || item.isFeedPumpPage()) return@LaunchedEffect
@@ -238,6 +287,10 @@ fun FeedPager(
                 onCheckItem = onCheckItem,
                 onTrade = onTrade,
                 onOpenDetails = { detailsItem = it },
+                chromeVisible = chromeVisible,
+                onToggleChrome = onToggleChrome,
+                onShowChrome = onShowChrome,
+                onHideChrome = onHideChrome,
             )
         }
     }
@@ -290,6 +343,10 @@ private fun FeedPage(
     onCheckItem: (String) -> Unit,
     onTrade: (MediaItem) -> Unit,
     onOpenDetails: (MediaItem) -> Unit,
+    chromeVisible: Boolean = true,
+    onToggleChrome: () -> Unit = {},
+    onShowChrome: () -> Unit = {},
+    onHideChrome: () -> Unit = {},
 ) {
     val context = LocalContext.current
     Box(
@@ -300,9 +357,12 @@ private fun FeedPage(
                 onClick = {
                     when {
                         selecting && !item.feedLocked -> onToggleSelection(item.id)
-                        !item.feedLocked && item.kind != MediaKind.VIDEO &&
-                            item.kind != MediaKind.AUDIO -> onOpenDetails(item)
-                        else -> Unit
+                        // Video/audio own their taps in the stage (play/pause + chrome,
+                        // transport seek); every other page's tap toggles the immersive
+                        // chrome. Details live on the rail's Details button either way.
+                        item.feedLocked -> onToggleChrome()
+                        item.kind == MediaKind.VIDEO || item.kind == MediaKind.AUDIO -> Unit
+                        else -> onToggleChrome()
                     }
                 },
                 onLongClick = { if (!item.feedLocked) onCheckItem(item.id) },
@@ -328,13 +388,22 @@ private fun FeedPage(
         if (isSettled && ready != null && content != null) {
             when (content) {
                 is ContentState.Ready -> when (effectiveKind) {
-                    MediaKind.VIDEO -> FeedVideoStage(file = content.file, selecting = selecting)
+                    MediaKind.VIDEO -> FeedVideoStage(
+                        file = content.file,
+                        selecting = selecting,
+                        chromeVisible = chromeVisible,
+                        onShowChrome = onShowChrome,
+                        onHideChrome = onHideChrome,
+                        bottomClearance = if (chromeVisible) FEED_NAV_CLEARANCE else 0.dp,
+                    )
                     MediaKind.AUDIO -> FeedAudioStage(
                         item = ready.item,
                         file = content.file,
                         streamUri = null,
                         chapters = chapters,
                         playQueue = playQueue,
+                        chromeVisible = chromeVisible,
+                        onHideChrome = onHideChrome,
                     )
                     MediaKind.IMAGE -> FeedImageStage(item = ready.item, file = content.file)
                     MediaKind.DOCUMENT -> FeedDocumentStage(file = content.file)
@@ -347,8 +416,17 @@ private fun FeedPage(
                         streamUri = content.uri,
                         chapters = chapters,
                         playQueue = emptyList(),
+                        chromeVisible = chromeVisible,
+                        onHideChrome = onHideChrome,
                     )
-                    else -> FeedVideoStage(streamUri = content.uri, selecting = selecting)
+                    else -> FeedVideoStage(
+                        streamUri = content.uri,
+                        selecting = selecting,
+                        chromeVisible = chromeVisible,
+                        onShowChrome = onShowChrome,
+                        onHideChrome = onHideChrome,
+                        bottomClearance = if (chromeVisible) FEED_NAV_CLEARANCE else 0.dp,
+                    )
                 }
                 else -> Unit // poster + state affordance below
             }
@@ -465,11 +543,16 @@ private fun FeedPage(
             ) {
                 Checkbox(checked = selected, onCheckedChange = null)
             }
-        } else {
+        } else if (chromeVisible) {
+            // Pure-media mode: none of this renders while chrome is hidden, and the
+            // feed extends under where the top/bottom shell bars float, so the meta
+            // and rail clear the sections bar instead of sitting behind it.
             FeedMetaOverlay(
                 item = ready?.item ?: item,
                 showText = !liveAudio,
-                bottomInset = if (liveVideo) 76.dp else HavenSpacing.lg,
+                // Title hugs the bottom stack: directly above the slim seekbar row on
+                // video (row height + gap), or just above the sections bar otherwise.
+                bottomInset = (if (liveVideo) 56.dp else HavenSpacing.lg) + FEED_NAV_CLEARANCE,
             )
             FeedRail(
                 item = ready?.item ?: item,
@@ -477,7 +560,9 @@ private fun FeedPage(
                 onShare = { shareMedia(context, item) },
                 onComments = { onOpenDetails(item) },
                 onDetails = { onOpenDetails(item) },
-                modifier = Modifier.align(Alignment.BottomEnd),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = FEED_NAV_CLEARANCE),
             )
             if (keyReady) {
                 Box(
@@ -749,7 +834,15 @@ private fun RailIconButton(
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null, selecting: Boolean = false) {
+private fun FeedVideoStage(
+    file: File? = null,
+    streamUri: Uri? = null,
+    selecting: Boolean = false,
+    chromeVisible: Boolean = true,
+    onShowChrome: () -> Unit = {},
+    onHideChrome: () -> Unit = {},
+    bottomClearance: Dp = 0.dp,
+) {
     val controller by if (streamUri != null) {
         rememberPlaybackController(streamUri = streamUri)
     } else {
@@ -762,7 +855,6 @@ private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null, selecting
 
     val progress = rememberPlaybackProgress(controller)
     val isPlaying = rememberIsPlaying(controller)
-    var showChrome by remember { mutableStateOf(true) }
     // Autoplay is with sound by decision; this pill is the in-page way back off it.
     // Scoped to the settled stage: swiping away and back starts sounded again.
     var muted by remember { mutableStateOf(false) }
@@ -770,10 +862,14 @@ private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null, selecting
         controller?.setVolume(if (muted) 0f else 1f)
     }
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(isPlaying, showChrome) {
-        if (isPlaying && showChrome) {
+    // The shared immersive state subsumes this stage's old local seekbar timer: while
+    // playing, all chrome (seekbar here, rail/meta and shell bars above) fades after a
+    // grace period. Pausing always brings it back via the tap below; the center play
+    // affordance renders whenever paused regardless of chrome state.
+    LaunchedEffect(isPlaying, chromeVisible) {
+        if (isPlaying && chromeVisible && !selecting) {
             delay(CHROME_HIDE_MS)
-            showChrome = false
+            onHideChrome()
         }
     }
 
@@ -810,7 +906,7 @@ private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null, selecting
                     detectTapGestures(onTap = {
                         val pl = controller ?: return@detectTapGestures
                         if (pl.isPlaying) pl.pause() else pl.play()
-                        showChrome = true
+                        onShowChrome()
                     })
                 },
         )
@@ -824,7 +920,7 @@ private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null, selecting
             )
         }
 
-        if (player != null && !selecting) {
+        if (player != null && !selecting && chromeVisible) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -833,7 +929,7 @@ private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null, selecting
                     .background(Color.Black.copy(alpha = 0.45f), CircleShape)
                     .clickable {
                         muted = !muted
-                        showChrome = true
+                        onShowChrome()
                     }
                     .semantics { this.contentDescription = if (muted) "Unmute" else "Mute" }
                     .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
@@ -856,7 +952,7 @@ private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null, selecting
 
         if (player != null && !isPlaying) {
             IconButton(
-                onClick = { player.play(); showChrome = true },
+                onClick = { player.play(); onShowChrome() },
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(64.dp)
@@ -871,30 +967,23 @@ private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null, selecting
             }
         }
 
-        if (player != null && (showChrome || !isPlaying)) {
-            Column(
+        if (player != null && (chromeVisible || !isPlaying)) {
+            // One slim row (elapsed | slider | duration) instead of a stacked
+            // times-over-slider column: the shorter block lets the title block sit
+            // lower, hugging the bottom of the screen instead of floating above
+            // a tall control column.
+            Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .padding(bottom = bottomClearance, start = HavenSpacing.gutter, end = HavenSpacing.gutter),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = HavenSpacing.gutter),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = formatPlaybackTime(progress.positionMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = formatPlaybackTime(progress.durationMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.75f),
-                    )
-                }
+                Text(
+                    text = formatPlaybackTime(progress.positionMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                )
                 val fraction = progressFraction(progress.positionMs, progress.durationMs)
                 Slider(
                     value = scrubFraction ?: fraction,
@@ -911,8 +1000,13 @@ private fun FeedVideoStage(file: File? = null, streamUri: Uri? = null, selecting
                         inactiveTrackColor = Color.White.copy(alpha = 0.3f),
                     ),
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .padding(horizontal = HavenSpacing.xs),
+                )
+                Text(
+                    text = formatPlaybackTime(progress.durationMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.75f),
                 )
             }
         }
@@ -928,6 +1022,8 @@ private fun FeedAudioStage(
     streamUri: Uri?,
     chapters: List<AudioChapter>,
     playQueue: List<QueueTrack>,
+    chromeVisible: Boolean = true,
+    onHideChrome: () -> Unit = {},
 ) {
     val controller by rememberPlaybackController(file = file, queue = playQueue, streamUri = streamUri)
     LaunchedEffect(controller, playQueue) {
@@ -938,6 +1034,14 @@ private fun FeedAudioStage(
 
     val progress = rememberPlaybackProgress(controller)
     val isPlaying = rememberIsPlaying(controller)
+    // Same grace-period fade as video, minus the seekbar: the transport itself is the
+    // stage and stays, but the shell bars and rail/meta leave around it.
+    LaunchedEffect(isPlaying, chromeVisible) {
+        if (isPlaying && chromeVisible) {
+            delay(CHROME_HIDE_MS)
+            onHideChrome()
+        }
+    }
     val wave = remember(item.id) { waveformBuckets(item.id) }
     val context = LocalContext.current
     val artworkFile = remember(item.id) { artworkFileFor(context.cacheDir, item.id) }
@@ -1306,3 +1410,12 @@ private fun FeedDetailsSheet(
 
 private const val POSTER_ARTWORK_PX = 1024
 private const val CHROME_HIDE_MS = 2_500L
+
+/** Height the bottom sections bar occupies over the feed while chrome is visible. */
+private val FEED_NAV_CLEARANCE = 88.dp
+
+private fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
