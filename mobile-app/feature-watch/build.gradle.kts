@@ -25,6 +25,10 @@ dependencies {
     // Pipeline transitions go to the log and the diagnostics trail.
     implementation("com.jakewharton.timber:timber:5.0.1")
     implementation(libs.okhttp)
+    // Uniswap v4 trading (launch-kotlin-sdk, published to mavenLocal).
+    implementation(libs.uniswap.sdk)
+    implementation(libs.uniswap.sdk.flow)
+    implementation(libs.kotlinx.coroutines)
     implementation(libs.androidx.compose.navigation)
     implementation(libs.hilt.navigation)
     // WindowCompat/insets controller for immersive (system-bar-hiding) feed pages.

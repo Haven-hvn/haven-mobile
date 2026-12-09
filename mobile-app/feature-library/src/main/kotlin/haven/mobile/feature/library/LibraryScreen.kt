@@ -76,7 +76,7 @@ import haven.mobile.core.domain.UNAVAILABLE_NOTICE_MILLIS
 import haven.mobile.core.domain.unavailableReturnMessage
 import haven.mobile.feature.identity.IdentityViewModel
 import haven.mobile.feature.watch.FeedPager
-import haven.mobile.feature.watch.UniswapTradePanel
+import haven.mobile.feature.watch.TradePanel
 import kotlinx.coroutines.delay
 
 /**
@@ -112,6 +112,7 @@ fun LibraryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val walletAddress by viewModel.walletAddress.collectAsState()
+    val enabledChains by viewModel.enabledChains.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
     var headerExpanded by rememberSaveable { mutableStateOf(false) }
     var tradeItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -448,10 +449,11 @@ fun LibraryScreen(
                                 )
                                 Spacer(Modifier.height(HavenSpacing.md))
                                 if (walletAddress != null) {
-                                    UniswapTradePanel(
+                                    TradePanel(
                                         wallet = viewModel.walletSession,
                                         address = walletAddress!!,
-                                        chain = chain,
+                                        tokenChain = chain,
+                                        enabledChains = enabledChains,
                                         tokenAddress = gate.tokenAddress,
                                         modifier = Modifier.fillMaxWidth(),
                                     )

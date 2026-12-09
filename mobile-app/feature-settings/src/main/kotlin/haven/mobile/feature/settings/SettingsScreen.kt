@@ -469,6 +469,14 @@ fun SettingsScreen(
                         .toSet(),
                     onToggle = { index -> viewModel.toggleChain(HavenChain.entries[index]) },
                 )
+                Spacer(Modifier.height(HavenSpacing.sm))
+                Text(
+                    text = "In-app trading follows these networks: a gate token trades on its own " +
+                        "chain when that chain is on here, otherwise on Arbitrum (the default) or the " +
+                        "first network above. The trade panel can switch networks per trade.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(HavenSpacing.md))
                 Text(
                     text = "Access follows membership, but not to the second. Membership is read at each " +

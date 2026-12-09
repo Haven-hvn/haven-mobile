@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import haven.mobile.core.cache.HavenCache
+import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.FavouritesStore
 import haven.mobile.core.cache.mirror.FollowStore
@@ -197,6 +198,10 @@ class LibraryViewModel @Inject constructor(
     /** Hide-seen feed switch (Settings); off by default. */
     private val hideSeenInFeed: StateFlow<Boolean> = settingsRepository.hideSeenInFeed
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    /** Networks enabled in Settings; trading chain resolution follows these (Arbitrum default). */
+    val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.enabledChains
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
 
     /** Media kinds the feed shows (Settings); every kind by default. */
     private val feedMediaKinds: StateFlow<Set<MediaKind>> = settingsRepository.feedMediaKinds

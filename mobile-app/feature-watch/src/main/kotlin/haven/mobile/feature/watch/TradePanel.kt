@@ -1,0 +1,238 @@
+package haven.mobile.feature.watch
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import haven.mobile.core.design.HavenSpacing
+import haven.mobile.core.domain.HavenChain
+import haven.mobile.core.wallet.WalletSession
+import kotlinx.coroutines.launch
+
+/**
+ * Full in-app Uniswap v4 trade panel for one gate token.
+ *
+ * Chain-agnostic: the trading chain resolves from the networks selected in
+ * Settings ([enabledChains]) — the token's own chain when enabled, Arbitrum
+ * by default — and can be switched inline among the enabled networks (plus
+ * the Arbitrum default). Quotes come from the v4 Quoter over the token's
+ * native-currency pool (fee tier discovered by probing); execution runs the
+ * ERC-20 → Permit2 approval, Permit2 batch signature and Universal Router
+ * swap flow through the connected wallet, each step a wallet confirmation.
+ * Buys spend native ETH (the pool settles natively); sells receive native ETH.
+ */
+@Composable
+fun TradePanel(
+    wallet: WalletSession,
+    address: String,
+    tokenChain: HavenChain?,
+    enabledChains: Set<HavenChain>,
+    tokenAddress: String,
+    modifier: Modifier = Modifier,
+) {
+    var chain by remember(tokenAddress, tokenChain, enabledChains) {
+        mutableStateOf(TradingChains.resolve(tokenChain, enabledChains))
+    }
+    var isBuy by remember { mutableStateOf(true) }
+    var amountText by remember { mutableStateOf("") }
+    var slippageBps by remember { mutableStateOf(HavenTrade.DEFAULT_SLIPPAGE_BPS) }
+
+    var tokenDecimals by remember(tokenAddress, chain) { mutableStateOf(18) }
+    var tokenSymbol by remember(tokenAddress, chain) { mutableStateOf("tokens") }
+    var spendBalance by remember(tokenAddress, chain, isBuy) { mutableStateOf<java.math.BigInteger?>(null) }
+    var quote by remember(tokenAddress, chain, isBuy, slippageBps) { mutableStateOf<HavenTrade.TradeQuote?>(null) }
+    var quoting by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(tokenAddress, chain) {
+        tokenDecimals = HavenTrade.tokenDecimals(chain, tokenAddress)
+        tokenSymbol = HavenTrade.tokenSymbol(chain, tokenAddress)
+    }
+    LaunchedEffect(tokenAddress, chain, isBuy, address) {
+        spendBalance = runCatching {
+            if (isBuy) {
+                HavenTrade.nativeBalance(chain, address)
+            } else {
+                HavenTrade.tokenBalance(chain, tokenAddress, address)
+            }
+        }.getOrNull()
+    }
+
+    val amount = HavenTrade.parseAmount(amountText, if (isBuy) 18 else tokenDecimals)
+
+    LaunchedEffect(amountText, isBuy, chain, slippageBps, tokenDecimals) {
+        quote = null
+        status = null
+        val a = HavenTrade.parseAmount(amountText, if (isBuy) 18 else tokenDecimals)
+            ?: return@LaunchedEffect
+        quoting = true
+        quote = HavenTrade.quote(chain, tokenAddress, isBuy, a, slippageBps)
+        quoting = false
+    }
+
+    val selectable = TradingChains.selectableChains(enabledChains)
+    val spendDecimals = if (isBuy) 18 else tokenDecimals
+    val outSymbol = if (isBuy) tokenSymbol else "ETH"
+    val outDecimals = if (isBuy) tokenDecimals else 18
+    val insufficient = spendBalance != null && amount != null && amount > spendBalance
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = "Trade on ${chain.label}",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(HavenSpacing.sm))
+        Row {
+            selectable.forEach { option ->
+                FilterChip(
+                    selected = option == chain,
+                    onClick = { chain = option },
+                    label = { Text(option.label) },
+                )
+                Spacer(Modifier.width(HavenSpacing.sm))
+            }
+        }
+        Spacer(Modifier.height(HavenSpacing.sm))
+        Row {
+            FilterChip(selected = isBuy, onClick = { isBuy = true }, label = { Text("Buy") })
+            Spacer(Modifier.width(HavenSpacing.sm))
+            FilterChip(selected = !isBuy, onClick = { isBuy = false }, label = { Text("Sell") })
+            Spacer(Modifier.width(HavenSpacing.sm))
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { amountText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                label = { Text(if (isBuy) "ETH amount" else "Token amount") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(HavenSpacing.sm))
+        Row {
+            Text(
+                text = "Slippage",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(HavenSpacing.sm))
+            listOf(50 to "0.5%", 100 to "1%", 300 to "3%").forEach { (bps, label) ->
+                FilterChip(
+                    selected = slippageBps == bps,
+                    onClick = { slippageBps = bps },
+                    label = { Text(label) },
+                )
+                Spacer(Modifier.width(HavenSpacing.sm))
+            }
+        }
+        spendBalance?.let { balance ->
+            Spacer(Modifier.height(HavenSpacing.xs))
+            Text(
+                text = "Balance: ${HavenTrade.formatAmount(balance, spendDecimals)} " +
+                    if (isBuy) "ETH" else tokenSymbol,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(HavenSpacing.sm))
+        when {
+            quoting -> Text(
+                text = "Quoting…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            insufficient -> Text(
+                text = "Insufficient balance",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            quote != null -> Text(
+                text = "≈ ${HavenTrade.formatAmount(quote!!.amountOut, outDecimals)} $outSymbol " +
+                    "(min ${HavenTrade.formatAmount(quote!!.minAmountOut, outDecimals)} after slippage)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            amount != null -> Text(
+                text = "No Uniswap v4 pool for this token on ${chain.label} yet",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Spacer(Modifier.height(HavenSpacing.sm))
+        Button(
+            onClick = {
+                val a: java.math.BigInteger = amount ?: return@Button
+                val poolKey = quote?.poolKey ?: return@Button
+                scope.launch {
+                    busy = true
+                    try {
+                        val controller = HavenTrade.swapController(
+                            session = wallet,
+                            chain = chain,
+                            token = tokenAddress,
+                            isBuy = isBuy,
+                            amountIn = a,
+                            slippageBps = slippageBps,
+                            poolKey = poolKey,
+                        )
+                        status = "Checking approvals…"
+                        controller.quoteQuery.refetch()
+                        val signed = controller.permit2.approveAndSign()
+                        status = "Confirm swap in wallet…"
+                        val hash = controller.swapExecute(signed)
+                        status = "Sent: ${hash.take(10)}…${hash.takeLast(6)}"
+                        controller.close()
+                    } catch (e: Exception) {
+                        status = "Failed: ${e.message ?: "wallet rejected"}"
+                    }
+                    busy = false
+                }
+            },
+            enabled = amount != null && quote != null && !insufficient && !busy && !quoting,
+            modifier = Modifier.fillMaxWidth().height(HavenSpacing.touchTarget),
+        ) {
+            if (busy) {
+                CircularProgressIndicator(modifier = Modifier.size(HavenSpacing.md))
+                Spacer(Modifier.width(HavenSpacing.sm))
+            }
+            Text(if (isBuy) "Buy $tokenSymbol" else "Sell $tokenSymbol")
+        }
+        status?.let {
+            Spacer(Modifier.height(HavenSpacing.sm))
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(HavenSpacing.xs))
+        OutlinedButton(
+            onClick = { amountText = ""; status = null },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Reset")
+        }
+    }
+}

@@ -166,6 +166,8 @@ fun PremiereScreen(
     /** Connected wallet; when null the sheet keeps share/copy and no trade panel renders. */
     wallet: haven.mobile.core.wallet.WalletSession? = null,
     walletAddress: String? = null,
+    /** Networks enabled in Settings; trading chain resolution follows these (Arbitrum default). */
+    enabledChains: Set<HavenChain> = emptySet(),
 ) {
     val context = LocalContext.current
     val target = pump.targetLabel
@@ -223,10 +225,11 @@ fun PremiereScreen(
         if (tokenAddress != null) {
             Spacer(Modifier.height(HavenSpacing.xl))
             if (wallet != null && walletAddress != null) {
-                UniswapTradePanel(
+                TradePanel(
                     wallet = wallet,
                     address = walletAddress,
-                    chain = pump.chain,
+                    tokenChain = pump.chain,
+                    enabledChains = enabledChains,
                     tokenAddress = tokenAddress,
                     modifier = Modifier.fillMaxWidth(),
                 )

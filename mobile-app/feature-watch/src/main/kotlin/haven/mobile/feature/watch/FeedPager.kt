@@ -100,6 +100,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import haven.mobile.core.cache.mirror.ResumeCursor
+import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.design.component.AttestationState
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.component.FavouriteButton
@@ -180,6 +181,7 @@ fun FeedPager(
     val shuffleMode by viewModel.shuffleMode.collectAsState()
     val playQueue by viewModel.playQueue.collectAsState()
     val walletAddress by viewModel.walletSession.address.collectAsState()
+    val enabledChains by viewModel.enabledChains.collectAsState()
     val resumeCursor by viewModel.resumeCursor.collectAsState()
     val followedOwners by viewModel.followedOwners.collectAsState()
     val serviceController by rememberServiceController()
@@ -369,6 +371,7 @@ fun FeedPager(
                 chapters = chapters,
                 diagnostics = diagnostics,
                 walletAddress = walletAddress,
+                enabledChains = enabledChains,
                 shuffleMode = shuffleMode,
                 playQueue = playQueue,
                 viewModel = viewModel,
@@ -1357,6 +1360,7 @@ private fun FeedDetailsSheet(
     chapters: List<AudioChapter>,
     diagnostics: List<String>,
     walletAddress: String?,
+    enabledChains: Set<HavenChain>,
     shuffleMode: WatchViewModel.ShuffleMode,
     playQueue: List<QueueTrack>,
     viewModel: WatchViewModel,
@@ -1384,6 +1388,7 @@ private fun FeedDetailsSheet(
                         onRetry = if (media.feedLocked) null else ({ viewModel.retry(media) }),
                         wallet = viewModel.walletSession,
                         walletAddress = walletAddress,
+                        enabledChains = enabledChains,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

@@ -19,6 +19,7 @@ import haven.mobile.core.cache.mirror.FollowStore
 import haven.mobile.core.cache.mirror.ResumeCursor
 import haven.mobile.core.cache.mirror.SeenStore
 import haven.mobile.core.cache.mirror.MediaRepository
+import haven.mobile.core.cache.mirror.SettingsRepository
 import haven.mobile.core.collections.GateAccessChecker
 import haven.mobile.core.collections.gateKeyOrNull
 import haven.mobile.core.crypto.AesKeyCache
@@ -166,6 +167,7 @@ class WatchViewModel @Inject constructor(
     private val attestationVerifier: AttestationVerifier,
     private val seenStore: SeenStore,
     private val gateAccessChecker: GateAccessChecker,
+    private val settingsRepository: SettingsRepository,
     private val nowPlaying: NowPlayingRepository,
     private val playbackSession: PlaybackSession,
     private val feedPreparationManager: FeedPreparationManager,
@@ -173,6 +175,10 @@ class WatchViewModel @Inject constructor(
     val walletSession: WalletSession,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
+
+    /** Networks the user picked in Settings; trading chain resolution follows these (Arbitrum default). */
+    val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.enabledChains
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     private val itemId = MutableStateFlow<String?>(null)
     private val content = MutableStateFlow<ContentState>(ContentState.Idle)
