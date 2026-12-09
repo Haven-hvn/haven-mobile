@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test
 class LaunchDisplayTest {
 
     private fun stage(
-        dripId: String = "drip-1",
+        seriesId: String = "premiere-1",
         index: Int = 0,
         title: String = "Genesis Drop",
         token: String = "0x1111111111111111111111111111111111111111",
@@ -23,14 +23,14 @@ class LaunchDisplayTest {
         creator: String? = "polycat",
         block: Long? = 100,
     ) = LaunchStage(
-        id = "$dripId:$index",
+        id = "$seriesId:$index",
         title = title,
         gateToken = token,
         gateChain = chain,
         marketCapTargetUsd = target,
-        dripIndex = index,
-        dripTotal = total,
-        dripId = dripId,
+        stageIndex = index,
+        stageTotal = total,
+        seriesId = seriesId,
         creatorHandle = creator,
         createdAtBlock = block,
     )
@@ -52,19 +52,19 @@ class LaunchDisplayTest {
     fun `filter matches title, token, creator and launch id`() {
         val items = listOf(
             stage(title = "Neon Nights"),
-            stage(dripId = "drip-2", title = "Midnight", token = "0x2222222222222222222222222222222222222222"),
+            stage(seriesId = "premiere-2", title = "Midnight", token = "0x2222222222222222222222222222222222222222"),
         )
         assertEquals(listOf(items[0]), filterLaunches(items, "neon"))
         assertEquals(listOf(items[0]), filterLaunches(items, "0x1111"))
         assertEquals(items, filterLaunches(items, "polycat"))
-        assertEquals(listOf(items[1]), filterLaunches(items, "drip-2"))
+        assertEquals(listOf(items[1]), filterLaunches(items, "premiere-2"))
     }
 
     @Test
     fun `newest launch first, stages in index order`() {
-        val old = listOf(stage(dripId = "old", index = 1, block = 10), stage(dripId = "old", index = 0, block = 9))
-        val new = listOf(stage(dripId = "new", index = 0, block = 50))
-        val unknown = listOf(stage(dripId = "unknown", index = 0, block = null))
+        val old = listOf(stage(seriesId = "old", index = 1, block = 10), stage(seriesId = "old", index = 0, block = 9))
+        val new = listOf(stage(seriesId = "new", index = 0, block = 50))
+        val unknown = listOf(stage(seriesId = "unknown", index = 0, block = null))
         val items = old + unknown + new
         assertEquals(
             listOf(new[0], old[1], old[0], unknown[0]),

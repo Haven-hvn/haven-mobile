@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test
 
 /**
  * The locked card's chest must land where buying this item's gate asset happens:
- * drip premieres trade on Launches (filtered by gate token, since a locked item's
+ * premieres trade on Launches (filtered by gate token, since a locked item's
  * title is deliberately unknown to the reader), everything else at the market.
  */
 class LockedUnlockTargetTest {
@@ -22,7 +22,7 @@ class LockedUnlockTargetTest {
     private val gateToken = "0x2222222222222222222222222222222222222222"
 
     @Test
-    fun `sealed drip premiere goes to launches filtered by its token`() {
+    fun `sealed premiere goes to launches filtered by its token`() {
         val sealed = GateMetadata.Sealed(
             version = 4, encryptedAesKey = "K", cid = "c", chain = "BaseMainnet",
             tokenAddress = token, threshold = "5", epoch = 670, marketCapTarget = 12,
@@ -34,7 +34,7 @@ class LockedUnlockTargetTest {
     }
 
     @Test
-    fun `entity gate token wins over the sealed token, like the pump sheet`() {
+    fun `entity gate token wins over the sealed token, like the premiere sheet`() {
         val sealed = GateMetadata.Sealed(
             version = 4, encryptedAesKey = "K", cid = "c", chain = "BaseMainnet",
             tokenAddress = token, threshold = "5", epoch = 670, marketCapTarget = 12,
@@ -70,7 +70,7 @@ class LockedUnlockTargetTest {
     }
 
     @Test
-    fun `drip without any token still goes to launches, unfiltered`() {
+    fun `premiere without any token still goes to launches, unfiltered`() {
         val v4 = GateMetadata.V4(epochId = 1, marketCapTargetUsd = 5_000_000, wrappedKey = byteArrayOf(1), gateReference = "")
         assertEquals(
             LockedUnlockTarget.Launches(query = null),
@@ -94,7 +94,7 @@ class LockedUnlockTargetTest {
     }
 
     @Test
-    fun `plain gate with no drip metadata goes to communities`() {
+    fun `plain gate with no premiere metadata goes to communities`() {
         val gate = TokenGate(chain = "eip155:8453", tokenAddress = gateToken, threshold = 1.0)
         assertEquals(
             LockedUnlockTarget.Market,

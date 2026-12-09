@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test
 
 /**
  * Scan rows -> playable catalogue entries. These pin the join the single-scan refresh depends on:
- * drip SERIES headers are folded into their PARTs (title + gate) rather than listed as media,
+ * premiere SERIES headers are folded into their PARTs (title + gate) rather than listed as media,
  * expired rows are dropped against the scan head, and the generic-file groups (image/text/file)
  * survive as media the intersection can unlock.
  */
@@ -41,8 +41,8 @@ class CatalogScanTest {
     @Test
     fun `series headers are not media and fold into their parts`() {
         val rows = listOf(
-            row(key = "0xs", grp = "haven.video.drip.series", dripId = DRIP, title = "Genesis", gateToken = GATE),
-            row(key = "0xp", grp = "haven.video.drip.part", dripId = DRIP, dripIdx = 0, mime = 1),
+            row(key = "0xs", grp = "haven.video.drip.series", seriesId = SERIES_UUID, title = "Genesis", gateToken = GATE),
+            row(key = "0xp", grp = "haven.video.drip.part", seriesId = SERIES_UUID, stageIdx = 0, mime = 1),
         )
         val items = catalog(rows)
         // Only the part is media; the series header is consumed by the join.
@@ -55,7 +55,7 @@ class CatalogScanTest {
 
     @Test
     fun `part without its series keeps what it has`() {
-        val rows = listOf(row(key = "0xp", grp = "haven.video.drip.part", dripId = "missing", dripIdx = 2, mime = 1))
+        val rows = listOf(row(key = "0xp", grp = "haven.video.drip.part", seriesId = "missing", stageIdx = 2, mime = 1))
         val items = catalog(rows)
         assertEquals(1, items.size)
         assertNull(items.single().gate)
@@ -90,8 +90,8 @@ class CatalogScanTest {
         mime: Int? = null,
         gateToken: String? = null,
         expiresAt: Long? = null,
-        dripId: String? = null,
-        dripIdx: Int? = null,
+        seriesId: String? = null,
+        stageIdx: Int? = null,
         title: String? = null,
     ): JSONObject = JSONObject().apply {
         put("key", key)
@@ -105,12 +105,12 @@ class CatalogScanTest {
             put("gate_threshold", 1)
         }
         expiresAt?.let { put("expiresAtBlock", it) }
-        dripId?.let { put("drip_id", it) }
-        dripIdx?.let { put("drip_idx", it) }
+        seriesId?.let { put("drip_id", it) }
+        stageIdx?.let { put("drip_idx", it) }
     }
 
     private companion object {
         const val GATE = "0xABCDEF1234567890abcdef1234567890ABCDEF12"
-        const val DRIP = "drip-uuid-1"
+        const val SERIES_UUID = "premiere-uuid-1"
     }
 }

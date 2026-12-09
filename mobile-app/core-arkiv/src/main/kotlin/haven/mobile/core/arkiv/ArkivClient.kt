@@ -50,9 +50,9 @@ interface ArkivClient {
     suspend fun discoverUserCommunities(address: String): Result<List<Community>>
 
     /**
-     * Every live drip-launch stage on Arkiv, whoever published it.
+     * Every live premiere stage on Arkiv, whoever published it.
      *
-     * Parity with `haven-dapp`'s `UpcomingDrops`: drip PART entities joined to their SERIES header
+     * Parity with `haven-dapp`'s `UpcomingDrops`: premiere PART entities joined to their SERIES header
      * per `drip_id` (parts carry no title, token or chain of their own), stages past an expiry gap
      * trimmed reader-side. Global discovery — no wallet, no gate membership — so a reader who holds
      * nothing can still find launches to pump.
@@ -69,7 +69,7 @@ interface ArkivClient {
      * and a lookup per uploader: the caller derives the gates, each community's archive, each
      * uploader's uploads and the feed from this one result.
      *
-     * Differences from the per-gate listings: expired records are dropped, and drip PARTs are joined
+     * Differences from the per-gate listings: expired records are dropped, and premiere PARTs are joined
      * to their SERIES header for a title and a gate. [MediaItem.createdAt] is left unresolved (epoch)
      * — resolve it for just the items a caller keeps with [resolveCreatedAt], so a scan never pays a
      * block-header lookup per record in the whole catalogue.

@@ -46,7 +46,7 @@ fun watchRouteFor(itemId: String): String = "watch/$itemId"
  * needs an argument it does not have can only guess. Onboarding is a gate rather than a destination.
  * The Feed list and Communities roster tabs were retired in the navigation cleanup: attestation,
  * publisher search/follow, and unlock-all live in Library now, and a locked item's Trade pill goes
- * straight to its gate's market (or to Launches for a drip premiere) — discovery starts from
+ * straight to its gate's market (or to Launches for a premiere) — discovery starts from
  * content, not from a roster of truncated token addresses.
  *
  * Launches sits next to the library because it is the library's complement: global discovery

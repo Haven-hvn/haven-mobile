@@ -672,16 +672,16 @@ class ArkivClientImpl @Inject constructor(
          */
         const val MAX_SCAN_PAGES = 200
         /**
-         * Drip PART rows: the `grp` marker plus `gate_type = i32(4)`, the numeric per-marketcap
+         * Premiere PART rows: the `grp` marker plus `gate_type = i32(4)`, the numeric per-marketcap
          * spelling writers stamp. Same types the SDK emits, so comparison stays type-exact.
          */
-        const val DRIP_PARTS_QUERY = "grp = str('haven.video.drip.part') AND gate_type = i32(4)"
-        const val DRIP_PART_GROUP = "haven.video.drip.part"
-        const val DRIP_SERIES_GROUP = "haven.video.drip.series"
+        const val PREMIERE_PARTS_QUERY = "grp = str('haven.video.drip.part') AND gate_type = i32(4)"
+        const val PREMIERE_PART_GROUP = "haven.video.drip.part"
+        const val PREMIERE_SERIES_GROUP = "haven.video.drip.series"
         /** Series headers per `drip_id`: one lookup, near-unique, same `limit(5)` as the dapp. */
         const val SERIES_LOOKUP_LIMIT = 5
         /** Sanity bound for `drip_idx`; anything past it is corrupt, not a late stage. */
-        const val MAX_DRIP_INDEX = 100_000L
+        const val MAX_STAGE_INDEX = 100_000L
         /**
          * Board comments (`haven.board.post`, see `redhaven/arkiv/schema.md`): one grp query,
          * paged like the catalogue scan but capped at [MAX_BOARD_PAGES]. Comments carry 7-day
@@ -728,16 +728,16 @@ class ArkivClientImpl @Inject constructor(
         notConfigured<List<LaunchStage>>()?.let { return it }
         return withContext(Dispatchers.IO) {
             try {
-                // Drip PARTs, walked whole: the gap rule needs every stage of a launch before it
+                // Premiere PARTs, walked whole: the gap rule needs every stage of a launch before it
                 // can tell a hole from a cut-off page, so the parts query pages (bounded, like
                 // `discoverGates`) instead of taking one capped list like the dapp's `limit(24)`.
                 val partsByKey = LinkedHashMap<String, JSONObject>()
                 var cursor: String? = null
                 var pages = 0
                 do {
-                    val (items, next, _) = queryPage(DRIP_PARTS_QUERY, SCAN_PAGE_SIZE, cursor, atBlock = null)
+                    val (items, next, _) = queryPage(PREMIERE_PARTS_QUERY, SCAN_PAGE_SIZE, cursor, atBlock = null)
                     for (item in items) {
-                        if (item.optString("grp", null) != DRIP_PART_GROUP) continue
+                        if (item.optString("grp", null) != PREMIERE_PART_GROUP) continue
                         val key = item.optString("key", null)?.takeIf { it.isNotEmpty() } ?: continue
                         partsByKey.putIfAbsent(key, item)
                     }
@@ -748,13 +748,13 @@ class ArkivClientImpl @Inject constructor(
                 // One series fetch per distinct drip_id — shared facts live on the header, never
                 // on the part. A single `drip_id` equality plus a client-side `grp` check, exactly
                 // like the dapp's find-or-create lookup.
-                val dripIds = parts
+                val seriesIds = parts
                     .mapNotNull { it.optString("drip_id", null)?.takeIf { id -> id.isNotEmpty() } }
                     .distinct()
                 val seriesById = coroutineScope {
-                    dripIds.map { dripId -> async { dripId to findDripSeries(dripId) } }
+                    seriesIds.map { seriesId -> async { seriesId to findPremiereSeries(seriesId) } }
                         .awaitAll()
-                        .mapNotNull { (dripId, series) -> series?.let { dripId to it } }
+                        .mapNotNull { (seriesId, series) -> series?.let { seriesId to it } }
                         .toMap()
                 }
                 val stages = parts.mapNotNull { it.toLaunchStage(seriesById) }
@@ -768,9 +768,9 @@ class ArkivClientImpl @Inject constructor(
     }
 
     /** The SERIES header for one `drip_id`, or null when it has expired or never existed. */
-    private fun findDripSeries(dripId: String): JSONObject? {
-        val (items, _, _) = queryPage(eqStr("drip_id", dripId), SERIES_LOOKUP_LIMIT, null)
-        return items.firstOrNull { it.optString("grp", null) == DRIP_SERIES_GROUP }
+    private fun findPremiereSeries(seriesId: String): JSONObject? {
+        val (items, _, _) = queryPage(eqStr("drip_id", seriesId), SERIES_LOOKUP_LIMIT, null)
+        return items.firstOrNull { it.optString("grp", null) == PREMIERE_SERIES_GROUP }
     }
 
     override suspend fun getMedia(id: String): Result<MediaItem?> {
@@ -798,7 +798,7 @@ class ArkivClientImpl @Inject constructor(
         return withContext(Dispatchers.IO) {
             try {
                 // The whole catalogue in one paged walk of the Haven groups (see HAVEN_GROUPS_QUERY).
-                // Rows are kept raw until the end so drip PARTs can be joined to their SERIES header.
+                // Rows are kept raw until the end so premiere PARTs can be joined to their SERIES header.
                 val rowsByKey = LinkedHashMap<String, JSONObject>()
                 var head: Long? = null
                 var cursor: String? = null
@@ -907,15 +907,15 @@ class ArkivClientImpl @Inject constructor(
      */
     internal fun catalogItems(rows: List<JSONObject>, headBlock: Long?): List<MediaItem> {
         val seriesById = rows
-            .filter { it.optString("grp", null) == DRIP_SERIES_GROUP }
+            .filter { it.optString("grp", null) == PREMIERE_SERIES_GROUP }
             .mapNotNull { row -> row.firstString("drip_id")?.let { it to row } }
             .toMap()
         return rows.mapNotNull { row ->
             val group = row.optString("grp", null)
-            if (group == DRIP_SERIES_GROUP) return@mapNotNull null
+            if (group == PREMIERE_SERIES_GROUP) return@mapNotNull null
             val item = runCatching { row.toMediaItem() }.getOrNull() ?: return@mapNotNull null
             if (item.id.isEmpty() || isExpired(item.expiresAtBlock, headBlock)) return@mapNotNull null
-            if (group != DRIP_PART_GROUP) return@mapNotNull item
+            if (group != PREMIERE_PART_GROUP) return@mapNotNull item
             val series = row.firstString("drip_id")?.let { seriesById[it] } ?: return@mapNotNull item
             val part = (row.firstIndex("drip_idx") ?: 0) + 1
             val seriesTitle = series.firstString("title")
@@ -1295,22 +1295,22 @@ class ArkivClientImpl @Inject constructor(
      * Mirrors dapp `parseDripInfo` + the `UpcomingDrops` row mapping: per-stage facts (`drip_id`,
      * `drip_idx`, `mcap_usd`) from the part, shared facts (title, total, token, chain) from the
      * series. A part without a `drip_id` or without a positive `mcap_usd` is dropped — the dapp
-     * filters `marketCapTargetUsd > 0` the same way. A missing series degrades to "Untitled Drop"
+     * filters `marketCapTargetUsd > 0` the same way. A missing series degrades to "Untitled launch"
      * with no token rather than dropping the row: the stage exists and its target is real.
      */
     internal fun JSONObject.toLaunchStage(seriesById: Map<String, JSONObject>): LaunchStage? {
-        val dripId = firstString("drip_id")?.takeIf { it.isNotEmpty() } ?: return null
+        val seriesId = firstString("drip_id")?.takeIf { it.isNotEmpty() } ?: return null
         val target = firstLong("mcap_usd") ?: return null
-        val series = seriesById[dripId]
+        val series = seriesById[seriesId]
         return LaunchStage(
             id = firstString("id", "key", "entityKey") ?: "",
-            title = series?.firstString("title")?.takeIf { it.isNotEmpty() } ?: "Untitled Drop",
+            title = series?.firstString("title")?.takeIf { it.isNotEmpty() } ?: "Untitled launch",
             gateToken = series?.firstString("gate_token", "gateTokenAddress", "tokenAddress") ?: "",
             gateChain = series?.let { HavenChain.parse(it.firstChain("gate_chain", "gateChain", "chain")) },
             marketCapTargetUsd = target,
-            dripIndex = firstIndex("drip_idx") ?: 0,
-            dripTotal = series?.firstLong("drip_total")?.toInt() ?: 1,
-            dripId = dripId,
+            stageIndex = firstIndex("drip_idx") ?: 0,
+            stageTotal = series?.firstLong("drip_total")?.toInt() ?: 1,
+            seriesId = seriesId,
             creatorHandle = series?.payloadField("creator"),
             createdAtBlock = firstLong("created_at_block", "createdAtBlock"),
         )
@@ -1335,7 +1335,7 @@ class ArkivClientImpl @Inject constructor(
                 is Number -> value.toLong()
                 is String -> value.trim().toLongOrNull()
                 else -> null
-            }?.takeIf { it in 0..MAX_DRIP_INDEX }
+            }?.takeIf { it in 0..MAX_STAGE_INDEX }
         }
         .firstOrNull()
         ?.toInt()
@@ -1461,7 +1461,7 @@ class ArkivClientImpl @Inject constructor(
                 // v3 seals key on (gate, epoch). Parsed explicitly, not via firstLong: epoch 0
                 // is valid (threshold-zero gates) and must not read as "absent".
                 epoch = obj.optNat("epoch"),
-                // v4 drip seals (haven-aol build_gate_metadata_v4): reserve-unit target and
+                // v4 premiere seals (haven-aol build_gate_metadata_v4): reserve-unit target and
                 // the Bond oracle, both bound by the v4 request and derivation.
                 marketCapTarget = obj.optNat("marketCapTarget"),
                 oracleAddress = obj.optString("oracleAddress", null)?.takeIf { it.isNotEmpty() } ?: "",

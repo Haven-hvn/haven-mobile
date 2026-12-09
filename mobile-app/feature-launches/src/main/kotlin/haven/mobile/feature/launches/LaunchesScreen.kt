@@ -52,11 +52,11 @@ import haven.mobile.core.domain.LaunchStage
 /**
  * Global launches.
  *
- * Parity with `haven-dapp`'s `UpcomingDrops`: every live drip stage, not just what this wallet
- * owns or can open. Each row opens the stage in watch (pump sheet until unlock, premiere after),
+ * Parity with `haven-dapp`'s `UpcomingDrops`: every live premiere stage, not just what this wallet
+ * owns or can open. Each row opens the stage in watch (premiere sheet until unlock, premiere after),
  * where the pump itself happens in-app — rows never link out to a mint.club page.
  *
- * No demo rows: when Arkiv holds no drips the screen says so, rather than showing sample content
+ * No demo rows: when Arkiv holds no premieres the screen says so, rather than showing sample content
  * a reader could mistake for something real to buy.
  */
 @Composable
@@ -225,7 +225,7 @@ private fun LaunchRow(
 
 /** "Stage 2/3 · unlocks at $5M". Mirrors the dapp `UpcomingDrops` row line. */
 fun stageLabel(stage: LaunchStage): String =
-    "Stage ${stage.dripIndex + 1}/${stage.dripTotal} · unlocks at ${formatUsdCompact(stage.marketCapTargetUsd)}"
+    "Stage ${stage.stageIndex + 1}/${stage.stageTotal} · unlocks at ${formatUsdCompact(stage.marketCapTargetUsd)}"
 
 /** `$1.5M` / `$800K` / `$950`. Mirrors dapp `formatUsdCompact`. */
 fun formatUsdCompact(amount: Long): String = when {

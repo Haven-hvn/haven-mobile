@@ -29,7 +29,7 @@ import org.junit.Test
 import java.math.BigInteger
 
 /**
- * gate_type 4 (market-cap drip) unlock against the deployed canister's contract
+ * gate_type 4 (market-cap premiere) unlock against the deployed canister's contract
  * (`haven-aol/src/backend/main.mo`: `requestDecryptionKeyV4`, `getMarketCap`), plus the
  * gate_type / gate-version cross-check. Network and native code are faked.
  */
@@ -271,7 +271,7 @@ class SealedV4UnlockTest {
     }
 
     @Test
-    fun `each drip stage is its own unlock, items of one stage share it`() = runBlocking {
+    fun `each premiere stage is its own unlock, items of one stage share it`() = runBlocking {
         val r = canister(cap = 100)
 
         r.decrypt(v4Item("a", target = 10), r.session).getOrThrow()

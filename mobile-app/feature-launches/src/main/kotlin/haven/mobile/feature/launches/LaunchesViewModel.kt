@@ -29,7 +29,7 @@ sealed interface LaunchesUiState {
 }
 
 /**
- * Global launches: every live drip stage on Arkiv, whoever published it.
+ * Global launches: every live premiere stage on Arkiv, whoever published it.
  *
  * Unlike the library and the feed this asks nothing of the wallet — no address, no gate
  * membership — because discovery is the point: a reader who holds nothing can still find launches
@@ -119,13 +119,13 @@ internal fun filterLaunches(items: List<LaunchStage>, query: String): List<Launc
             item.title.lowercase().contains(needle) ||
             item.gateToken.lowercase().contains(needle) ||
             item.creatorHandle?.lowercase()?.contains(needle) == true ||
-            item.dripId.lowercase().contains(needle)
+            item.seriesId.lowercase().contains(needle)
     }
-    val newestBlock = filtered.groupBy { it.dripId }
+    val newestBlock = filtered.groupBy { it.seriesId }
         .mapValues { (_, group) -> group.maxOfOrNull { it.createdAtBlock ?: -1 } ?: -1 }
     return filtered.sortedWith(
-        compareByDescending<LaunchStage> { newestBlock[it.dripId] }
-            .thenBy { it.dripId }
-            .thenBy { it.dripIndex },
+        compareByDescending<LaunchStage> { newestBlock[it.seriesId] }
+            .thenBy { it.seriesId }
+            .thenBy { it.stageIndex },
     )
 }

@@ -17,7 +17,7 @@ import org.json.JSONObject
  * Minimal in-app Mint Club trading for Arkiv-associated gate tokens.
  *
  * Scope is deliberately narrow: this only ever trades the gate token on the
- * [DripPump] sheet — i.e. tokens already associated with both Mint Club and an
+ * [PremiereGate] sheet — i.e. tokens already associated with both Mint Club and an
  * Arkiv premiere. No token picker, no Uniswap, no new screens.
  *
  * Execution goes through the connected wallet ([WalletSession.sendTransaction]);

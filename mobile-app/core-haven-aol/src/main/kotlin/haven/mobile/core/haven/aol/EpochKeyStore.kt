@@ -36,7 +36,7 @@ data class EpochUnlockData(
  * plus the wallet whose access was checked. [epoch] is the *effective* epoch
  * (0 when threshold is 0), so records the canister collapses together share
  * one entry. [marketCapTarget] is null for v3 and set for v4 — different
- * stages of one drip are different keys.
+ * stages of one premiere are different keys.
  *
  * Top-level (was nested in `HavenAolImpl`) so the persistence layer can
  * encode it without reaching inside the holder.

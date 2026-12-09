@@ -103,11 +103,11 @@ sealed interface ContentState {
     data class Failed(val code: String, val message: String) : ContentState
 
     /**
-     * gate_type 4 drip stage whose market-cap target isn't reached yet (whole reserve units).
-     * Not a failure the reader can fix with a wallet: the screen shows the pump sheet, and
+     * gate_type 4 premiere stage whose market-cap target isn't reached yet (whole reserve units).
+     * Not a failure the reader can fix with a wallet: the screen shows the premiere sheet, and
      * "check again" re-runs [WatchViewModel.retry].
      */
-    data class LockedDrip(
+    data class LockedPremiere(
         val required: java.math.BigInteger,
         val actual: java.math.BigInteger,
     ) : ContentState
@@ -169,7 +169,7 @@ class WatchViewModel @Inject constructor(
     private val nowPlaying: NowPlayingRepository,
     private val playbackSession: PlaybackSession,
     private val feedPreparationManager: FeedPreparationManager,
-    /** Exposed so the drip sheet can offer in-app trading when a wallet is connected. */
+    /** Exposed so the premiere sheet can offer in-app trading when a wallet is connected. */
     val walletSession: WalletSession,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
@@ -312,9 +312,9 @@ class WatchViewModel @Inject constructor(
             // A feed-locked item is not this wallet's to open — and its metadata is not
             // theirs either, so deep links and stale queues land on the same generic
             // not-found screen as a missing item instead of rendering its title. The
-            // one exception is a drip premiere ([watchBlocked]): launches are public
+            // one exception is a premiere ([watchBlocked]): launches are public
             // discovery — the Launches tab already shows their title and token to
-            // non-holders — and the pump sheet is where a non-holder comes to buy, so
+            // non-holders — and the premiere sheet is where a non-holder comes to buy, so
             // it renders for them while staging/refusal still applies everywhere else.
             media == null || media.watchBlocked() -> WatchUiState.NotFound
             else -> WatchUiState.Ready(
@@ -430,10 +430,10 @@ class WatchViewModel @Inject constructor(
                     logStage("failed code=WALLET_NOT_CONNECTED id=${media.id}")
                     return@launch
                 }
-                // A locked drip stage would only ever refuse the signature — say why first.
+                // A locked premiere stage would only ever refuse the signature — say why first.
                 (havenAol.precheck(media) as? HavenError.MarketCapNotReached)?.let { locked ->
                     if (itemId.value == media.id) {
-                        content.value = ContentState.LockedDrip(locked.required, locked.actual)
+                        content.value = ContentState.LockedPremiere(locked.required, locked.actual)
                     }
                     return@launch
                 }
@@ -735,7 +735,7 @@ class WatchViewModel @Inject constructor(
     /**
      * The content key for a gated item: session cache first, else the canister (one silent or
      * disclosed signature). Publishes UNLOCKING, and on failure the specific failure state (dry
-     * canister, drip below target, anything else), so callers only need to propagate the error.
+     * canister, premiere below target, anything else), so callers only need to propagate the error.
      */
     private suspend fun acquireKey(media: MediaItem, piece: cloud.filecoin.foc.cache.PieceRef): Result<ByteArray> {
         var key: ByteArray?
@@ -765,7 +765,7 @@ class WatchViewModel @Inject constructor(
                     // The cap moved back under the target between pre-check and unlock,
                     // or the pre-check couldn't reach the canister.
                     if (itemId.value == media.id) {
-                        content.value = ContentState.LockedDrip(throwable.required, throwable.actual)
+                        content.value = ContentState.LockedPremiere(throwable.required, throwable.actual)
                     }
                     return Result.failure(throwable)
                 }
@@ -1212,12 +1212,12 @@ internal fun MediaKind.rendersInline(): Boolean = this != MediaKind.FILE
 
 /**
  * Whether the viewer must refuse this item outright. Feed-locked items are refused
- * except drip premieres, whose pump sheet (title, token and the in-app buy panel)
+ * except premieres, whose premiere sheet (title, token and the in-app buy panel)
  * is public trading surface — it stages and decrypts nothing, so letting a
  * non-holder reach it leaks only what the Launches tab already publishes.
  * [WatchViewModel.prepare] and staging keep their own feed-locked refusals regardless.
  */
-internal fun MediaItem.watchBlocked(): Boolean = feedLocked && dripPump() == null
+internal fun MediaItem.watchBlocked(): Boolean = feedLocked && premiereGate() == null
 
 /**
  * Only a confirmed unavailable piece may leave the viewer automatically.

@@ -156,7 +156,7 @@ sealed class HavenError(
     ) : HavenError("CONNECT_FAILED", message, cause)
 
     /**
-     * gate_type 4: the gate token's market cap has not reached this drip stage's target yet.
+     * gate_type 4: the gate token's market cap has not reached this premiere stage's target yet.
      * Both values in whole reserve units (whole ETH for native-reserve Bond tokens), as the
      * canister reports them in `#MarketCapNotReached`. Not a wallet or access problem —
      * the stage opens for every holder once the community pumps the token.

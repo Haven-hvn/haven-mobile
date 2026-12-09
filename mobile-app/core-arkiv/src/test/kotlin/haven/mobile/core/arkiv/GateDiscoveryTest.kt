@@ -53,7 +53,7 @@ class GateDiscoveryTest {
 
     @Test
     fun `discovery scan covers every media-bearing Haven group`() {
-        // A community's gate lives on its media rows, and media is published to video, audio, drip
+        // A community's gate lives on its media rows, and media is published to video, audio, premiere
         // and the generic-file groups (image/text/file). Dropping any of them from the scan hides
         // that whole DAO from discovery and drops its items from a single-scan refresh — an
         // audio-only, image-only or file-only community must still be found.

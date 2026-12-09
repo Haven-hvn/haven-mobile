@@ -166,7 +166,7 @@ fun WatchScreen(
 
             is WatchUiState.Ready -> {
                 val media = state.item
-                val locked = state.content as? ContentState.LockedDrip
+                val locked = state.content as? ContentState.LockedPremiere
                 // Method 4 (gate_type 4): the chunk unlocks collectively when the gate token is
                 // pumped to its market-cap target. Sealed v4 stages go through the normal unlock
                 // (which checks the live cap before any signature) and show this sheet only while
@@ -174,12 +174,12 @@ fun WatchScreen(
                 // feed-locked premiere (see watchBlocked) also lands here: the sheet is the
                 // trading surface where a non-holder buys in, and it stages nothing — prepare()
                 // below never runs for it.
-                val pump = media.dripPump(current = locked?.actual)
+                val pump = media.premiereGate(current = locked?.actual)
                     ?.takeIf { !it.unlockable || locked != null || media.feedLocked }
                 val walletAddress by viewModel.walletSession.address.collectAsState()
 
                 if (pump != null) {
-                    DripPumpScreen(
+                    PremiereScreen(
                         media = media,
                         pump = pump,
                         // No retry for a feed-locked premiere: re-checking changes nothing
@@ -256,8 +256,8 @@ fun WatchScreen(
                             )
                         }
 
-                        // Only reachable when the item has no drip facts to show the sheet with.
-                        is ContentState.LockedDrip -> ErrorState(
+                        // Only reachable when the item has no premiere facts to show the sheet with.
+                        is ContentState.LockedPremiere -> ErrorState(
                             title = "Not unlocked yet",
                             message = "This premiere opens when its gate token's market cap " +
                                 "reaches ${content.required} ETH (now ${content.actual} ETH).",

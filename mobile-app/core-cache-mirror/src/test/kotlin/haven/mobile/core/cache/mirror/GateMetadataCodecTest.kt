@@ -27,12 +27,12 @@ class GateMetadataCodecTest {
             tokenAddress = "0xtoken", threshold = "1", epoch = 680,
         )
         val free = v3.copy(threshold = "0", epoch = 0)
-        val drip = v3.copy(version = 4, marketCapTarget = 12, oracleAddress = "0xbond", attributeGateType = 4)
-        val zeroTarget = drip.copy(marketCapTarget = 0)
+        val premiere = v3.copy(version = 4, marketCapTarget = 12, oracleAddress = "0xbond", attributeGateType = 4)
+        val zeroTarget = premiere.copy(marketCapTarget = 0)
 
         assertEquals(v3, parseGateMetadata(jsonFromGateMetadata(v3)))
         assertEquals(free, parseGateMetadata(jsonFromGateMetadata(free)))
-        assertEquals(drip, parseGateMetadata(jsonFromGateMetadata(drip)))
+        assertEquals(premiere, parseGateMetadata(jsonFromGateMetadata(premiere)))
         assertEquals(zeroTarget, parseGateMetadata(jsonFromGateMetadata(zeroTarget)))
         // Rows written before epochs were stored read back with no epoch (fail closed at unlock).
         assertEquals(

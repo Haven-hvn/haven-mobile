@@ -38,7 +38,7 @@ import haven.mobile.core.domain.havenChain
 /**
  * Method 4 (gate_type 4) pump-to-premiere sheet.
  *
- * A market-cap drip chunk unlocks collectively: the community pumps the gate token until its
+ * A market-cap premiere chunk unlocks collectively: the community pumps the gate token until its
  * market cap reaches the chunk target, and only then can holders decrypt. This screen says that
  * up front — with the in-app trade panel — instead of failing later with an inscrutable decrypt
  * error. It never unlocks content itself: sealed v4 stages unlock through the normal decrypt
@@ -46,10 +46,10 @@ import haven.mobile.core.domain.havenChain
  * before asking for a signature), and this sheet is what readers see until then. The pump
  * never leaves the app: no browser, no mint.club page.
  */
-data class DripPump(
+data class PremiereGate(
     /**
      * Market-cap target for this chunk. Whole USD for legacy V4 shapes; whole reserve units
-     * (ETH) for sealed v4 drips — see [unit].
+     * (ETH) for sealed v4 premieres — see [unit].
      */
     val targetUsd: Long,
     /** Gate token contract to pump, best-available spelling. Null when unknown. */
@@ -57,10 +57,10 @@ data class DripPump(
     /** Chain carrying the gate token, when it resolves. */
     val chain: HavenChain?,
     /** Unit of [targetUsd] and [current]. */
-    val unit: DripTargetUnit = DripTargetUnit.USD,
+    val unit: PremiereTargetUnit = PremiereTargetUnit.USD,
     /** Live market cap in [unit], when the key service reported it (a locked unlock attempt). */
     val current: java.math.BigInteger? = null,
-    /** True for sealed v4 drips, which unlock in-app once the target is reached. */
+    /** True for sealed v4 premieres, which unlock in-app once the target is reached. */
     val unlockable: Boolean = false,
 ) {
     /** `$5M` for USD targets, `12 ETH` for reserve-unit targets. */
@@ -74,11 +74,11 @@ data class DripPump(
  * Sealed v4 targets are whole reserve units of the gate token's Bond curve — whole ETH for
  * the native-reserve tokens the canister supports. Legacy V4 shapes carried USD.
  */
-enum class DripTargetUnit { USD, RESERVE_ETH }
+enum class PremiereTargetUnit { USD, RESERVE_ETH }
 
-internal fun formatTarget(amount: java.math.BigInteger, unit: DripTargetUnit): String = when (unit) {
-    DripTargetUnit.USD -> formatUsdCompact(amount.toLong())
-    DripTargetUnit.RESERVE_ETH -> "${formatCompact(amount)} ETH"
+internal fun formatTarget(amount: java.math.BigInteger, unit: PremiereTargetUnit): String = when (unit) {
+    PremiereTargetUnit.USD -> formatUsdCompact(amount.toLong())
+    PremiereTargetUnit.RESERVE_ETH -> "${formatCompact(amount)} ETH"
 }
 
 private fun formatCompact(amount: java.math.BigInteger): String {
@@ -91,41 +91,41 @@ private fun formatCompact(amount: java.math.BigInteger): String {
     }
 }
 
-/** The v4 drip gate on this item, preferring the content gate over the CID-layer gate. */
-fun MediaItem.dripPumpGate(): GateMetadata.V4? =
+/** The v4 premiere gate on this item, preferring the content gate over the CID-layer gate. */
+fun MediaItem.premiereV4Gate(): GateMetadata.V4? =
     (encryptionMetadata as? GateMetadata.V4)
         ?: (cidEncryptionMetadata as? GateMetadata.V4)
 
-/** The sealed v4 drip gate on this item (content layer only — that is what unlocks playback). */
-fun MediaItem.sealedDripGate(): GateMetadata.Sealed? =
-    (encryptionMetadata as? GateMetadata.Sealed)?.takeIf { it.isMarketCapDrip && it.marketCapTarget != null }
+/** The sealed v4 premiere gate on this item (content layer only — that is what unlocks playback). */
+fun MediaItem.sealedPremiereGate(): GateMetadata.Sealed? =
+    (encryptionMetadata as? GateMetadata.Sealed)?.takeIf { it.isMarketCapGate && it.marketCapTarget != null }
 
 /**
- * Collective-unlock facts for the sheet. Null when the item is not a market-cap drip.
+ * Collective-unlock facts for the sheet. Null when the item is not a market-cap premiere.
  *
  * Token resolution order: entity gate attributes (`gate_token`), then the v4 gate JSON
  * (`tokenAddress`), then `gateReference` when it is address-shaped. Chain resolves the same
  * way via [HavenChain.parse].
  */
-fun MediaItem.dripPump(current: java.math.BigInteger? = null): DripPump? {
-    sealedDripGate()?.let { sealed ->
+fun MediaItem.premiereGate(current: java.math.BigInteger? = null): PremiereGate? {
+    sealedPremiereGate()?.let { sealed ->
         val token = gate?.tokenAddress?.takeIf { it.isAddressShaped() }
             ?: sealed.tokenAddress.takeIf { it.isAddressShaped() }
-        return DripPump(
+        return PremiereGate(
             targetUsd = sealed.marketCapTarget ?: 0L,
             tokenAddress = token,
             chain = gate?.havenChain() ?: HavenChain.parse(sealed.chain.ifBlank { gate?.chain }),
-            unit = DripTargetUnit.RESERVE_ETH,
+            unit = PremiereTargetUnit.RESERVE_ETH,
             current = current,
             unlockable = true,
         )
     }
-    val v4 = dripPumpGate() ?: return null
+    val v4 = premiereV4Gate() ?: return null
     val token = gate?.tokenAddress?.takeIf { it.isAddressShaped() }
         ?: v4.tokenAddress.takeIf { it.isAddressShaped() }
         ?: v4.gateReference.takeIf { it.isAddressShaped() }
     val chain = gate?.havenChain() ?: HavenChain.parse(v4.chain.ifBlank { gate?.chain })
-    return DripPump(
+    return PremiereGate(
         targetUsd = v4.marketCapTargetUsd,
         tokenAddress = token,
         chain = chain,
@@ -158,9 +158,9 @@ private fun String.isAddressShaped(): Boolean {
 }
 
 @Composable
-fun DripPumpScreen(
+fun PremiereScreen(
     media: MediaItem,
-    pump: DripPump,
+    pump: PremiereGate,
     onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     /** Connected wallet; when null the sheet keeps share/copy and no trade panel renders. */
@@ -171,7 +171,7 @@ fun DripPumpScreen(
     val target = pump.targetLabel
     val tokenLabel = pump.tokenAddress?.let { shortAddress(it) } ?: "gate token"
     val chainLabel = pump.chain?.label ?: "its chain"
-    val shareText = "Help pump $tokenLabel to $target to premiere \"${media.title}\" on OpenFileBot"
+    val shareText = "Help reach $target to premiere \"${media.title}\" on OpenFileBot ($tokenLabel)"
 
     Column(
         modifier = modifier
@@ -188,7 +188,7 @@ fun DripPumpScreen(
         )
         Spacer(Modifier.height(HavenSpacing.md))
         Text(
-            text = "This premiere needs a pump",
+            text = "This premiere is locked",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
@@ -240,7 +240,7 @@ fun DripPumpScreen(
             ) {
                 Icon(Icons.Default.Share, contentDescription = null)
                 Spacer(Modifier.size(HavenSpacing.sm))
-                Text("Share to pump")
+                Text("Share")
             }
             Spacer(Modifier.height(HavenSpacing.sm))
             OutlinedButton(
@@ -255,7 +255,7 @@ fun DripPumpScreen(
             }
             Spacer(Modifier.height(HavenSpacing.md))
             Text(
-                text = "Pumping raises the market cap; holding lets you decrypt after unlock. " +
+                text = "Buying raises the market cap; holding lets you decrypt after unlock. " +
                     "Two steps, one crew.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -285,12 +285,6 @@ fun DripPumpScreen(
                 Text(if (pump.unlockable) "Check again and unlock" else "Check again")
             }
         }
-        Spacer(Modifier.height(HavenSpacing.md))
-        Text(
-            text = "GATE_TYPE_4",
-            style = HavenTheme.text.monoSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -306,7 +300,7 @@ private fun shareText(context: Context, text: String) {
         putExtra(Intent.EXTRA_TEXT, text)
     }
     runCatching {
-        context.startActivity(Intent.createChooser(send, "Share to pump"))
+        context.startActivity(Intent.createChooser(send, "Share"))
     }.onFailure {
         copyAddress(context, text)
     }

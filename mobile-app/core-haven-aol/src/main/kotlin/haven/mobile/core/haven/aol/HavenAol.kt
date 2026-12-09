@@ -13,7 +13,7 @@ interface HavenAol {
     suspend fun hasCachedKey(item: MediaItem): Boolean
     /**
      * Anything known to block an unlock *before* asking for a signature, or null. Today:
-     * [haven.mobile.core.domain.error.HavenError.MarketCapNotReached] for a gate_type 4 drip
+     * [haven.mobile.core.domain.error.HavenError.MarketCapNotReached] for a gate_type 4 premiere
      * stage whose target isn't reached yet (read from the canister, no signature). Null also
      * means "couldn't tell" — the signed unlock remains the authority.
      */

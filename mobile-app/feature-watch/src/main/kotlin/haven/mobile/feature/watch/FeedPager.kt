@@ -381,12 +381,12 @@ fun FeedPager(
 }
 
 /**
- * Legacy (non-sealed) drip gates never unlock in-app: the pump sheet is the whole
+ * Legacy (non-sealed) premiere gates never unlock in-app: the premiere sheet is the whole
  * experience, mirroring the viewer's own predicate. Sealed v4 premieres that are still
- * below target surface through [ContentState.LockedDrip] after `prepare` instead.
+ * below target surface through [ContentState.LockedPremiere] after `prepare` instead.
  */
 private fun MediaItem.isFeedPumpPage(): Boolean =
-    !feedLocked && dripPump()?.let { !it.unlockable } == true
+    !feedLocked && premiereGate()?.let { !it.unlockable } == true
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -549,7 +549,7 @@ private fun FeedPage(
                         )
                     }
                 }
-                is ContentState.LockedDrip -> Column(
+                is ContentState.LockedPremiere -> Column(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(HavenSpacing.gutter),
@@ -1347,7 +1347,7 @@ private fun FeedDocumentStage(file: File) {
 /**
  * The details sheet: everything the viewer used to carry below the media — provenance,
  * chapters, read-only comments — plus the states that have no page of their own
- * (signature disclosure, pump sheet, file export, full document). Playback itself stays
+ * (signature disclosure, premiere sheet, file export, full document). Playback itself stays
  * on the page behind the sheet.
  */
 @Composable
@@ -1366,19 +1366,19 @@ private fun FeedDetailsSheet(
 ) {
     val context = LocalContext.current
     val content = ready?.content
-    val pumpFacts = media.dripPump(current = (content as? ContentState.LockedDrip)?.actual)
+    val pumpFacts = media.premiereGate(current = (content as? ContentState.LockedPremiere)?.actual)
     val isPump = !media.feedLocked && pumpFacts != null && !pumpFacts.unlockable
     val effectiveKind = (content as? ContentState.Ready)?.presentationKind ?: media.kind
 
     when {
-        isPump || content is ContentState.LockedDrip -> {
+        isPump || content is ContentState.LockedPremiere -> {
             if (pumpFacts != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 640.dp),
                 ) {
-                    DripPumpScreen(
+                    PremiereScreen(
                         media = media,
                         pump = pumpFacts,
                         onRetry = if (media.feedLocked) null else ({ viewModel.retry(media) }),

@@ -75,13 +75,13 @@ open class HavenAolImpl @Inject constructor(
         aesKeyCache.get(cacheKey)?.let { return Result.success(it) }
         val gate = item.gate
         // Pre-seal V4 shapes (`wrappedKey` + `marketCapTarget`, no `encryptedAesKey`): no writer
-        // emits them and they carry nothing the canister can unwrap. Real v4 drips are sealed
+        // emits them and they carry nothing the canister can unwrap. Real v4 premieres are sealed
         // records (`Sealed.version == 4`) routed below. Fail closed, never derive for them.
         val isLegacyV4 = item.encryptionMetadata is haven.mobile.core.domain.GateMetadata.V4
         if (isLegacyV4) {
             return Result.failure(
                 HavenError.UnsupportedGateMetadata(
-                    "This premiere uses a legacy drip gate shape this build can't unlock.",
+                    "This premiere uses an older locked format this build can't unlock.",
                 ),
             )
         }
@@ -245,7 +245,7 @@ open class HavenAolImpl @Inject constructor(
     // ── Protocols v3 and v4: per-(gate, epoch[, target]) seals ───────────────────────────
     //
     // v3 (gate_type 3): one VetKey per (chain, token, threshold, epoch).
-    // v4 (gate_type 4, market-cap drip): the same plus the stage's `marketCapTarget`, and the
+    // v4 (gate_type 4, market-cap premiere): the same plus the stage's `marketCapTarget`, and the
     // canister refuses to derive until the gate token's Bond-curve market cap reaches it.
     // Both sign (wallet, transport key, epoch[, target], nonce) — never a CID — so one unlock
     // serves every item sealed under the same bucket, each still opening its own
@@ -646,7 +646,7 @@ open class HavenAolImpl @Inject constructor(
     override suspend fun precheck(item: MediaItem): HavenError? {
         if (config.canisterId.isBlank() || config.icHost.isBlank()) return null
         val sealed = item.encryptionMetadata as? haven.mobile.core.domain.GateMetadata.Sealed ?: return null
-        if (!sealed.isMarketCapDrip || sealed.gateTypeConflict) return null
+        if (!sealed.isMarketCapGate || sealed.gateTypeConflict) return null
         // The market cap is wallet-independent; with no wallet the session-cache lookup simply
         // misses and the cap check still runs.
         val address = walletSession.address.value ?: ""
@@ -1102,7 +1102,7 @@ open class HavenAolImpl @Inject constructor(
             else rest.add(idx)
         }
         val address = session.address.value
-        // Sealed v3/v4 grouping over the remainder: one bucket (gate, epoch[, drip target]) =
+        // Sealed v3/v4 grouping over the remainder: one bucket (gate, epoch[, premiere target]) =
         // one signature, however many items. Null key (not v3/v4, incomplete, inconsistent)
         // means single decrypt, which fails closed.
         val v3Groups = mutableMapOf<EpochGateKey?, MutableList<Int>>()

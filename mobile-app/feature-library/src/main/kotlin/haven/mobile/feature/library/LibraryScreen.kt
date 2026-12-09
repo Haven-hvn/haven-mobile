@@ -438,7 +438,7 @@ fun LibraryScreen(
 /**
  * A locked card's chest: one tap to wherever this item's gate asset trades
  * (see [lockedUnlockTarget]) — the open market for regular gates, or the
- * Launches tab for a drip premiere, which also receives the
+ * Launches tab for a premiere, which also receives the
  * gate token as its search, handed over through the destination's saved-state handle —
  * the same mechanism the viewer uses to return its unavailable notice here — because a
  * reader facing a type-only locked card has no title to search by themselves.

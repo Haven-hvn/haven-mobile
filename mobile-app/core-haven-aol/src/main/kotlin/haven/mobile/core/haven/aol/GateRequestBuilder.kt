@@ -167,7 +167,7 @@ class GateRequestBuilder {
      * Canonical v4 `GateRequestV4` typed data for `requestDecryptionKeyV4` — verified by the
      * canister against `GateRequestV4(address evmAddress,bytes transportPublicKey,uint256 epoch,
      * uint256 marketCapTarget,uint256 nonce)` (typehash `b9d5f143…0afd`, `src/backend/main.mo`).
-     * The signature commits to the drip stage's target, so one signature cannot be replayed
+     * The signature commits to the premiere stage's target, so one signature cannot be replayed
      * for a later, higher stage. Same `HavenAOL` domain as v1/v3.
      */
     fun buildV4Request(

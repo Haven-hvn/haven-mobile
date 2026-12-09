@@ -18,7 +18,7 @@ class LaunchDiscoveryTest {
 
     private fun stageOf(partJson: String, seriesJson: String? = SERIES) = with(client) {
         val part = JSONObject(partJson)
-        val series = seriesJson?.let { mapOf(DRIP_ID to JSONObject(it)) } ?: emptyMap()
+        val series = seriesJson?.let { mapOf(SERIES_ID to JSONObject(it)) } ?: emptyMap()
         part.toLaunchStage(series)
     }
 
@@ -30,36 +30,36 @@ class LaunchDiscoveryTest {
         assertEquals("0x1111111111111111111111111111111111111111", stage.gateToken)
         assertEquals(HavenChain.BASE_MAINNET, stage.gateChain)
         assertEquals(1_000_000, stage.marketCapTargetUsd)
-        assertEquals(0, stage.dripIndex)
-        assertEquals(3, stage.dripTotal)
-        assertEquals(DRIP_ID, stage.dripId)
+        assertEquals(0, stage.stageIndex)
+        assertEquals(3, stage.stageTotal)
+        assertEquals(SERIES_ID, stage.seriesId)
         assertEquals("polycat", stage.creatorHandle)
     }
 
     @Test
     fun `missing series degrades to untitled without token`() {
         val stage = stageOf(PART, seriesJson = null)!!
-        assertEquals("Untitled Drop", stage.title)
+        assertEquals("Untitled launch", stage.title)
         assertEquals("", stage.gateToken)
         assertNull(stage.gateChain)
-        assertEquals(1, stage.dripTotal)
+        assertEquals(1, stage.stageTotal)
         assertNull(stage.creatorHandle)
         // The stage itself is still real: its id, index and target survive.
         assertEquals(1_000_000, stage.marketCapTargetUsd)
-        assertEquals(0, stage.dripIndex)
+        assertEquals(0, stage.stageIndex)
     }
 
     @Test
-    fun `part without target or drip id is dropped`() {
+    fun `part without target or premiere id is dropped`() {
         assertNull(stageOf(PART_NO_MCAP))
         assertNull(stageOf(PART_ZERO_MCAP))
-        assertNull(stageOf(PART_NO_DRIP_ID))
+        assertNull(stageOf(PART_NO_SERIES_ID))
     }
 
     @Test
     fun `missing index reads as the premiere`() {
         val stage = stageOf(PART_NO_INDEX)!!
-        assertEquals(0, stage.dripIndex)
+        assertEquals(0, stage.stageIndex)
     }
 
     @Test
@@ -76,7 +76,7 @@ class LaunchDiscoveryTest {
     }
 
     private companion object {
-        const val DRIP_ID = "drip-uuid-1"
+        const val SERIES_ID = "premiere-uuid-1"
 
         const val PART = """{
             "key": "0xpart00000000000000000000000000000000000000000000000000000001",
@@ -118,7 +118,7 @@ class LaunchDiscoveryTest {
 
         const val PART_NO_MCAP = """{"key": "0x01", "drip_id": "drip-uuid-1", "drip_idx": 1}"""
         const val PART_ZERO_MCAP = """{"key": "0x01", "drip_id": "drip-uuid-1", "drip_idx": 1, "mcap_usd": 0}"""
-        const val PART_NO_DRIP_ID = """{"key": "0x01", "drip_idx": 1, "mcap_usd": 1000}"""
+        const val PART_NO_SERIES_ID = """{"key": "0x01", "drip_idx": 1, "mcap_usd": 1000}"""
         const val PART_NO_INDEX = """{"key": "0x01", "drip_id": "drip-uuid-1", "mcap_usd": 1000}"""
     }
 }

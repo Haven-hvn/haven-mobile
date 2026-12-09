@@ -154,7 +154,7 @@ class PayloadMergeTest {
     }
 
     @Test
-    fun `v4 drip gate keeps its reserve target and oracle`() {
+    fun `v4 premiere gate keeps its reserve target and oracle`() {
         // Byte shape of haven-aol `build_gate_metadata_v4`.
         val v4Gate = JSONObject()
             .put("version", 4)
@@ -169,10 +169,10 @@ class PayloadMergeTest {
             .toString()
         val payload = JSONObject().put("piece", "bafkpiece").put("gate", v4Gate).toString()
         val gate = with(client) { normalizedOf(payload, gateType = 4).toMediaItem() }.encryptionMetadata
-            as? GateMetadata.Sealed ?: throw AssertionError("v4 drips are sealed records")
+            as? GateMetadata.Sealed ?: throw AssertionError("v4 premieres are sealed records")
 
         assertEquals(4L, gate.version)
-        assertTrue(gate.isMarketCapDrip)
+        assertTrue(gate.isMarketCapGate)
         assertEquals(12L, gate.marketCapTarget)
         assertEquals("0xbond", gate.oracleAddress)
         assertEquals(670L, gate.epoch)

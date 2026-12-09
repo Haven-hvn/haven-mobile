@@ -71,7 +71,7 @@ sealed interface FeedPrepared {
  *    no now-playing, no chapters. Only [WatchViewModel.prepare] publishing a
  *    [preparationFor] result for the opened item does that, exactly as staging did.
  *  - **Never touches locked or pump pages.** [shouldPrepare] refuses feed-locked items
- *    (type-only — there is nothing to warm) and legacy drip gates that cannot unlock
+ *    (type-only — there is nothing to warm) and legacy premiere gates that cannot unlock
  *    in-app. Only VIDEO/AUDIO warm; other kinds settle-prepare as before.
  *  - **Pins what it retains.** Pieces for items still in the window are published to
  *    [SpoolPins] (Songbook pins its queue lookahead the same way), so a spool trim
@@ -214,9 +214,9 @@ class FeedPreparationManager @Inject constructor(
         if (media.kind != MediaKind.VIDEO && media.kind != MediaKind.AUDIO) return false
         if (media.pieceRef == null) return false
         if (walletSession.address.value == null) return false
-        // Legacy drip gates never unlock in-app (the pump sheet is the whole
+        // Legacy premiere gates never unlock in-app (the premiere sheet is the whole
         // experience); sealed premieres fall to the key check below instead.
-        if (media.dripPump()?.let { !it.unlockable } == true) return false
+        if (media.premiereGate()?.let { !it.unlockable } == true) return false
         return true
     }
 

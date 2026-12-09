@@ -20,24 +20,24 @@ import org.junit.jupiter.api.Test
  * These pin the sheet's pure inputs: V4 detection and token/chain resolution for
  * the trade panel.
  */
-class DripPumpSheetTest {
+class PremiereSheetTest {
 
     @Test
-    fun `non-drip items have no pump sheet`() {
-        assertNull(item(encryptionMetadata = null).dripPump())
+    fun `non-premiere items have no premiere sheet`() {
+        assertNull(item(encryptionMetadata = null).premiereGate())
     }
 
     @Test
-    fun `v1 gates have no pump sheet`() {
+    fun `v1 gates have no premiere sheet`() {
         val v1 = GateMetadata.V1(wrappedKey = byteArrayOf(1), nonce = "n")
-        assertNull(item(encryptionMetadata = v1).dripPump())
+        assertNull(item(encryptionMetadata = v1).premiereGate())
     }
 
     @Test
     fun `v4 resolves token from entity gate attrs`() {
         val v4 = GateMetadata.V4(epochId = 1, marketCapTargetUsd = 5_000_000, wrappedKey = byteArrayOf(1), gateReference = "")
         val gate = TokenGate(chain = "eip155:8453", tokenAddress = "0xabcDEF1234567890abcdef1234567890ABCDEF12", threshold = 1.0)
-        val pump = item(encryptionMetadata = v4, gate = gate).dripPump()
+        val pump = item(encryptionMetadata = v4, gate = gate).premiereGate()
         assertNotNull(pump)
         assertEquals(5_000_000, pump!!.targetUsd)
         assertEquals(HavenChain.BASE_MAINNET, pump.chain)
@@ -54,7 +54,7 @@ class DripPumpSheetTest {
             tokenAddress = "0x1111111111111111111111111111111111111111",
             chain = "BaseMainnet",
         )
-        val pump = item(encryptionMetadata = v4, gate = null).dripPump()
+        val pump = item(encryptionMetadata = v4, gate = null).premiereGate()
         assertNotNull(pump)
         assertEquals("0x1111111111111111111111111111111111111111", pump!!.tokenAddress)
         assertEquals(HavenChain.BASE_MAINNET, pump.chain)
@@ -63,23 +63,23 @@ class DripPumpSheetTest {
     @Test
     fun `v4 without any token still shows the notice, minus trading`() {
         val v4 = GateMetadata.V4(epochId = 1, marketCapTargetUsd = 1_000_000, wrappedKey = byteArrayOf(1), gateReference = "")
-        val pump = item(encryptionMetadata = v4, gate = null).dripPump()
+        val pump = item(encryptionMetadata = v4, gate = null).premiereGate()
         assertNotNull(pump)
         assertNull(pump!!.tokenAddress)
         assertNull(pump.chain)
     }
 
     @Test
-    fun `sealed v4 drips get an unlockable reserve-unit sheet`() {
+    fun `sealed v4 premieres get an unlockable reserve-unit sheet`() {
         val sealed = GateMetadata.Sealed(
             version = 4, encryptedAesKey = "K", cid = "c", chain = "BaseMainnet",
             tokenAddress = "0x1111111111111111111111111111111111111111", threshold = "5",
             epoch = 670, marketCapTarget = 12, oracleAddress = "0xbond",
         )
-        val pump = item(encryptionMetadata = sealed, gate = null).dripPump(current = java.math.BigInteger.valueOf(3))
+        val pump = item(encryptionMetadata = sealed, gate = null).premiereGate(current = java.math.BigInteger.valueOf(3))
         assertNotNull(pump)
         assertTrue(pump!!.unlockable)
-        assertEquals(DripTargetUnit.RESERVE_ETH, pump.unit)
+        assertEquals(PremiereTargetUnit.RESERVE_ETH, pump.unit)
         assertEquals("12 ETH", pump.targetLabel)
         assertEquals("3 ETH of 12 ETH", pump.progressLabel)
         assertEquals(HavenChain.BASE_MAINNET, pump.chain)
@@ -87,15 +87,15 @@ class DripPumpSheetTest {
     }
 
     @Test
-    fun `sealed v1 and v3 are not drips`() {
+    fun `sealed v1 and v3 are not premieres`() {
         val v3 = GateMetadata.Sealed(version = 3, encryptedAesKey = "K", epoch = 670)
-        assertNull(item(encryptionMetadata = v3).dripPump())
+        assertNull(item(encryptionMetadata = v3).premiereGate())
     }
 
     @Test
     fun `legacy V4 keeps USD labels and never unlocks in-app`() {
         val v4 = GateMetadata.V4(epochId = 1, marketCapTargetUsd = 5_000_000, wrappedKey = byteArrayOf(1), gateReference = "")
-        val pump = item(encryptionMetadata = v4, gate = null).dripPump()!!
+        val pump = item(encryptionMetadata = v4, gate = null).premiereGate()!!
         assertFalse(pump.unlockable)
         assertEquals("$5M", pump.targetLabel)
         assertNull(pump.progressLabel)
@@ -105,11 +105,11 @@ class DripPumpSheetTest {
     fun `content gate wins over cid gate`() {
         val content = GateMetadata.V4(epochId = 1, marketCapTargetUsd = 5, wrappedKey = byteArrayOf(1), gateReference = "")
         val cid = GateMetadata.V4(epochId = 2, marketCapTargetUsd = 9, wrappedKey = byteArrayOf(2), gateReference = "")
-        assertEquals(content, item(encryptionMetadata = content, cidEncryptionMetadata = cid).dripPumpGate())
+        assertEquals(content, item(encryptionMetadata = content, cidEncryptionMetadata = cid).premiereV4Gate())
     }
 
     @Test
-    fun `feed-locked drip premieres are not blocked from the pump sheet`() {
+    fun `feed-locked premieres are not blocked from the premiere sheet`() {
         // The exception that lets a non-holder reach trading: the sheet is public
         // premiere surface (the Launches tab already shows title and token), and it
         // stages nothing. Every other feed-locked item still lands on NotFound.
@@ -121,7 +121,7 @@ class DripPumpSheetTest {
     }
 
     @Test
-    fun `feed-locked non-drip items stay blocked`() {
+    fun `feed-locked non-premiere items stay blocked`() {
         val gate = TokenGate(chain = "eip155:8453", tokenAddress = "0x1111111111111111111111111111111111111111", threshold = 1.0)
         assertTrue(item(gate = gate, feedLocked = true).watchBlocked())
         assertTrue(item(feedLocked = true).watchBlocked())

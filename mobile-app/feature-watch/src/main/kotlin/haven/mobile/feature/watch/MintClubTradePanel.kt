@@ -31,7 +31,7 @@ import java.math.BigInteger
 import kotlinx.coroutines.launch
 
 /**
- * In-app buy/sell for the gate token on a [DripPump] sheet.
+ * In-app buy/sell for the gate token on a [PremiereGate] sheet.
  *
  * Rendered only when a wallet is connected; otherwise the sheet keeps its
  * existing mint.club link-out and this panel is absent. Quotes are read-only;
@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 fun MintClubTradePanel(
     wallet: WalletSession,
     address: String,
-    pump: DripPump,
+    pump: PremiereGate,
     modifier: Modifier = Modifier,
 ) {
     val token = pump.tokenAddress

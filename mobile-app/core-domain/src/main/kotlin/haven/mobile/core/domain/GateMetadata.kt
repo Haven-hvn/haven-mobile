@@ -49,12 +49,12 @@ sealed interface GateMetadata {
          */
         val epoch: Long? = null,
         /**
-         * v4 drip seals: unlock target in WHOLE RESERVE UNITS of the gate token's Bond curve
+         * v4 premiere seals: unlock target in WHOLE RESERVE UNITS of the gate token's Bond curve
          * (whole ETH for native-reserve tokens) — not USD. Part of the key derivation, so each
-         * drip stage is its own unlock. Null on v1/v3 seals.
+         * premiere stage is its own unlock. Null on v1/v3 seals.
          */
         val marketCapTarget: Long? = null,
-        /** v4 drip seals: the chain's Bond contract the canister prices the curve with. */
+        /** v4 premiere seals: the chain's Bond contract the canister prices the curve with. */
         val oracleAddress: String = "",
         /**
          * The entity's `gate_type` attribute (1|3|4), when present. It must agree with
@@ -67,8 +67,8 @@ sealed interface GateMetadata {
         val gateTypeConflict: Boolean
             get() = attributeGateType != null && attributeGateType != version
 
-        /** A v4 drip stage: unlocks once the gate token's market cap reaches [marketCapTarget]. */
-        val isMarketCapDrip: Boolean
+        /** A v4 premiere stage: unlocks once the gate token's market cap reaches [marketCapTarget]. */
+        val isMarketCapGate: Boolean
             get() = version == 4L
     }
 }

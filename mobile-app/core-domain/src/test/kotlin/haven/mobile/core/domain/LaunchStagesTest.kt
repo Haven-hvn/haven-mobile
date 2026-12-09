@@ -10,15 +10,15 @@ import org.junit.jupiter.api.Test
  */
 class LaunchStagesTest {
 
-    private fun stage(dripId: String, index: Int) = LaunchStage(
-        id = "$dripId:$index",
+    private fun stage(seriesId: String, index: Int) = LaunchStage(
+        id = "$seriesId:$index",
         title = "Drop",
         gateToken = "0x1111111111111111111111111111111111111111",
         gateChain = HavenChain.BASE_MAINNET,
         marketCapTargetUsd = 1_000_000,
-        dripIndex = index,
-        dripTotal = 3,
-        dripId = dripId,
+        stageIndex = index,
+        stageTotal = 3,
+        seriesId = seriesId,
         creatorHandle = null,
         createdAtBlock = null,
     )
