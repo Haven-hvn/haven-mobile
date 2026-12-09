@@ -73,23 +73,23 @@ class OklchTest {
     }
 
     @Test
-    fun `void surface is near black and paper is near white`() {
+    fun `void surface is near black and ink is near white`() {
         assertTrue(
             luminanceOf(HavenPalette.VoidBase) < 0.05f,
             "void surface should be near black",
         )
         assertTrue(
-            luminanceOf(HavenPalette.PaperBase) > 0.85f,
-            "paper surface should be near white",
+            luminanceOf(HavenPalette.InkOnVoid) > 0.85f,
+            "ink on void should be near white",
         )
     }
 
     @Test
-    fun `paper stock is warm rather than pure white`() {
-        // "Never pure white" is a brand rule, and a warm stock means red >= green > blue.
-        val paper = HavenPalette.PaperBase
-        assertTrue(paper.blue < paper.red, "paper should be warmer than neutral")
-        assertTrue(paper.red < 1f, "paper should not be pure white")
+    fun `ink is warm rather than pure white`() {
+        // "Never pure white" is a brand rule, and a warm ink means red >= green > blue.
+        val ink = HavenPalette.InkOnVoid
+        assertTrue(ink.blue < ink.red, "ink should be warmer than neutral")
+        assertTrue(ink.red < 1f, "ink should not be pure white")
     }
 
     @Test

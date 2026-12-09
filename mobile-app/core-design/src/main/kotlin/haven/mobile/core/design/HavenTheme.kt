@@ -1,7 +1,6 @@
 package haven.mobile.core.design
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -9,7 +8,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.text.TextStyle
 import haven.mobile.core.design.color.HavenAccents
-import haven.mobile.core.design.color.HavenPaperScheme
 import haven.mobile.core.design.color.HavenVoidScheme
 import haven.mobile.core.design.color.LocalHavenAccents
 
@@ -18,8 +16,8 @@ import haven.mobile.core.design.color.LocalHavenAccents
  * brand automatically, and layers on the roles Material has no slot for
  * ([HavenTheme.accents], [HavenTheme.text], [HavenTheme.spacing]).
  *
- * Dark is the default when the system has no preference: Haven is a viewer, and a media
- * library reads better on the void ground than on paper.
+ * Dark only. Haven is a viewer, and a media library reads better on the void ground than
+ * on paper; there is no light theme and no in-app choice — the OS setting is ignored.
  *
  * Deliberately no dynamic color (Material You). Cache residency, attestation trust and the
  * four network hues all *encode meaning*; letting the wallpaper repaint them would make a
@@ -27,11 +25,10 @@ import haven.mobile.core.design.color.LocalHavenAccents
  */
 @Composable
 fun HavenTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) HavenVoidScheme else HavenPaperScheme
-    val accents = if (darkTheme) HavenAccents.Void else HavenAccents.Paper
+    val colorScheme = HavenVoidScheme
+    val accents = HavenAccents.Void
 
     CompositionLocalProvider(
         LocalHavenAccents provides accents,

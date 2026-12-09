@@ -10,7 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
 import com.reown.appkit.client.AppKit
 import dagger.hilt.android.AndroidEntryPoint
-import haven.mobile.app.ui.theme.HavenTheme
+import haven.mobile.core.design.HavenTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import timber.log.Timber
