@@ -160,6 +160,7 @@ class WatchViewModel @Inject constructor(
     private val gateAccessChecker: GateAccessChecker,
     private val nowPlaying: NowPlayingRepository,
     private val playbackSession: PlaybackSession,
+    private val feedPreparationManager: FeedPreparationManager,
     /** Exposed so the drip sheet can offer in-app trading when a wallet is connected. */
     val walletSession: WalletSession,
     @ApplicationContext private val appContext: Context,
@@ -197,6 +198,32 @@ class WatchViewModel @Inject constructor(
      * background audio materialization and SAF export).
      */
     private var stageJob: Job? = null
+
+    /**
+     * Verified-completion callback the feed preparation manager invokes for streams
+     * it warmed: residency refresh, plus audio chapters/artwork materialization
+     * (which publishes only if that item is the one now open).
+     */
+    private val streamVerifiedHandler: (MediaItem, cloud.filecoin.foc.cache.PieceRef) -> Unit =
+        { media, piece ->
+            viewModelScope.launch {
+                runCatching { mediaRepository.noteAccessed(media.id) }
+                if (media.kind == MediaKind.AUDIO) {
+                    runCatching { materializeStreamAudioExtras(media, piece) }
+                }
+            }
+        }
+
+    init {
+        feedPreparationManager.onStreamVerified = streamVerifiedHandler
+    }
+
+    override fun onCleared() {
+        if (feedPreparationManager.onStreamVerified === streamVerifiedHandler) {
+            feedPreparationManager.onStreamVerified = null
+        }
+        super.onCleared()
+    }
 
     /**
      * In-app diagnostics trail: every pipeline transition, newest last, capped.
@@ -307,6 +334,14 @@ class WatchViewModel @Inject constructor(
                 logStage("failed code=LOCKED id=${media.id}")
                 return@launch
             }
+            // Warmed by the feed preparation manager while the previous page played:
+            // publish that preparation instead of opening anything new. Publishing
+            // still happens only here, for the opened item, so a warm-ahead can
+            // never mark the wrong item seen or steal the settled page's state.
+            feedPreparationManager.preparationFor(media)?.let { prepared ->
+                publishPrepared(media, prepared)
+                return@launch
+            }
             if (media.isEncrypted && !hasUnlockKey(media)) {
                 // No wallet, no signature to ask for: say so now instead of
                 // letting the reader tap "Sign to open" into a failure.
@@ -396,6 +431,62 @@ class WatchViewModel @Inject constructor(
         stageJob = viewModelScope.launch { stage(media, allowStreaming = true) }
     }
 
+    /** Feed bookkeeping: retain warm-ahead preparations only around the settled page. */
+    fun prepareFeedWindow(items: List<MediaItem>, settledIndex: Int) {
+        feedPreparationManager.retainWindow(feedWindowIds(items.map { it.id }, settledIndex))
+    }
+
+    /** Feed warm-ahead: prepare the page after the settled one, in the background. */
+    fun warmNextFeedItem(items: List<MediaItem>, settledIndex: Int) {
+        items.getOrNull(settledIndex + 1)?.let { feedPreparationManager.launchPrepare(it) }
+    }
+
+    /** Publishes a feed warm-ahead preparation as the opened item's content. */
+    private suspend fun publishPrepared(media: MediaItem, prepared: FeedPrepared) {
+        when (prepared) {
+            is FeedPrepared.FileReady -> {
+                markReady(media, prepared.file)
+                runCatching { mediaRepository.noteAccessed(media.id) }
+            }
+            is FeedPrepared.StreamReady -> publishStreaming(media, prepared.uri, prepared.pieceCid)
+        }
+    }
+
+    /**
+     * Publishes a live stream as the open item's content: seen now (playback is
+     * starting), now-playing track opened, no staged file behind it (queue/shuffle
+     * tools no-op on a null file; chapters/artwork arrive later from the verified
+     * piece). Shared by the settled streaming stage and warm-ahead publishes.
+     */
+    private fun publishStreaming(media: MediaItem, uri: Uri, pieceCid: String) {
+        // A superseded open publishes nothing (see stage's Stage 1.5 guard).
+        if (itemId.value != media.id) return
+        currentMedia = media
+        currentFile = null
+        _chapters.value = emptyList()
+        viewModelScope.launch { runCatching { seenStore.markSeen(media.id) } }
+        content.value = ContentState.Streaming(uri, pieceCid)
+        nowPlaying.open(
+            NowPlayingTrack(
+                itemId = media.id,
+                title = media.title,
+                kind = media.kind,
+                artworkPath = null,
+                walletAddress = walletSession.address.value,
+            ),
+        )
+        logStage("streaming id=${media.id} uri=$uri")
+        if (media.kind == MediaKind.AUDIO) {
+            // Chapters only if the piece already materialized (a warm-ahead that
+            // verified before this settle); the verified-complete callback covers
+            // the still-downloading case.
+            val piece = media.pieceRef ?: return
+            viewModelScope.launch {
+                runCatching { materializeStreamAudioExtras(media, piece, onlyIfMaterialized = true) }
+            }
+        }
+    }
+
     /** Staged file, unlocked store, or session gate key — any hit means no signature needed. */
     private suspend fun hasUnlockKey(media: MediaItem): Boolean {
         val cid = media.pieceRef?.pieceCid ?: return false
@@ -483,25 +574,7 @@ class WatchViewModel @Inject constructor(
                 // playable by URI, but nothing about it may publish over the page that
                 // is now settled.
                 if (itemId.value != media.id) return Result.success(STREAMING_PLACEHOLDER_FILE)
-                // No staged file backs this item: stream-only state for queue/shuffle
-                // tools (toggleAlbumShuffle no-ops on a null file), chapters/artwork
-                // arrive later from the verified piece.
-                currentMedia = media
-                currentFile = null
-                _chapters.value = emptyList()
-                // Seen the moment playback starts: the feed drops it unless hearted.
-                viewModelScope.launch { runCatching { seenStore.markSeen(media.id) } }
-                content.value = ContentState.Streaming(uri, piece.pieceCid)
-                nowPlaying.open(
-                    NowPlayingTrack(
-                        itemId = media.id,
-                        title = media.title,
-                        kind = media.kind,
-                        artworkPath = null,
-                        walletAddress = walletSession.address.value,
-                    ),
-                )
-                logStage("streaming id=${media.id} uri=$uri")
+                publishStreaming(media, uri, piece.pieceCid)
                 return Result.success(STREAMING_PLACEHOLDER_FILE)
             }
             logStage("fee streaming unavailable id=${media.id}, staging instead")
@@ -899,10 +972,14 @@ class WatchViewModel @Inject constructor(
     private suspend fun materializeStreamAudioExtras(
         media: MediaItem,
         piece: cloud.filecoin.foc.cache.PieceRef,
+        onlyIfMaterialized: Boolean = false,
     ) {
         val keepUnlocked = havenCache.storesUnlocked()
         val existing = (if (keepUnlocked) unlockedStore.find(piece.pieceCid) else null)
             ?: plaintextSpool.find(piece.pieceCid)
+        // Warm-ahead publish probe: chapters from an already-materialized file only;
+        // never start a second decrypt pass alongside the playing stream.
+        if (existing == null && onlyIfMaterialized) return
         val file = existing ?: withContext(Dispatchers.IO) {
             val key = aesKeyCache.getSuspend(
                 haven.mobile.core.haven.aol.walletPieceKey(walletSession.address.value, piece.pieceCid),

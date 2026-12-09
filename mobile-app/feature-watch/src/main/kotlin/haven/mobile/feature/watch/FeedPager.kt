@@ -176,6 +176,9 @@ fun FeedPager(
             detailsItem = null
         }
         lastSettledId = item.id
+        // Drop warm-ahead preparations outside the settled page's neighbourhood
+        // (locked settles included: the window still narrows around them).
+        viewModel.prepareFeedWindow(feedItems, settledPage)
         if (item.feedLocked) return@LaunchedEffect
         viewModel.open(item.id)
         if (selecting || item.isFeedPumpPage()) return@LaunchedEffect
@@ -183,6 +186,19 @@ fun FeedPager(
     }
 
     val ready = watchState as? WatchUiState.Ready
+
+    // Progressive feed: once the settled page is actually playing, warm the next
+    // page in the background so the next swipe lands on a running transfer. The
+    // manager refuses locked/pump/unsigned items by construction, and warming
+    // never marks anything seen — seen is a settled-page publication only.
+    LaunchedEffect(ready?.item?.id, ready?.content, settledPage, selecting) {
+        val current = ready ?: return@LaunchedEffect
+        if (selecting) return@LaunchedEffect
+        if (current.item.id != feedItems.getOrNull(settledPage)?.id) return@LaunchedEffect
+        if (current.content is ContentState.Ready || current.content is ContentState.Streaming) {
+            viewModel.warmNextFeedItem(feedItems, settledPage)
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         VerticalPager(
@@ -705,7 +721,7 @@ private fun RailIconButton(
         modifier = Modifier
             .size(40.dp)
             .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large)
-            .semantics { contentDescription = contentDescription },
+            .semantics { this.contentDescription = contentDescription },
     ) {
         icon()
     }

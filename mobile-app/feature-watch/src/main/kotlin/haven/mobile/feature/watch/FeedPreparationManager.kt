@@ -1,0 +1,353 @@
+package haven.mobile.feature.watch
+
+import android.net.Uri
+import cloud.filecoin.foc.cache.PieceRef
+import haven.mobile.core.cache.HavenCache
+import haven.mobile.core.cache.PlaintextSpool
+import haven.mobile.core.cache.UnlockedStore
+import haven.mobile.core.cache.mirror.MediaRepository
+import haven.mobile.core.crypto.AesKeyCache
+import haven.mobile.core.crypto.HavenCipher
+import haven.mobile.core.crypto.stripCarContainer
+import haven.mobile.core.domain.MediaItem
+import haven.mobile.core.domain.MediaKind
+import haven.mobile.core.haven.aol.HavenAol
+import haven.mobile.core.haven.aol.walletPieceKey
+import haven.mobile.core.wallet.WalletSession
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Per-item preparation state for feed warm-ahead, keyed by media id. */
+sealed interface FeedPrepState {
+    data object Working : FeedPrepState
+
+    /** Encrypted and no key cached yet: warming stops here — it never signs. */
+    data object NeedsSignature : FeedPrepState
+
+    data class Ready(val prepared: FeedPrepared) : FeedPrepState
+    data class Failed(val message: String) : FeedPrepState
+}
+
+/** A warmed, playable preparation for one item: a staged file or a live stream session. */
+sealed interface FeedPrepared {
+    data class FileReady(val file: File) : FeedPrepared
+    data class StreamReady(val uri: Uri, val pieceCid: String) : FeedPrepared
+}
+
+/**
+ * Feed warm-ahead preparation (the tailored counterpart to Songbook's MediaStager):
+ * while the settled page plays, the *next* page's stream or staged file is prepared
+ * in the background, so swiping up lands on a transfer that is already running.
+ *
+ * Songbook's manager is queue-shaped — ExoPlayer opens the next album track a little
+ * before the current ends and MediaStager makes that open cheap and deduped. The feed
+ * is swipe-shaped instead, so this manager is window-shaped (`current ± 1` page,
+ * see [feedWindowIds]): it prepares nothing on its own initiative beyond what
+ * [launchPrepare] is asked for, and [retainWindow] drops everything outside the
+ * window as the reader moves on.
+ *
+ * Rules that differ from the settled pipeline, by design:
+ *  - **Never signs.** An encrypted item is warmed only when its key is already held
+ *    (session cache or the durable per-(gate, epoch) unlock — one signature per epoch
+ *    bucket serves every sibling, including after restart). Otherwise preparation
+ *    stops at [FeedPrepState.NeedsSignature]; sign-to-open stays a settled-page act.
+ *  - **Never publishes.** A finished warm changes no global state: no seen marking,
+ *    no now-playing, no chapters. Only [WatchViewModel.prepare] publishing a
+ *    [preparationFor] result for the opened item does that, exactly as staging did.
+ *  - **Never touches locked or pump pages.** [shouldPrepare] refuses feed-locked items
+ *    (type-only — there is nothing to warm) and legacy drip gates that cannot unlock
+ *    in-app. Only VIDEO/AUDIO warm; other kinds settle-prepare as before.
+ *
+ * Preparation reuses the settled pipeline's own stages, minus publishing: spool /
+ * unlocked-store hits first, then a seekable FEE session when the piece is uncached
+ * (the transfer keeps running in foc after the reader swipes on), else one live
+ * `streamLive` pass into the spool. The stores rename into place only on completion,
+ * so a cancelled warm never leaves a half-file looking ready.
+ */
+@Singleton
+class FeedPreparationManager @Inject constructor(
+    private val havenAol: HavenAol,
+    private val havenCache: HavenCache,
+    private val unlockedStore: UnlockedStore,
+    private val havenCipher: HavenCipher,
+    private val plaintextSpool: PlaintextSpool,
+    private val aesKeyCache: AesKeyCache,
+    private val mediaRepository: MediaRepository,
+    private val walletSession: WalletSession,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val _states = MutableStateFlow<Map<String, FeedPrepState>>(emptyMap())
+
+    /** Warm-ahead state per media id; absent means never asked (or already evicted). */
+    val states: StateFlow<Map<String, FeedPrepState>> = _states
+
+    /** Deduped preparation runs; a completed entry memoises its outcome until evicted. */
+    private val tasks = ConcurrentHashMap<String, Deferred<FeedPrepared?>>()
+
+    /** Media id → piece CID for session teardown on eviction. */
+    private val pieceById = ConcurrentHashMap<String, String>()
+
+    /**
+     * Verified-completion hook for sessions this manager opened, set by the live
+     * WatchViewModel (audio chapters materialize there). Null when no viewer is alive;
+     * residency is still noted here regardless.
+     */
+    @Volatile
+    var onStreamVerified: ((MediaItem, PieceRef) -> Unit)? = null
+
+    init {
+        // An identity change strands every warmed session (keys are wallet-scoped):
+        // forget all, mirroring Songbook's MediaStager.forgetAll on identity leave.
+        scope.launch {
+            var last: String? = null
+            var seenFirst = false
+            walletSession.address.collect { address ->
+                if (!seenFirst) {
+                    seenFirst = true
+                    last = address
+                } else if (address != last) {
+                    last = address
+                    forgetAll()
+                }
+            }
+        }
+    }
+
+    /** The finished preparation for [media], if warmed and still live. */
+    fun preparationFor(media: MediaItem): FeedPrepared? {
+        val prepared = (_states.value[media.id] as? FeedPrepState.Ready)?.prepared ?: return null
+        // A stream whose session was closed underneath us (evicted by a racing
+        // retainWindow, replaced in the registry) must never be handed to the
+        // player: fall through to the normal settled pipeline instead.
+        if (prepared is FeedPrepared.StreamReady &&
+            FeeStreamRegistry.sessionFor(prepared.uri)?.isClosed != false
+        ) {
+            return null
+        }
+        return prepared
+    }
+
+    /** Fire-and-forget warm-ahead; deduped per item, relaunched if a prior run ended in NeedsSignature/Failed. */
+    fun launchPrepare(media: MediaItem) {
+        if (!shouldPrepare(media)) return
+        if (preparationFor(media) != null) return
+        val state = _states.value[media.id]
+        synchronized(tasks) {
+            val existing = tasks[media.id]
+            val settledDeadEnd = existing?.isCompleted == true &&
+                (state is FeedPrepState.NeedsSignature || state is FeedPrepState.Failed)
+            if (existing == null || settledDeadEnd) {
+                tasks[media.id] = scope.async { execute(media) }
+            }
+        }
+    }
+
+    /** Suspends until [media] is prepared (or cannot be); safe to call concurrently. */
+    suspend fun prepare(media: MediaItem): FeedPrepared? {
+        if (!shouldPrepare(media)) return null
+        preparationFor(media)?.let { return it }
+        val task = synchronized(tasks) {
+            tasks[media.id] ?: scope.async { execute(media) }.also { tasks[media.id] = it }
+        }
+        return task.await()
+    }
+
+    /**
+     * Drops every preparation outside [keepIds]: cancels running warms and closes
+     * streams, freeing bandwidth and session slots for the pages actually around
+     * the settled one. The settled item itself is always in its own window.
+     */
+    fun retainWindow(keepIds: Set<String>) {
+        val evict = (tasks.keys + _states.value.keys).filter { it !in keepIds }.distinct()
+        evict.forEach { forget(it) }
+    }
+
+    /** Drops one item's preparation, closing its stream session if it had one. */
+    fun forget(id: String) {
+        val task = synchronized(tasks) { tasks.remove(id) }
+        if (task?.isCompleted == false) task.cancel()
+        pieceById.remove(id)?.let { FeeStreamRegistry.forget(it) }
+        _states.update { it - id }
+    }
+
+    /** Drops everything, including sessions opened by the settled pipeline (identity leave). */
+    fun forgetAll() {
+        tasks.keys.toList().forEach { forget(it) }
+        FeeStreamRegistry.forgetAll()
+        _states.value = emptyMap()
+    }
+
+    private fun shouldPrepare(media: MediaItem): Boolean {
+        if (media.feedLocked) return false
+        if (media.kind != MediaKind.VIDEO && media.kind != MediaKind.AUDIO) return false
+        if (media.pieceRef == null) return false
+        if (walletSession.address.value == null) return false
+        // Legacy drip gates never unlock in-app (the pump sheet is the whole
+        // experience); sealed premieres fall to the key check below instead.
+        if (media.dripPump()?.let { !it.unlockable } == true) return false
+        return true
+    }
+
+    private suspend fun execute(media: MediaItem): FeedPrepared? {
+        val piece = media.pieceRef ?: return null
+        pieceById[media.id] = piece.pieceCid
+        publish(media.id, FeedPrepState.Working)
+        val prepared = try {
+            prepareInternal(media, piece)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            publish(media.id, FeedPrepState.Failed(e.message ?: "Preparation failed"))
+            return null
+        }
+        currentCoroutineContext().ensureActive()
+        // Publish Ready only while still retained: a window eviction mid-run has
+        // already closed this item's session, and resurrecting its state would
+        // hand a dead stream to the settled pipeline.
+        if (prepared != null && tasks.containsKey(media.id)) {
+            publish(media.id, FeedPrepState.Ready(prepared))
+        }
+        return prepared
+    }
+
+    private suspend fun prepareInternal(media: MediaItem, piece: PieceRef): FeedPrepared? {
+        val keepUnlocked = havenCache.storesUnlocked()
+
+        // Stage 0 mirror: already-playable plaintext on disk.
+        (if (keepUnlocked) unlockedStore.find(piece.pieceCid) else null)
+            ?.let { return FeedPrepared.FileReady(it) }
+        plaintextSpool.find(piece.pieceCid)?.let { return FeedPrepared.FileReady(it) }
+
+        val contentKey: ByteArray? = if (media.isEncrypted) {
+            cachedContentKey(media, piece.pieceCid) ?: run {
+                publish(media.id, FeedPrepState.NeedsSignature)
+                return null
+            }
+        } else {
+            null
+        }
+
+        // Progressive first for gated A/V: open the seekable session now, while the
+        // previous page plays, so the swipe lands on a running transfer. foc keeps
+        // that transfer (and its whole-piece verification) going after detaching.
+        if (contentKey != null && !havenCache.exists(piece.pieceCid)) {
+            tryWarmFeeStream(media, piece, contentKey)?.let { uri ->
+                return FeedPrepared.StreamReady(uri, piece.pieceCid)
+            }
+        }
+
+        // Staged-file warming (Scheme-1 blobs, already-cached pieces, clear media):
+        // one live pass into the spool/unlocked store.
+        val ciphertext = havenCache.streamLive(piece).stripCarContainer()
+        val plaintext = if (contentKey == null) {
+            ciphertext
+        } else {
+            havenCipher.decryptStream(contentKey, ciphertext, null)
+        }
+        val staged = if (keepUnlocked) {
+            unlockedStore.write(piece.pieceCid, plaintext)
+        } else {
+            plaintextSpool.write(piece.pieceCid, plaintext)
+        }
+        val file = staged.getOrElse { error -> throw error }
+        return FeedPrepared.FileReady(file)
+    }
+
+    /**
+     * The already-held content key for [media], or null when warming must stop at
+     * the signature boundary. Session-cache hit first; then the durable
+     * gate/epoch unlock — [HavenAol.decrypt] resolves from that cache with no
+     * signature and no canister call, which is exactly the one-sign-per-epoch
+     * behaviour the feed relies on. It is never called speculatively: when
+     * [HavenAol.hasCachedKey] is false the next step may prompt, so we stop.
+     */
+    private suspend fun cachedContentKey(media: MediaItem, pieceCid: String): ByteArray? {
+        aesKeyCache.getSuspend(walletPieceKey(walletSession.address.value, pieceCid))
+            ?.let { return it }
+        if (!havenAol.hasCachedKey(media)) return null
+        return havenAol.decrypt(media, walletSession).getOrNull()
+    }
+
+    /**
+     * Opens [media]'s seekable FEE session for warm-ahead playback and registers it
+     * in [FeeStreamRegistry] (the `havenfee://` URI the settled player will dial).
+     * Mirrors `WatchViewModel.tryFeeStream`; returns null so the caller falls back
+     * to staged warming when the blob cannot stream seekably.
+     */
+    private suspend fun tryWarmFeeStream(
+        media: MediaItem,
+        piece: PieceRef,
+        contentKey: ByteArray,
+    ): Uri? = withContext(Dispatchers.IO) {
+        runCatching {
+            val byteSource = havenCache.openSeekablePiece(piece) ?: return@runCatching null
+            val source = ProgressiveCarFeeRangeSource(byteSource)
+            try {
+                val env = dev.ic.kotlin.crypto.fee.Fee.readEnvelope(source)
+                val plaintextLength = env.plaintextLengthLong
+                    ?: throw IllegalStateException("FEE envelope declares no plaintext length")
+                require(env.alg == dev.ic.kotlin.crypto.fee.Fee.ALG_STREAM) {
+                    "not a seekable Scheme 2 blob"
+                }
+                // Tag 96 wraps the CEK with the key (KEK); tag 16 uses the key directly as CEK.
+                val cek = if (env.tag == FEE_TAG_ENCRYPT) env.unwrapCek(contentKey) else contentKey.copyOf()
+                val session = StreamingSession(
+                    recordKey = media.id,
+                    pieceCid = piece.pieceCid,
+                    source = source,
+                    envelope = env,
+                    cek = cek,
+                    lengthBytes = plaintextLength,
+                    pieceSource = byteSource,
+                    onVerifiedComplete = {
+                        scope.launch {
+                            runCatching { mediaRepository.noteAccessed(media.id) }
+                            onStreamVerified?.invoke(media, piece)
+                        }
+                    },
+                )
+                FeeStreamRegistry.register(session)
+            } catch (e: Exception) {
+                runCatching { source.close() }
+                throw e
+            }
+        }.getOrNull()
+    }
+
+    private fun publish(id: String, state: FeedPrepState) {
+        _states.update { it + (id to state) }
+    }
+
+    private companion object {
+        /** FEE envelope tag whose CEK is wrapped with the key (KEK); other tags use the key as CEK. */
+        const val FEE_TAG_ENCRYPT = 96L
+    }
+}
+
+/**
+ * The feed retention window around the settled page: the settled id plus [radius]
+ * neighbours on each side (default ±1 page). Pure, so the window rule is unit-testable
+ * without a player, a wallet, or a network.
+ */
+internal fun feedWindowIds(ids: List<String>, settledIndex: Int, radius: Int = 1): Set<String> {
+    if (ids.isEmpty() || settledIndex !in ids.indices) return emptySet()
+    val from = (settledIndex - radius).coerceAtLeast(0)
+    val to = (settledIndex + radius).coerceAtMost(ids.lastIndex)
+    return ids.subList(from, to + 1).toSet()
+}
