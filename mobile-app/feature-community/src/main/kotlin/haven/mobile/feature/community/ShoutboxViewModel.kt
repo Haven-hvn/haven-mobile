@@ -33,6 +33,15 @@ class ShoutboxViewModel @Inject constructor(
         viewModelScope.launch { repository.connect() }
     }
 
+    init {
+        // Returning user: inbox already exists on-device, so reconnecting is
+        // signature-free (Client.build) — do it silently. First-ever users
+        // get the explained join gate in the UI instead of a cold popup.
+        viewModelScope.launch {
+            if (repository.hasStoredIdentity()) repository.connect()
+        }
+    }
+
     fun send(text: String) {
         viewModelScope.launch { repository.send(text) }
     }
