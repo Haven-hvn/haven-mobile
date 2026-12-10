@@ -141,17 +141,6 @@ const val SIGN_DISCLOSURE_WHY_BODY =
  * held gate is never claimed without the check. The signed unlock remains
  * the authority either way.
  */
-/**
- * Batch variant of the disclosure (library selection, community "unlock
- * all"): the same guarantees, plus the two facts that make a batch legible —
- * how much is being asked for, and that sharing a gate means sharing a
- * signature. Used as a confirmation-dialog body before anything signs.
- */
-fun signDisclosureBatchBody(itemCount: Int): String =
-    "Your wallet will be asked to sign for $itemCount item${if (itemCount == 1) "" else "s"} — " +
-        "once per gate, however many of them share it.\n\n" +
-        SIGN_DISCLOSURE_GUARANTEES.joinToString("\n") { "• $it" }
-
 fun signDisclosureGateLine(gateHeld: Boolean?): String? =
     if (gateHeld == true) {
         "This wallet already holds the token this item requires — checked read-only, with no signature."

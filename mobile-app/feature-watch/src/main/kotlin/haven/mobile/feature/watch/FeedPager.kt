@@ -144,19 +144,13 @@ import java.io.File
  * grows the catalogue, keeping the settled item in place either way.
  *
  * Locked pages receive only the media kind (see [LockedFeedPage]) — the type-only rule
- * holds by construction, exactly as on the card it replaces. Selection (batch
- * unlock/download) rides the same pages: tap toggles, long-press checks.
+ * holds by construction, exactly as on the card it replaces.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun FeedPager(
     items: List<MediaItem>,
     snapshotKey: String,
-    selecting: Boolean,
-    selectedIds: Set<String>,
-    keyReadyIds: Set<String>,
-    onToggleSelection: (String) -> Unit,
-    onCheckItem: (String) -> Unit,
     onTrade: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
     // Shared immersive-chrome state (owned by the library shell): when false, the settled
@@ -171,11 +165,10 @@ fun FeedPager(
     // gesture stay distinct by distance, not by intent guessing.
     isRefreshing: Boolean = false,
     onRefreshRequest: () -> Unit = {},
-    // Library-scope actions that moved off the (now on-demand) top toolbar:
-    // filters toggle from the rail, selection entry from the Details sheet.
+    // Library-scope action that moved off the (now on-demand) top toolbar:
+    // the filters toggle rides the rail.
     onToggleFilters: () -> Unit = {},
     filtersHighlighted: Boolean = false,
-    onEnterSelectionMode: () -> Unit = {},
     viewModel: WatchViewModel = hiltViewModel(),
 ) {
     val watchState by viewModel.uiState.collectAsState()
@@ -191,10 +184,10 @@ fun FeedPager(
     var detailsItem by remember { mutableStateOf<MediaItem?>(null) }
 
     // System bars follow the same immersive state as the app chrome: hidden for pure
-    // media, transiently revealed by a swipe, and always restored for selection mode
-    // and while a details sheet is up. Restored on dispose so leaving the feed never
-    // strands the window in immersive mode.
-    val immersive = !chromeVisible && !selecting && detailsItem == null
+    // media, transiently revealed by a swipe, and always restored while a details
+    // sheet is up. Restored on dispose so leaving the feed never strands the
+    // window in immersive mode.
+    val immersive = !chromeVisible && detailsItem == null
     val rootView = LocalView.current
     val systemBarController = remember(rootView) {
         val activity = rootView.context.findActivity()
@@ -304,7 +297,7 @@ fun FeedPager(
         // Skipping open() here stranded such items on the type-only locked page
         // with no path to playback at all.
         viewModel.open(item.id)
-        if (selecting || item.isFeedPumpPage()) return@LaunchedEffect
+        if (item.isFeedPumpPage()) return@LaunchedEffect
         viewModel.prepare(item)
     }
 
@@ -314,9 +307,8 @@ fun FeedPager(
     // page in the background so the next swipe lands on a running transfer. The
     // manager refuses locked/pump/unsigned items by construction, and warming
     // never marks anything seen — seen is a settled-page publication only.
-    LaunchedEffect(ready?.item?.id, ready?.content, settledPage, selecting) {
+    LaunchedEffect(ready?.item?.id, ready?.content, settledPage) {
         val current = ready ?: return@LaunchedEffect
-        if (selecting) return@LaunchedEffect
         if (current.item.id != feedItems.getOrNull(settledPage)?.id) return@LaunchedEffect
         if (current.content is ContentState.Ready || current.content is ContentState.Streaming) {
             viewModel.warmNextFeedItem(feedItems, settledPage)
@@ -348,17 +340,12 @@ fun FeedPager(
                 item = item,
                 ready = itemReady,
                 isSettled = index == settledPage,
-                selecting = selecting,
-                selected = item.id in selectedIds,
-                keyReady = item.id in keyReadyIds,
                 chapters = chapters,
                 diagnostics = diagnostics,
                 walletAddress = walletAddress,
                 shuffleMode = shuffleMode,
                 playQueue = playQueue,
                 viewModel = viewModel,
-                onToggleSelection = onToggleSelection,
-                onCheckItem = onCheckItem,
                 onTrade = onTrade,
                 onOpenDetails = { detailsItem = it },
                 onToggleFilters = onToggleFilters,
@@ -390,7 +377,6 @@ fun FeedPager(
                 playQueue = playQueue,
                 viewModel = viewModel,
                 onClose = { detailsItem = null },
-                onEnterSelectionMode = onEnterSelectionMode,
                 followedOwners = followedOwners,
             )
         }
@@ -411,17 +397,12 @@ private fun FeedPage(
     item: MediaItem,
     ready: WatchUiState.Ready?,
     isSettled: Boolean,
-    selecting: Boolean,
-    selected: Boolean,
-    keyReady: Boolean,
     chapters: List<AudioChapter>,
     diagnostics: List<String>,
     walletAddress: String?,
     shuffleMode: WatchViewModel.ShuffleMode,
     playQueue: List<QueueTrack>,
     viewModel: WatchViewModel,
-    onToggleSelection: (String) -> Unit,
-    onCheckItem: (String) -> Unit,
     onTrade: (MediaItem) -> Unit,
     onOpenDetails: (MediaItem) -> Unit,
     chromeVisible: Boolean = true,
@@ -449,14 +430,12 @@ private fun FeedPage(
             .combinedClickable(
                 onClick = {
                     when {
-                        selecting && !item.feedLocked -> onToggleSelection(item.id)
                         item.feedLocked -> onToggleChrome()
                         (item.kind == MediaKind.VIDEO || item.kind == MediaKind.AUDIO) && stageLive -> Unit
                         (item.kind == MediaKind.VIDEO || item.kind == MediaKind.AUDIO) -> onOpenDetails(item)
                         else -> onToggleChrome()
                     }
                 },
-                onLongClick = { if (!item.feedLocked) onCheckItem(item.id) },
             ),
     ) {
         val content = if (isSettled) ready?.content else null
@@ -473,7 +452,7 @@ private fun FeedPage(
         ) {
             LockedFeedPage(
                 kind = item.kind,
-                onTrade = if (selecting) null else ({ onTrade(item) }),
+                onTrade = { onTrade(item) },
             )
             return@Box
         }
@@ -490,7 +469,6 @@ private fun FeedPage(
                 is ContentState.Ready -> when (effectiveKind) {
                     MediaKind.VIDEO -> FeedVideoStage(
                         file = content.file,
-                        selecting = selecting,
                         chromeVisible = chromeVisible,
                         onShowChrome = onShowChrome,
                         onHideChrome = onHideChrome,
@@ -521,7 +499,6 @@ private fun FeedPage(
                     )
                     else -> FeedVideoStage(
                         streamUri = content.uri,
-                        selecting = selecting,
                         chromeVisible = chromeVisible,
                         onShowChrome = onShowChrome,
                         onHideChrome = onHideChrome,
@@ -645,17 +622,7 @@ private fun FeedPage(
             }
         }
 
-        if (selecting) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(HavenSpacing.md),
-                shape = MaterialTheme.shapes.large,
-                color = Color.Black.copy(alpha = 0.32f),
-            ) {
-                Checkbox(checked = selected, onCheckedChange = null)
-            }
-        } else if (chromeVisible) {
+        if (chromeVisible) {
             // Pure-media mode: none of this renders while chrome is hidden, and the
             // feed extends under where the top/bottom shell bars float, so the meta
             // and rail clear the sections bar instead of sitting behind it.
@@ -682,15 +649,6 @@ private fun FeedPage(
                     .align(Alignment.BottomEnd)
                     .padding(bottom = navClearance),
             )
-            if (keyReady) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(HavenSpacing.md),
-                ) {
-                    KeyStatusChip(compact = true)
-                }
-            }
         }
     }
 }
@@ -1029,7 +987,6 @@ private fun RailIconButton(
 private fun FeedVideoStage(
     file: File? = null,
     streamUri: Uri? = null,
-    selecting: Boolean = false,
     chromeVisible: Boolean = true,
     onShowChrome: () -> Unit = {},
     onHideChrome: () -> Unit = {},
@@ -1062,7 +1019,7 @@ private fun FeedVideoStage(
     // pending seek (applied on drag finish) would never fire — the bar must stay under
     // the finger until the drag ends, then the grace period restarts from release.
     LaunchedEffect(isPlaying, chromeVisible, scrubFraction) {
-        if (isPlaying && chromeVisible && !selecting && scrubFraction == null) {
+        if (isPlaying && chromeVisible && scrubFraction == null) {
             delay(CHROME_HIDE_MS)
             onHideChrome()
         }
@@ -1115,7 +1072,7 @@ private fun FeedVideoStage(
             )
         }
 
-        if (player != null && !selecting && chromeVisible) {
+        if (player != null && chromeVisible) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -1407,7 +1364,6 @@ private fun FeedDetailsSheet(
     playQueue: List<QueueTrack>,
     viewModel: WatchViewModel,
     onClose: () -> Unit,
-    onEnterSelectionMode: () -> Unit = {},
     followedOwners: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
@@ -1623,18 +1579,6 @@ private fun FeedDetailsSheet(
                     Text(if (content is ContentState.Failed) "Try again" else "Play")
                 }
                 Spacer(Modifier.height(HavenSpacing.sm))
-            }
-
-            // Discoverable selection entry (the top toolbar's checklist button
-            // is gone; long-press remains the other door).
-            TextButton(onClick = { onEnterSelectionMode(); onClose() }) {
-                Icon(
-                    imageVector = Icons.Default.Checklist,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(HavenSpacing.sm))
-                Text("Select multiple")
             }
 
             if ((content is ContentState.Ready || content is ContentState.Streaming) && ready != null) {

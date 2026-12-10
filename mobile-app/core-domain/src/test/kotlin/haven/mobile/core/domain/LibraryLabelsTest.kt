@@ -95,15 +95,6 @@ class LibraryLabelsTest {
     }
 
     @Test
-    fun `batch disclosure states the count and carries the same guarantees`() {
-        val body = signDisclosureBatchBody(itemCount = 7)
-        assertTrue(body.contains("7"), body)
-        assertTrue(body.contains("once per gate", ignoreCase = true), body)
-        assertTrue(body.contains("seed phrase", ignoreCase = true), body)
-        assertTrue(body.contains("No transaction"), body)
-    }
-
-    @Test
     fun `a read-only held check is stated, an unknown one is not claimed`() {
         assertTrue(signDisclosureGateLine(gateHeld = true)?.contains("no signature") == true)
         assertEquals(null, signDisclosureGateLine(gateHeld = false))

@@ -3,28 +3,17 @@ package haven.mobile.feature.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import haven.mobile.core.cache.HavenCache
 import haven.mobile.core.domain.HavenChain
-import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.FavouritesStore
 import haven.mobile.core.cache.mirror.FollowStore
 import haven.mobile.core.cache.mirror.SeenStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.cache.mirror.SettingsRepository
-import haven.mobile.core.crypto.AesKeyCache
-import haven.mobile.core.crypto.HavenCipher
-import haven.mobile.core.crypto.stripCarContainer
 import haven.mobile.core.domain.ContentCacheStatus
-import haven.mobile.core.domain.KeyGateVerdict
-import haven.mobile.core.domain.gateKeyAcquisition
-import haven.mobile.core.haven.aol.hasSessionKey
 import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.WatchUnavailableNotice
-import haven.mobile.core.domain.error.HavenError
-import haven.mobile.core.haven.aol.HavenAol
 import haven.mobile.core.wallet.WalletSession
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -89,18 +78,11 @@ sealed interface LibraryUiState {
         val isSyncing: Boolean = false,
         /** Non-fatal: the mirror still has content, but the last refresh failed. */
         val refreshError: String? = null,
-        /** Selection mode is on while true; ids are the checked rows. */
-        val selecting: Boolean,
-        val selectedIds: Set<String>,
-        /** Batch unlock/download progress; null when idle or dismissed. */
-        val batch: SelectionBatch?,
         /** Hidden items in this mirror (shown only while [showHidden]). */
         val hiddenCount: Int,
         val showHidden: Boolean,
         /** Ids hidden via the long-press menu — drives Hide vs Unhide per row. */
         val hiddenIds: Set<String>,
-        /** Ids whose unlock key this session holds — drives the Unlocked chip. */
-        val keyReadyIds: Set<String>,
         /** Hide-seen switch is on (Settings): opened-and-unhearted rows leave the feed. */
         val hideSeen: Boolean = false,
     ) : LibraryUiState
@@ -148,15 +130,10 @@ class LibraryViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     /** Exposed so the trade sheet can execute swaps through the connected wallet. */
     val walletSession: WalletSession,
-    private val havenAol: HavenAol,
-    private val havenCache: HavenCache,
-    private val havenCipher: HavenCipher,
-    private val aesKeyCache: AesKeyCache,
     private val hiddenItems: HiddenItemsStore,
     private val favouritesStore: FavouritesStore,
     private val followStore: FollowStore,
     private val seenStore: SeenStore,
-    private val unlockedStore: UnlockedStore,
     private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
@@ -169,10 +146,7 @@ class LibraryViewModel @Inject constructor(
     private val syncing = MutableStateFlow(false)
     private val refreshError = MutableStateFlow<String?>(null)
     private val fatalError = MutableStateFlow<String?>(null)
-    private val selecting = MutableStateFlow(false)
-    private val selectedIds = MutableStateFlow<Set<String>>(emptySet())
     private val _unavailableNotice = MutableStateFlow<WatchUnavailableNotice?>(null)
-    private val batch = MutableStateFlow<SelectionBatch?>(null)
     private val showHidden = MutableStateFlow(false)
 
     /** Ids the reader hid via the long-press menu; persisted in DataStore. */
@@ -210,13 +184,6 @@ class LibraryViewModel @Inject constructor(
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             MediaKind.entries.toSet(),
         )
-
-    /**
-     * Ids whose unlock key this session holds. Fed by batch results, so rows
-     * flip to Unlocked the moment keys land — no reopen or refresh needed.
-     * Session-scoped like the key cache itself: a restart clears both.
-     */
-    private val keyReadyIds = MutableStateFlow<Set<String>>(emptySet())
 
     /**
      * Connected wallet, for provenance language (`My contribution` vs `The pool`).
@@ -293,10 +260,6 @@ class LibraryViewModel @Inject constructor(
             syncing,
             refreshError,
             fatalError,
-            selecting,
-            selectedIds,
-            batch,
-            keyReadyIds,
             favouriteIds,
             onlyHeldInFeed,
             feedMediaKinds,
@@ -308,13 +271,9 @@ class LibraryViewModel @Inject constructor(
             val isSyncing = args[3] as Boolean
             val softError = args[4] as String?
             val hardError = args[5] as String?
-            val isSelecting = args[6] as Boolean
-            val checked = args[7] as Set<String>
-            val batchState = args[8] as SelectionBatch?
-            val keyReady = args[9] as Set<String>
-            val favourites = args[10] as Set<String>
-            val onlyHeld = args[11] as Boolean
-            val allowedKinds = args[12] as Set<MediaKind>
+            val favourites = args[6] as Set<String>
+            val onlyHeld = args[7] as Boolean
+            val allowedKinds = args[8] as Set<MediaKind>
             // Hearts are local state: stamp them here so filters, chips and cards all
             // read one stamped list. Locked rows carry the flag too — a hearted item
             // whose gate later slips still belongs in Favourites, as a locked card.
@@ -352,13 +311,9 @@ class LibraryViewModel @Inject constructor(
                     isRefreshing = isRefreshing,
                     isSyncing = isSyncing,
                     refreshError = softError,
-                    selecting = isSelecting,
-                    selectedIds = checked,
-                    batch = batchState,
                     hiddenCount = counted.count { it.id in f.hiddenIds },
                     showHidden = f.showHidden,
                     hiddenIds = f.hiddenIds,
-                    keyReadyIds = keyReady,
                     hideSeen = f.hideSeen,
                 )
             }
@@ -446,8 +401,6 @@ class LibraryViewModel @Inject constructor(
 
     /** Hide from the list (top-bar action on the checked set). Persisted; refresh never resurrects it. */
     fun hideItem(id: String) {
-        if (batch.value is SelectionBatch.Working) return
-        selectedIds.value = selectedIds.value - id
         viewModelScope.launch { hiddenItems.setHidden(id, true) }
     }
 
@@ -484,290 +437,11 @@ class LibraryViewModel @Inject constructor(
         refresh(userInitiated = true)
     }
 
-    /** Enter/exit multi-select. Exiting drops the checked set and any finished summary. */
-    fun setSelecting(value: Boolean) {
-        if (batch.value is SelectionBatch.Working) return
-        selecting.value = value
-        if (!value) {
-            selectedIds.value = emptySet()
-            batch.value = null
-        }
-    }
-
-    fun toggleSelection(id: String) {
-        if (batch.value is SelectionBatch.Working) return
-        // Locked rows are not selectable: there is nothing to unlock or download for a
-        // wallet that does not hold the gate, and selecting one would only invite a
-        // signature that cannot succeed.
-        if ((mirror.value as? MirrorState.Ready)?.items?.firstOrNull { it.id == id }?.feedLocked == true) return
-        if (!selecting.value) selecting.value = true
-        selectedIds.value = if (id in selectedIds.value) {
-            selectedIds.value - id
-        } else {
-            selectedIds.value + id
-        }
-    }
-
-    /**
-     * Conventional long-press: enters selection mode with this item checked.
-     * Never unchecks — holding a checked row keeps it checked.
-     */
-    fun checkItem(id: String) {
-        if (batch.value is SelectionBatch.Working) return
-        if ((mirror.value as? MirrorState.Ready)?.items?.firstOrNull { it.id == id }?.feedLocked == true) return
-        selecting.value = true
-        if (id !in selectedIds.value) selectedIds.value = selectedIds.value + id
-    }
-
-    /** Hide every checked item; hidden rows leave the list and the checked set. */
-    fun hideChecked() {
-        if (batch.value is SelectionBatch.Working) return
-        selectedIds.value.toList().forEach { hideItem(it) }
-    }
-
-    /** Restore every checked item to the list. */
-    fun unhideChecked() {
-        selectedIds.value.toList().forEach { unhideItem(it) }
-    }
-
-    fun selectAllVisible(visible: List<MediaItem>) {
-        if (batch.value is SelectionBatch.Working) return
-        selecting.value = true
-        selectedIds.value = visible.filter { !it.feedLocked }.map { it.id }.toSet()
-    }
-
-    fun dismissBatch() {
-        if (batch.value !is SelectionBatch.Working) batch.value = null
-    }
-
-    /**
-     * Unlock every checked gated item in one batch.
-     *
-     * One tap replaces N open-wait-back navigations; items sharing a gate cost one
-     * signature via `decryptAll`, and afterwards every unlocked row opens instantly
-     * from the session key cache. Ungated rows need no key and are not counted.
-     */
-    fun unlockSelected(visible: List<MediaItem>) {
-        val targets = selectionTargets(visible, selectedIds.value)
-            .filter { it.isEncrypted && !it.feedLocked }
-        if (targets.isEmpty() || batch.value is SelectionBatch.Working) return
-        if (walletSession.address.value == null) return
-        viewModelScope.launch {
-            batch.value = SelectionBatch.Working(BatchOp.UNLOCK, phase = "Checking availability", done = 0, total = targets.size)
-            // Gate before decryptAll: its signatures and canister calls burn spend
-            // even for pieces no provider can serve anymore. Unavailable targets
-            // fail now; the batch only spends on pieces that can open.
-            val open = probeTargets(targets)
-            val skipped = open.count { !it }
-            val servable = targets.filterIndexed { index, _ -> open[index] }
-            val gated: List<Result<ByteArray>> = if (servable.isEmpty()) {
-                emptyList()
-            } else {
-                try {
-                    havenAol.decryptAll(servable, walletSession) { done, _ ->
-                        batch.value = SelectionBatch.Working(BatchOp.UNLOCK, phase = "Unlocking", done = done + skipped, total = targets.size)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // decryptAll promises per-item Results, but a batch tap must never
-                    // take the app down: degrade to per-item failures with a screen.
-                    servable.map { Result.failure<ByteArray>(HavenError.Internal("Batch unlock hit an unexpected error.")) }
-                }
-            }
-            val keyed = gated.iterator()
-            val results = targets.mapIndexed { index, _ ->
-                if (open[index]) keyed.next() else unavailableKey()
-            }
-            batch.value = SelectionBatch.Done(
-                op = BatchOp.UNLOCK,
-                succeeded = results.count { it.isSuccess },
-                failed = results.count { !it.isSuccess },
-                failedNames = failedTitles(targets, results),
-            )
-            // Rows flip to Unlocked now — no reopen or refresh needed.
-            keyReadyIds.value = keyReadyIds.value + targets.zip(results)
-                .filter { it.second.isSuccess }
-                .map { it.first.id }
-        }
-    }
-
-    /**
-     * Save every checked item on this device so it plays with no signal.
-     *
-     * Keys first (one `decryptAll`, one signature per gate — the session cache keeps
-     * them), then each piece fetches into the device cache. An item whose key fails
-     * is counted failed without spending bandwidth on ciphertext it could not open.
-     *
-     * With "Keep unlocked content on this device" on, gated pieces are stored decrypted
-     * with the key just fetched, so they later open with no unlock at all.
-     */
-    fun downloadSelected(visible: List<MediaItem>) {
-        val targets = selectionTargets(visible, selectedIds.value)
-            .filter { it.pieceRef != null && !it.feedLocked }
-        if (targets.isEmpty() || batch.value is SelectionBatch.Working) return
-        if (walletSession.address.value == null) return
-        viewModelScope.launch {
-            val gated = targets.filter { it.isEncrypted }
-            val keepUnlocked = havenCache.storesUnlocked()
-            val keysById = mutableMapOf<String, ByteArray>()
-            val keyOkById: Map<String, Boolean> = if (gated.isEmpty()) {
-                emptyMap()
-            } else {
-                batch.value = SelectionBatch.Working(
-                    BatchOp.DOWNLOAD, phase = "Checking availability", done = 0, total = gated.size,
-                )
-                // Same gate as unlock: no signature or canister call for pieces
-                // that cannot open. Unavailable rows fail the download below.
-                val open = probeTargets(gated)
-                val skipped = open.count { !it }
-                val keyTargets = gated.filterIndexed { index, _ -> open[index] }
-                val keyed: List<Result<ByteArray>> = if (keyTargets.isEmpty()) {
-                    emptyList()
-                } else {
-                    batch.value = SelectionBatch.Working(
-                        BatchOp.DOWNLOAD, phase = "Unlocking keys", done = skipped, total = gated.size,
-                    )
-                    try {
-                        havenAol.decryptAll(keyTargets, walletSession) { done, _ ->
-                            batch.value = SelectionBatch.Working(
-                                BatchOp.DOWNLOAD, phase = "Unlocking keys", done = done + skipped, total = gated.size,
-                            )
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        keyTargets.map { Result.failure<ByteArray>(HavenError.Internal("Batch unlock hit an unexpected error.")) }
-                    }
-                }
-                val keyedResults = keyed.iterator()
-                val keyResults = gated.mapIndexed { index, _ ->
-                    if (open[index]) keyedResults.next() else unavailableKey()
-                }
-                gated.zip(keyResults).forEach { (item, result) ->
-                    result.getOrNull()?.let { keysById[item.id] = it }
-                }
-                gated.map { it.id }.zip(keyResults.map { it.isSuccess }).toMap()
-            }
-            var succeeded = 0
-            var failed = 0
-            val failedNames = mutableListOf<String>()
-            targets.forEachIndexed { index, item ->
-                val ref = item.pieceRef
-                val fetched = if (ref != null && (keyOkById[item.id] ?: true)) {
-                    try {
-                        val key = keysById[item.id]
-                        // Always fetch raw piece into HavenCache first so downloaded bytes are
-                        // preserved regardless of decryption or storage mode.
-                        val rawOk = havenCache.exists(ref.pieceCid) || havenCache.fetch(ref).isSuccess
-                        if (!rawOk) {
-                            false
-                        } else if (keepUnlocked && item.isEncrypted) {
-                            if (key == null) {
-                                false
-                            } else if (unlockedStore.exists(ref.pieceCid)) {
-                                true
-                            } else {
-                                val plain = havenCipher.decryptStream(key, havenCache.stream(ref).stripCarContainer(), null)
-                                unlockedStore.write(ref.pieceCid, plain).isSuccess
-                            }
-                        } else {
-                            true
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        false
-                    }
-                } else {
-                    false
-                }
-                if (fetched) {
-                    succeeded++
-                } else {
-                    failed++
-                    if (failedNames.size < 3) failedNames += item.title
-                }
-                batch.value = SelectionBatch.Working(
-                    BatchOp.DOWNLOAD, phase = "Downloading", done = index + 1, total = targets.size,
-                )
-            }
-            batch.value = SelectionBatch.Done(
-                BatchOp.DOWNLOAD,
-                succeeded = succeeded,
-                failed = failed,
-                failedNames = failedNames.toList(),
-            )
-            // Keys were fetched for every gated row, downloaded or not.
-            keyReadyIds.value = keyReadyIds.value + keyOkById.filterValues { it }.keys
-        }
-    }
-
-    /**
-     * Per-target key gate: true where a paid key acquisition may proceed.
-     * Unavailable pieces fail the batch without a signature or canister call.
-     */
-    private suspend fun probeTargets(targets: List<MediaItem>): List<Boolean> =
-        gateKeyAcquisition(
-            items = targets,
-            isKeyCached = { havenAol.hasSessionKey(it, aesKeyCache, walletSession.address.value) },
-            isAvailable = havenCache::isAvailable,
-        ).map { it.second != KeyGateVerdict.UNAVAILABLE }
-
-    private fun unavailableKey(): Result<ByteArray> = Result.failure(
-        HavenError.PieceUnavailable(
-            "This item's content is no longer available from any provider.",
-        ),
-    )
-
     private companion object {
         /** Keeps the Room subscription alive across a configuration change. */
         const val STOP_TIMEOUT_MS = 5_000L
     }
 }
-
-/** Which batch ran: keys only, or keys plus on-device files. */
-enum class BatchOp { UNLOCK, DOWNLOAD }
-
-/** Batch unlock/download progress for the selection action bar; null when idle or dismissed. */
-sealed interface SelectionBatch {
-    data class Working(val op: BatchOp, val phase: String, val done: Int, val total: Int) : SelectionBatch
-    /**
-     * Counts plus the failed titles (capped) — "1 unlocked, 1 failed" never
-     * again leaves the reader guessing which row to retry alone.
-     */
-    data class Done(
-        val op: BatchOp,
-        val succeeded: Int,
-        val failed: Int,
-        val failedNames: List<String> = emptyList(),
-    ) : SelectionBatch
-}
-
-/**
- * Pure: titles of the failed targets, in list order, capped for one-line display.
- * `results` must align with `targets` by index (both batch paths zip them so).
- */
-internal fun failedTitles(
-    targets: List<MediaItem>,
-    results: List<Result<ByteArray>>,
-    max: Int = 3,
-): List<String> =
-    targets.zip(results)
-        .filter { !it.second.isSuccess }
-        .map { it.first.title }
-        .take(max)
-
-/** Pure: "" when nothing failed, otherwise " (A, B)" for the summary line. */
-internal fun failedNamesSuffix(names: List<String>): String =
-    if (names.isEmpty()) "" else " (" + names.joinToString() + ")"
-
-/**
- * Pure: the checked rows, in list order. Ids that left the list (a refresh narrowed it)
- * select nothing rather than unlocking something the reader can no longer see.
- */
-internal fun selectionTargets(items: List<MediaItem>, ids: Set<String>): List<MediaItem> =
-    items.filter { it.id in ids }
 
 /** The media-type label a locked row may be searched by — the one fact a locked row shows. */
 internal fun MediaKind.feedTypeLabel(): String = when (this) {

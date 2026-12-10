@@ -32,10 +32,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -60,7 +58,6 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.HavenTheme
-import haven.mobile.core.design.component.ConfirmDialog
 import haven.mobile.core.design.component.EmptyState
 import haven.mobile.core.design.component.ErrorState
 import haven.mobile.core.design.component.HavenSearchField
@@ -71,7 +68,6 @@ import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.WATCH_UNAVAILABLE_NOTICE_KEY
 import haven.mobile.core.domain.WatchUnavailableNotice
-import haven.mobile.core.domain.signDisclosureBatchBody
 import haven.mobile.core.domain.UNAVAILABLE_NOTICE_MILLIS
 import haven.mobile.core.domain.unavailableReturnMessage
 import haven.mobile.feature.identity.IdentityViewModel
@@ -132,23 +128,20 @@ fun LibraryScreen(
             null,
         )
     }?.collectAsState() ?: remember { mutableStateOf<WatchUnavailableNotice?>(null) }
-    val batchState = (uiState as? LibraryUiState.Ready)?.batch
-    LaunchedEffect(unavailableReturn, batchState) {
+    LaunchedEffect(unavailableReturn) {
         val notice = unavailableReturn ?: return@LaunchedEffect
-        if (batchState is SelectionBatch.Working) return@LaunchedEffect
         viewModel.hideUnavailableItem(notice.itemId)
         savedStateHandle?.remove<WatchUnavailableNotice>(WATCH_UNAVAILABLE_NOTICE_KEY)
         viewModel.showUnavailableNotice(notice)
     }
 
-    val selecting = (uiState as? LibraryUiState.Ready)?.selecting == true
     val readyState = uiState as? LibraryUiState.Ready
     val reconnectBanner = identityState.active != null && !identityState.isLive
     // Chrome is forced visible whenever something on screen needs acting on — a
-    // collapsed header, selection mode, a banner, or a non-feed state — so the
-    // immersive toggle only ever hides chrome that is safe to hide. The shell's
-    // bottom bar mirrors this effective state (see onChromeEffectiveChange).
-    val forceChromeVisible = selecting || headerExpanded || filtersActive ||
+    // collapsed header, a banner, or a non-feed state — so the immersive
+    // toggle only ever hides chrome that is safe to hide. The shell's bottom
+    // bar mirrors this effective state (see onChromeEffectiveChange).
+    val forceChromeVisible = headerExpanded || filtersActive ||
         reconnectBanner || unavailableNotice != null ||
         readyState?.refreshError != null || readyState == null
     val effectiveChromeVisible = chromeVisible || forceChromeVisible
@@ -174,7 +167,7 @@ fun LibraryScreen(
                 // Transient sync state (the old top-bar subtitle's syncing half):
                 // counts persist in the filter header chips, so this row only
                 // exists while a background check is running.
-                if (!selecting) {
+                run {
                     readyState?.takeIf { it.isSyncing }?.let { state ->
                         Row(
                             modifier = Modifier
@@ -391,11 +384,6 @@ fun LibraryScreen(
                             walletAddress.orEmpty(),
                             state.feedMediaKinds.map { it.name }.sorted().joinToString(","),
                         ).joinToString("|"),
-                        selecting = state.selecting,
-                        selectedIds = state.selectedIds,
-                        keyReadyIds = state.keyReadyIds,
-                        onToggleSelection = viewModel::toggleSelection,
-                        onCheckItem = viewModel::checkItem,
                         onTrade = { item ->
                             if (item.lockedUnlockTarget() is LockedUnlockTarget.Launches) {
                                 navController.openTradingFor(item)
@@ -405,14 +393,13 @@ fun LibraryScreen(
                         },
                         modifier = Modifier.fillMaxSize(),
                         chromeVisible = effectiveChromeVisible,
-                        onToggleChrome = { if (!state.selecting) onChromeToggle() },
+                        onToggleChrome = onChromeToggle,
                         onShowChrome = onChromeShow,
                         onHideChrome = onChromeHide,
                         isRefreshing = state.isRefreshing,
-                        onRefreshRequest = { if (!state.selecting) viewModel.refresh(userInitiated = true) },
+                        onRefreshRequest = { viewModel.refresh(userInitiated = true) },
                         onToggleFilters = { headerExpanded = !headerExpanded },
                         filtersHighlighted = headerExpanded || filtersActive,
-                        onEnterSelectionMode = { viewModel.setSelecting(true) },
                     )
                 }
                 }
@@ -468,26 +455,6 @@ fun LibraryScreen(
                             }
                             Spacer(Modifier.height(HavenSpacing.lg))
                         }
-                    }
-                }
-                if (state.selecting) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(bottom = 88.dp)
-                            .zIndex(2f),
-                    ) {
-                        SelectionActionBar(
-                            state = state,
-                            onSelectAll = { viewModel.selectAllVisible(state.items) },
-                            onClear = { viewModel.setSelecting(false) },
-                            onUnlock = { viewModel.unlockSelected(state.items) },
-                            onDownload = { viewModel.downloadSelected(state.items) },
-                            onHideChecked = viewModel::hideChecked,
-                            onUnhideChecked = viewModel::unhideChecked,
-                            onDismissBatch = { viewModel.dismissBatch() },
-                        )
                     }
                 }
             }
@@ -718,170 +685,6 @@ private fun UnavailableNotice(
                 )
             }
         }
-    }
-}
-
-/**
- * The batch entry point: what is checked gets unlocked or downloaded together.
- *
- * Unlock fetches keys only (one signature per gate, rows open instantly after);
- * Download fetches keys plus the files themselves, so they play with no signal.
- * The wallet line is the pre-disclosure — the signature count is stated before
- * anything pops the wallet.
- */
-@Composable
-private fun SelectionActionBar(
-    state: LibraryUiState.Ready,
-    onSelectAll: () -> Unit,
-    onClear: () -> Unit,
-    onUnlock: () -> Unit,
-    onDownload: () -> Unit,
-    onHideChecked: () -> Unit,
-    onUnhideChecked: () -> Unit,
-    onDismissBatch: () -> Unit,
-) {
-    val checked = state.items.filter { it.id in state.selectedIds }
-    val gatedCount = checked.count { it.isEncrypted }
-    val downloadableCount = checked.count { it.pieceRef != null }
-    val working = state.batch as? SelectionBatch.Working
-    val done = state.batch as? SelectionBatch.Done
-    // Nothing signs from this bar without the guarantees in front of the
-    // reader first: a batch tap used to pop the wallet cold, which is the
-    // exact blind-signing habit the viewer's disclosure exists to prevent.
-    var pendingBatch by remember { mutableStateOf<BatchOp?>(null) }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = HavenSpacing.xs,
-    ) {
-        Column(modifier = Modifier.padding(HavenSpacing.md)) {
-            when {
-                working != null -> {
-                    val fraction = working.done.toFloat() / working.total.coerceAtLeast(1).toFloat()
-                    Text(
-                        text = "${working.phase} ${working.done} of ${working.total}…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(HavenSpacing.xs))
-                    LinearProgressIndicator(
-                        progress = { fraction.coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                done != null -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = when (done.op) {
-                                BatchOp.UNLOCK ->
-                                    if (done.failed == 0) {
-                                        "${done.succeeded} unlocked — rows open instantly."
-                                    } else {
-                                        "${done.succeeded} unlocked, ${done.failed} failed" +
-                                            failedNamesSuffix(done.failedNames) + " — " +
-                                            "open a failed row to retry it alone."
-                                    }
-                                BatchOp.DOWNLOAD ->
-                                    if (done.failed == 0) {
-                                        "${done.succeeded} saved — they play with no signal."
-                                    } else {
-                                        "${done.succeeded} saved, ${done.failed} failed" +
-                                            failedNamesSuffix(done.failedNames) + " — " +
-                                            "retry the failed rows alone."
-                                    }
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = onDismissBatch) {
-                            Icon(Icons.Default.Close, contentDescription = "Dismiss batch summary")
-                        }
-                    }
-                }
-
-                else -> {
-                    // The selection count lives here now (there is no top bar
-                    // to carry it); Clear below is also the mode's Done.
-                    Text(
-                        text = if (checked.isEmpty()) "Select items" else "${checked.size} selected",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(HavenSpacing.sm))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
-                    ) {
-                        Button(
-                            onClick = { pendingBatch = BatchOp.UNLOCK },
-                            enabled = gatedCount > 0,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(if (gatedCount > 0) "Unlock $gatedCount" else "Unlock")
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                // Ungated downloads sign nothing, so they
-                                // need no disclosure and keep their one tap.
-                                if (gatedCount > 0) pendingBatch = BatchOp.DOWNLOAD else onDownload()
-                            },
-                            enabled = downloadableCount > 0,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(if (downloadableCount > 0) "Download $downloadableCount" else "Download")
-                        }
-                    }
-                    Spacer(Modifier.height(HavenSpacing.xs))
-                    Text(
-                        text = "Your wallet will ask you to sign — once per gate, however many " +
-                            "checked share it. Downloads additionally save the files on this device.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row {
-                        TextButton(onClick = onSelectAll) { Text("Select all") }
-                        TextButton(onClick = onClear) { Text("Clear") }
-                        // Hide/Unhide lives with the other checked-set actions
-                        // (it used to be a top-bar icon; the bar is gone).
-                        if (checked.isNotEmpty()) {
-                            val checkedHidden = checked.all { it.id in state.hiddenIds }
-                            TextButton(
-                                onClick = { if (checkedHidden) onUnhideChecked() else onHideChecked() },
-                            ) {
-                                Text(if (checkedHidden) "Unhide" else "Hide")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    pendingBatch?.let { op ->
-        ConfirmDialog(
-            title = when (op) {
-                BatchOp.UNLOCK -> "Unlock $gatedCount?"
-                BatchOp.DOWNLOAD -> "Download $downloadableCount?"
-            },
-            body = signDisclosureBatchBody(gatedCount) +
-                (if (op == BatchOp.DOWNLOAD) "\n\nDownloads additionally save the files on this device." else ""),
-            confirmLabel = when (op) {
-                BatchOp.UNLOCK -> "Sign to unlock"
-                BatchOp.DOWNLOAD -> "Sign and download"
-            },
-            destructive = false,
-            onConfirm = {
-                pendingBatch = null
-                when (op) {
-                    BatchOp.UNLOCK -> onUnlock()
-                    BatchOp.DOWNLOAD -> onDownload()
-                }
-            },
-            onDismiss = { pendingBatch = null },
-        )
     }
 }
 
