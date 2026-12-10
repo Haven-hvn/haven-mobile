@@ -124,6 +124,9 @@ class TradeViewModel @Inject constructor(
         distinctTradeTokens(l, i)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** Live premiere stages, shown in the merged Trade tab below the token lists. */
+    val stages: StateFlow<List<LaunchStage>> = launches
+
     init {
         viewModelScope.launch {
             mediaRepository.observeAccessible().collect { libraryItems.value = it }
@@ -147,6 +150,8 @@ class TradeViewModel @Inject constructor(
 @Composable
 fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {
     val tokens by viewModel.tokens.collectAsState()
+    val stages by viewModel.stages.collectAsState()
+    var expandedStageId by remember { mutableStateOf<String?>(null) }
     val walletAddress by viewModel.walletSession.address.collectAsState()
     val isLive by viewModel.walletSession.isLive.collectAsState()
     val enabledChains by viewModel.enabledChains.collectAsState()
@@ -274,6 +279,78 @@ fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(HavenSpacing.md))
+            Text(
+                text = "Launches",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(HavenSpacing.xs))
+            Text(
+                text = "Live premiere stages. Tap one to trade its gate token right here — buying in pumps the reveal.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(HavenSpacing.sm))
+            if (stages.isEmpty()) {
+                Text(
+                    text = "No launches live right now. Premieres appear here as creators publish them.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                stages.forEach { stage ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandedStageId = if (expandedStageId == stage.id) null else stage.id }
+                            .padding(vertical = HavenSpacing.sm),
+                    ) {
+                        Text(
+                            text = stage.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Stage ${stage.stageIndex + 1}/${stage.stageTotal} \u00b7 unlocks at ${formatUsdCompact(stage.marketCapTargetUsd)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (stage.gateToken.isNotBlank()) {
+                            MonoIdentifier(value = stage.gateToken, head = 6, tail = 4)
+                        }
+                        if (expandedStageId == stage.id) {
+                            Spacer(Modifier.height(HavenSpacing.sm))
+                            if (walletAddress != null && stage.gateToken.isNotBlank()) {
+                                TradePanel(
+                                    wallet = viewModel.walletSession,
+                                    address = walletAddress!!,
+                                    tokenChain = stage.gateChain,
+                                    enabledChains = enabledChains,
+                                    tokenAddress = stage.gateToken,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onTraded = { viewModel.refreshLaunches() },
+                                )
+                            } else if (stage.gateToken.isBlank()) {
+                                Text(
+                                    text = "This stage has no gate token attached yet.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                Text(
+                                    text = "Connect a wallet above to trade this token.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
             }
