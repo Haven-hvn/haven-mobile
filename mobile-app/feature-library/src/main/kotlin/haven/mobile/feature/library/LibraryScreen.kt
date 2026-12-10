@@ -456,6 +456,7 @@ fun LibraryScreen(
                                         enabledChains = enabledChains,
                                         tokenAddress = gate.tokenAddress,
                                         modifier = Modifier.fillMaxWidth(),
+                                        onTraded = { viewModel.refresh(userInitiated = true) },
                                     )
                                 } else {
                                     Text(
