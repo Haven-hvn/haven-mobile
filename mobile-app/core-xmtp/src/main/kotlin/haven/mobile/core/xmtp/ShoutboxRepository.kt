@@ -42,6 +42,13 @@ data class ShoutboxUiState(
     val status: ShoutboxStatus = ShoutboxStatus.Idle,
     val roomUrl: String = ShoutboxProtocol.DEFAULT_ROOM_URL,
     val messages: List<ShoutboxMessage> = emptyList(),
+    /**
+     * True once this wallet's XMTP identity exists on-device (created with the
+     * one-time wallet signature, or restored from the stored inbox). The UI
+     * gates the first connect on this so the signature is always explained
+     * before it is requested — never fired cold on tab entry.
+     */
+    val identityReady: Boolean = false,
 )
 
 /**
@@ -54,6 +61,17 @@ data class ShoutboxUiState(
  */
 interface ShoutboxRepository {
     val state: StateFlow<ShoutboxUiState>
+
+    /** True when an XMTP inbox for the connected wallet already exists on-device. */
+    suspend fun hasStoredIdentity(): Boolean
+
+    /**
+     * Creates (first time only, one wallet signature) or restores this wallet's
+     * XMTP identity WITHOUT joining the room. This is the onboarding step:
+     * explained up front, skippable, and never repeated — later connects use
+     * the stored inbox and never touch the signer. False on failure.
+     */
+    suspend fun ensureIdentity(): Boolean
 
     /** Idempotent: starts the session when none is running. */
     suspend fun connect()

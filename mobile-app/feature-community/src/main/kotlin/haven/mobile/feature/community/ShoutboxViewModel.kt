@@ -22,7 +22,14 @@ class ShoutboxViewModel @Inject constructor(
     // cancelled by the time onCleared runs, so teardown goes on its own scope.
     private val stopScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    init {
+    // No auto-connect on tab entry: the first-ever join needs a wallet
+    // signature to create the XMTP identity, and that signature is always
+    // explained in the UI (onboarding step, or this screen's join gate)
+    // before it is requested. Returning users (identityReady) connect
+    // silently via joinRoom() from the gate's button -- Client.build never
+    // touches the signer.
+
+    fun joinRoom() {
         viewModelScope.launch { repository.connect() }
     }
 

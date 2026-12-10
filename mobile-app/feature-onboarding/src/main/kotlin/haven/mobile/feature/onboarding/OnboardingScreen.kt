@@ -88,11 +88,15 @@ fun OnboardingScreen(
     identityViewModel: IdentityViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val xmtpStep by viewModel.xmtpStep.collectAsState()
     val diagnostics by viewModel.diagnostics.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
 
-    LaunchedEffect(uiState) {
-        if (uiState is OnboardingUiState.Connected) onNavigate()
+    // Navigate only once connected AND the XMTP step is settled (ready or
+    // explicitly skipped via the step's own button). A returning user with a
+    // stored inbox is Ready immediately and never sees the step.
+    LaunchedEffect(uiState, xmtpStep) {
+        if (uiState is OnboardingUiState.Connected && xmtpStep is XmtpStepState.Ready) onNavigate()
     }
 
     Column(
@@ -215,6 +219,48 @@ fun OnboardingScreen(
                 Spacer(Modifier.height(HavenSpacing.xs))
                 MonoIdentifier(value = state.address, head = 10, tail = 8)
                 Spacer(Modifier.height(HavenSpacing.md))
+                if (xmtpStep is XmtpStepState.NeedsJoin || xmtpStep is XmtpStepState.Joining || xmtpStep is XmtpStepState.Error) {
+                    Text(
+                        text = "One more signature — join the agent room (optional)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(HavenSpacing.xs))
+                    Text(
+                        text = "Your wallet will sign one message to create your XMTP inbox — no transaction, " +
+                            "no gas, nothing moves. That identity is what lets the OpenFileBot agent judge its " +
+                            "replies by what you hold and seat you in the room. It happens once; after that, " +
+                            "the room never asks to sign again.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(HavenSpacing.md))
+                    OutlinedButton(
+                        onClick = { viewModel.joinAgentRoom() },
+                        enabled = xmtpStep !is XmtpStepState.Joining,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(30.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    ) {
+                        Text(
+                            text = if (xmtpStep is XmtpStepState.Joining) "Waiting for your wallet\u2026" else "Join agent room",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
+                    (xmtpStep as? XmtpStepState.Error)?.let { error ->
+                        Spacer(Modifier.height(HavenSpacing.sm))
+                        Text(
+                            text = error.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Spacer(Modifier.height(HavenSpacing.sm))
+                    TextButton(onClick = onNavigate) {
+                        Text("Skip for now — join later from the Agent tab")
+                    }
+                    Spacer(Modifier.height(HavenSpacing.md))
+                }
                 TextButton(onClick = { viewModel.disconnect() }) {
                     Text("Use a different wallet")
                 }

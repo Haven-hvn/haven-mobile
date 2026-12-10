@@ -124,6 +124,16 @@ fun ShoutboxScreen(
                 onRetry = { viewModel.retry() },
             )
 
+            status is ShoutboxStatus.Idle && !state.identityReady -> EmptyState(
+                icon = Icons.Default.Groups,
+                title = "Join the agent room",
+                body = "Your wallet will sign one message to create your XMTP inbox \u2014 no transaction, " +
+                    "no gas. That identity lets the OpenFileBot agent judge replies by what you hold. " +
+                    "It happens once; joining the room after that never asks to sign again.",
+                actionLabel = "Join with one signature",
+                onAction = { viewModel.joinRoom() },
+            )
+
             else -> {
                 if (status is ShoutboxStatus.Connecting || status is ShoutboxStatus.WaitingForGroup) {
                     LinearProgressIndicator(

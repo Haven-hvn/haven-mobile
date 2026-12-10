@@ -76,6 +76,39 @@ class ShoutboxRepositoryImpl @Inject constructor(
     private var joinJob: Job? = null
     private var fallbackJob: Job? = null
 
+    override suspend fun hasStoredIdentity(): Boolean {
+        val address = walletSession.address.value?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: return false
+        if (clientForWallet == address && client != null) return true
+        val dir = XmtpDbKeyStore.dbDirectory(context, address)
+        return runCatching { dir.isDirectory && (dir.list()?.isNotEmpty() == true) }.getOrDefault(false)
+    }
+
+    override suspend fun ensureIdentity(): Boolean {
+        val address = walletSession.address.value?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: return false
+        if (clientForWallet == address && client != null) {
+            _state.update { it.copy(identityReady = true) }
+            return true
+        }
+        walletAddressLower = address
+        val created = runCatching { buildOrCreateClient(address) }.getOrNull() ?: run {
+            _state.update {
+                it.copy(
+                    status = ShoutboxStatus.Error(
+                        "Couldn't create your XMTP identity — reconnect the wallet and try again.",
+                    ),
+                )
+            }
+            return false
+        }
+        client = created
+        clientForWallet = address
+        selfInboxId = created.inboxId
+        _state.update { it.copy(identityReady = true) }
+        return true
+    }
+
     override suspend fun connect() {
         if (sessionJob?.isActive == true) return
         sessionJob = scope.launch { runSession() }
@@ -114,7 +147,7 @@ class ShoutboxRepositoryImpl @Inject constructor(
             return
         }
         walletAddressLower = address
-        _state.update { it.copy(status = ShoutboxStatus.Connecting) }
+        _state.update { it.copy(status = ShoutboxStatus.Connecting, identityReady = it.identityReady || hasStoredIdentity()) }
 
         val existing = client
         val xmtpClient = if (existing != null && clientForWallet == address) {
@@ -135,6 +168,7 @@ class ShoutboxRepositoryImpl @Inject constructor(
         client = xmtpClient
         clientForWallet = address
         selfInboxId = xmtpClient.inboxId
+        _state.update { it.copy(identityReady = true) }
 
         // Room selection lives in Settings; switching rooms tears down and
         // re-seats the Gun session for the new roomKey.

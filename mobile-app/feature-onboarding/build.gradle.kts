@@ -12,6 +12,7 @@ android {
 dependencies {
     ksp("com.google.dagger:hilt-compiler:2.61")
     implementation(project(":core-wallet"))
+    implementation(project(":core-xmtp"))
     implementation(project(":feature-identity"))
     implementation(project(":core-domain"))
     implementation(project(":core-design"))
