@@ -3,12 +3,17 @@ package haven.mobile.feature.onboarding
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import haven.mobile.core.cache.mirror.MediaRepository
+import haven.mobile.core.domain.GateMetadata
+import haven.mobile.core.domain.MediaKind
+import haven.mobile.core.haven.aol.HavenAol
 import haven.mobile.core.wallet.WalletConfig
 import haven.mobile.core.wallet.WalletSession
 import haven.mobile.core.xmtp.ShoutboxRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -25,7 +30,29 @@ sealed interface XmtpStepState {
     data object NeedsJoin : XmtpStepState
     data object Joining : XmtpStepState
     data object Ready : XmtpStepState
+    data object Skipped : XmtpStepState
     data class Error(val message: String) : XmtpStepState
+}
+
+/**
+ * The library-unlock step: after connecting, the holdings check runs
+ * read-only; if this wallet already holds a gate token (the common v3
+ * per-epoch case), one explained signature unlocks that whole epoch bucket
+ * before Library ever opens — Library then auto-plays with no poster tap.
+ * [None] is settled-and-nothing-to-do (no held gate, or the check failed:
+ * Library's own settle-time auto-sign remains the fallback).
+ */
+sealed interface UnlockStepState {
+    data object Unknown : UnlockStepState
+    data object Checking : UnlockStepState
+    data class NeedsUnlock(val itemCount: Int) : UnlockStepState
+    data object Unlocking : UnlockStepState
+    data class Error(val message: String) : UnlockStepState
+    data object Ready : UnlockStepState
+    data object Skipped : UnlockStepState
+    data object None : UnlockStepState
+
+    val settled: Boolean get() = this is Ready || this is Skipped || this is None
 }
 
 @HiltViewModel
@@ -33,6 +60,8 @@ class OnboardingViewModel @Inject constructor(
     private val walletSession: WalletSession,
     private val walletConfig: WalletConfig,
     private val shoutboxRepository: ShoutboxRepository,
+    private val mediaRepository: MediaRepository,
+    private val havenAol: HavenAol,
 ) : ViewModel() {
     val isWalletConfigured: Boolean = walletConfig.projectId.isNotBlank() && !walletConfig.projectId.startsWith("dummy-")
 
@@ -53,18 +82,94 @@ class OnboardingViewModel @Inject constructor(
     private val _xmtpStep = MutableStateFlow<XmtpStepState>(XmtpStepState.Unknown)
     val xmtpStep: StateFlow<XmtpStepState> = _xmtpStep.asStateFlow()
 
+    private val _unlockStep = MutableStateFlow<UnlockStepState>(UnlockStepState.Unknown)
+    val unlockStep: StateFlow<UnlockStepState> = _unlockStep.asStateFlow()
+
+    /** The newest held-epoch bucket awaiting its one signature; set by the check. */
+    private var pendingUnlockItems: List<haven.mobile.core.domain.MediaItem> = emptyList()
+    private var unlockCheckedFor: String? = null
+
     init {
         viewModelScope.launch {
             walletSession.address.collect { address ->
                 if (address == null) {
                     _xmtpStep.value = XmtpStepState.Unknown
-                } else if (_xmtpStep.value != XmtpStepState.Ready) {
+                    _unlockStep.value = UnlockStepState.Unknown
+                    unlockCheckedFor = null
+                    pendingUnlockItems = emptyList()
+                } else if (_xmtpStep.value != XmtpStepState.Ready &&
+                    _xmtpStep.value != XmtpStepState.Skipped
+                ) {
                     _xmtpStep.value = if (shoutboxRepository.hasStoredIdentity()) {
                         XmtpStepState.Ready
                     } else {
                         XmtpStepState.NeedsJoin
                     }
                 }
+                if (address != null && unlockCheckedFor != address.lowercase()) {
+                    unlockCheckedFor = address.lowercase()
+                    checkLibraryUnlock(address)
+                }
+            }
+        }
+    }
+
+    fun skipXmtp() {
+        if (_xmtpStep.value !is XmtpStepState.Ready) _xmtpStep.value = XmtpStepState.Skipped
+    }
+
+    fun skipUnlock() {
+        if (!_unlockStep.value.settled) _unlockStep.value = UnlockStepState.Skipped
+    }
+
+    /**
+     * Read-only holdings detection, then — only when this wallet provably
+     * holds a v3 gate whose epoch key is not yet on device — offer the one
+     * explained signature that unlocks the bucket. Never auto-fires the
+     * wallet prompt: the button on the card is the act of consent, same
+     * rule as the XMTP join above it.
+     */
+    private fun checkLibraryUnlock(address: String) {
+        viewModelScope.launch {
+            _unlockStep.value = UnlockStepState.Checking
+            // Refresh first so the verdict is this connect's balances, not a
+            // stale mirror from a previous session. A failed refresh leaves
+            // Library's settle-time auto-sign as the fallback: None, not blocked.
+            mediaRepository.refreshAccessible()
+            val accessible = runCatching { mediaRepository.observeAccessible().first() }
+                .getOrDefault(emptyList())
+            val candidates = accessible.filter { item ->
+                (item.kind == MediaKind.VIDEO || item.kind == MediaKind.AUDIO) &&
+                    item.isEncrypted && !item.feedLocked && epochBucketKey(item) != null
+            }
+            val uncached = candidates.filter { !havenAol.hasCachedKey(it) }
+            if (uncached.isEmpty()) {
+                _unlockStep.value = UnlockStepState.None
+                return@launch
+            }
+            // One bucket only — the newest candidate's epoch. decryptAll turns
+            // a bucket into exactly one signature; other epochs sign later at
+            // Library settle, one prompt each, as today.
+            val newest = uncached.first()
+            pendingUnlockItems = uncached.filter { epochBucketKey(it) == epochBucketKey(newest) }
+            _unlockStep.value = UnlockStepState.NeedsUnlock(pendingUnlockItems.size)
+        }
+    }
+
+    /** The explained one-signature unlock for the detected epoch bucket. */
+    fun unlockLibrary() {
+        val items = pendingUnlockItems
+        if (items.isEmpty() || _unlockStep.value is UnlockStepState.Unlocking) return
+        viewModelScope.launch {
+            _unlockStep.value = UnlockStepState.Unlocking
+            val results = havenAol.decryptAll(items, walletSession)
+            _unlockStep.value = if (results.any { it.isSuccess }) {
+                UnlockStepState.Ready
+            } else {
+                UnlockStepState.Error(
+                    "That signature didn't unlock the epoch. You can retry, or skip \u2014 " +
+                        "Library will ask again when the first video opens.",
+                )
             }
         }
     }
@@ -120,4 +225,21 @@ class OnboardingViewModel @Inject constructor(
             _uiState.value = OnboardingUiState.Idle
         }
     }
+}
+/**
+ * Bucket identity for a sealed v3 (per-epoch) item, or null when the item is
+ * not one this onboarding signature can unlock: same gate + epoch + threshold
+ * share one key-service signature. v4 premieres are excluded — their unlock
+ * is market-cap-gated, not holdings-gated, and Library/precheck handles them.
+ */
+internal fun epochBucketKey(item: haven.mobile.core.domain.MediaItem): String? {
+    val sealed = item.encryptionMetadata as? GateMetadata.Sealed ?: return null
+    if (sealed.version != 3L || sealed.gateTypeConflict) return null
+    val gate = item.gate ?: return null
+    return listOf(
+        gate.chain.lowercase(),
+        gate.tokenAddress.lowercase(),
+        sealed.epoch?.toString() ?: "none",
+        sealed.threshold.trim(),
+    ).joinToString(":")
 }

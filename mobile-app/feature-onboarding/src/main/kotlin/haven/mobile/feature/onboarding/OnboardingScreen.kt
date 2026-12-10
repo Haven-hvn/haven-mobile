@@ -89,14 +89,16 @@ fun OnboardingScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val xmtpStep by viewModel.xmtpStep.collectAsState()
+    val unlockStep by viewModel.unlockStep.collectAsState()
     val diagnostics by viewModel.diagnostics.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
 
-    // Navigate only once connected AND the XMTP step is settled (ready or
-    // explicitly skipped via the step's own button). A returning user with a
-    // stored inbox is Ready immediately and never sees the step.
-    LaunchedEffect(uiState, xmtpStep) {
-        if (uiState is OnboardingUiState.Connected && xmtpStep is XmtpStepState.Ready) onNavigate()
+    // Navigate only once connected AND both optional steps are settled
+    // (ready, skipped via their own buttons, or nothing-to-do). A returning
+    // user with a stored inbox is Ready immediately and never sees either step.
+    LaunchedEffect(uiState, xmtpStep, unlockStep) {
+        val xmtpSettled = xmtpStep is XmtpStepState.Ready || xmtpStep is XmtpStepState.Skipped
+        if (uiState is OnboardingUiState.Connected && xmtpSettled && unlockStep.settled) onNavigate()
     }
 
     Column(
@@ -219,6 +221,71 @@ fun OnboardingScreen(
                 Spacer(Modifier.height(HavenSpacing.xs))
                 MonoIdentifier(value = state.address, head = 10, tail = 8)
                 Spacer(Modifier.height(HavenSpacing.md))
+                when (val unlock = unlockStep) {
+                    UnlockStepState.Checking -> Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(vertical = HavenSpacing.sm),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(HavenSpacing.md))
+                        Text(
+                            text = "Checking what your wallet already unlocks\u2026",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    is UnlockStepState.NeedsUnlock, is UnlockStepState.Error -> Column {
+                        Text(
+                            text = "Your wallet already unlocks your library",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(HavenSpacing.xs))
+                        Text(
+                            text = "We found ${if (unlock is UnlockStepState.NeedsUnlock) unlock.itemCount else "these"} " +
+                                "video${if (unlock is UnlockStepState.NeedsUnlock && unlock.itemCount == 1) "" else "s"} " +
+                                "this wallet can open. One signature (no gas, nothing moves) unlocks " +
+                                "this whole epoch at once \u2014 then Library starts playing on its own, " +
+                                "and the next videos preload behind it.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(HavenSpacing.md))
+                        OutlinedButton(
+                            onClick = { viewModel.unlockLibrary() },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(30.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                        ) {
+                            Text("Unlock with one signature", style = MaterialTheme.typography.titleSmall)
+                        }
+                        (unlock as? UnlockStepState.Error)?.let { error ->
+                            Spacer(Modifier.height(HavenSpacing.sm))
+                            Text(
+                                text = error.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        TextButton(onClick = { viewModel.skipUnlock() }) {
+                            Text("Skip for now \u2014 Library will ask when a video opens")
+                        }
+                        Spacer(Modifier.height(HavenSpacing.md))
+                    }
+                    UnlockStepState.Unlocking -> Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(vertical = HavenSpacing.sm),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(HavenSpacing.md))
+                        Text(
+                            text = "Unlocking your epoch\u2026",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    else -> Unit
+                }
                 if (xmtpStep is XmtpStepState.NeedsJoin || xmtpStep is XmtpStepState.Joining || xmtpStep is XmtpStepState.Error) {
                     Text(
                         text = "One more signature — join the agent room (optional)",
@@ -256,7 +323,7 @@ fun OnboardingScreen(
                         )
                     }
                     Spacer(Modifier.height(HavenSpacing.sm))
-                    TextButton(onClick = onNavigate) {
+                    TextButton(onClick = { viewModel.skipXmtp() }) {
                         Text("Skip for now — join later from the Agent tab")
                     }
                     Spacer(Modifier.height(HavenSpacing.md))
