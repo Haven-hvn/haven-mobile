@@ -256,6 +256,13 @@ fun FeedPager(
     // rows above it don't move it (restore is by id, not index).
     var cursorRestoredFor by remember { mutableStateOf<String?>(null) }
     val cursorRestored = cursorRestoredFor == snapshotKey
+    LaunchedEffect(snapshotKey) {
+        // Safety valve: if the cursor flow stalls (DataStore read wedged), don't
+        // gate the settled page forever — an unrestored feed at page 0 beats a
+        // poster that never opens.
+        delay(CURSOR_RESTORE_TIMEOUT_MS)
+        if (cursorRestoredFor != snapshotKey) cursorRestoredFor = snapshotKey
+    }
     LaunchedEffect(resumeCursor, feedItems, snapshotKey) {
         if (cursorRestoredFor == snapshotKey) return@LaunchedEffect
         val cursorId = (resumeCursor as? ResumeCursor.Loaded)?.id ?: return@LaunchedEffect
@@ -561,7 +568,19 @@ private fun FeedPage(
                         )
                     }
                 }
-                ContentState.Idle -> if (item.kind != MediaKind.FILE) {
+                ContentState.Idle -> if (item.kind != MediaKind.FILE && item.isEncrypted) {
+                    // Nothing is in flight yet (prepare wedged or not yet run):
+                    // the sign-to-open path lives in Details — put it on the poster.
+                    Button(onClick = { onOpenDetails(item) }) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(HavenSpacing.sm))
+                        Text("Sign to open")
+                    }
+                } else if (item.kind != MediaKind.FILE) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -1627,6 +1646,7 @@ private fun FeedDetailsSheet(
 
 private const val POSTER_ARTWORK_PX = 1024
 private const val CHROME_HIDE_MS = 2_500L
+private const val CURSOR_RESTORE_TIMEOUT_MS = 2_000L
 
 /** Height the bottom sections bar occupies over the feed while chrome is visible. */
 private val FEED_NAV_CLEARANCE = 88.dp

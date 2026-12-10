@@ -498,6 +498,12 @@ class WatchViewModel @Inject constructor(
             return
         }
         stageJob = viewModelScope.launch {
+            // Publish the access check up front: the precheck/probe phase below
+            // is network-bound and used to leave the poster silently Idle, so a
+            // tap on it (video taps are the stage's) did literally nothing.
+            if (media.isEncrypted && itemId.value == media.id) {
+                content.value = ContentState.Working(UnlockStage.UNLOCKING)
+            }
             // feedLocked is only the refresh-time, read-only holdings verdict: a
             // balance read that failed, a chain the user has not enabled, or a
             // gate this wallet does not hold all look identical there. It must
