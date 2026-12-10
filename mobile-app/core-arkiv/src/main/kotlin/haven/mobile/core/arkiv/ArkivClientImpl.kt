@@ -1240,7 +1240,14 @@ class ArkivClientImpl @Inject constructor(
 
         val tail = sourceUri?.substringAfterLast('/')?.substringBefore('?') ?: return null
         if (!tail.contains('.')) return null
-        return "." + tail.substringAfterLast('.').lowercase().take(8)
+        // "clip.mp4.enc": the trailing segment is the encryption wrapper — the
+        // media extension is the one before it (mirrors MediaKindResolver).
+        val segments = tail.lowercase().split('.').filter { it.isNotEmpty() }
+        val ext = when (segments.lastOrNull()) {
+            "enc", "fee" -> segments.getOrNull(segments.size - 2) ?: segments.last()
+            else -> segments.last()
+        }
+        return "." + ext.take(8)
     }
 
     /** Null when the row carries no gate Haven-AOL can evaluate; the caller drops it. */

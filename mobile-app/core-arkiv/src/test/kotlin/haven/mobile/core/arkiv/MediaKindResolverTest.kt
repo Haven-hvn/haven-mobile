@@ -75,6 +75,16 @@ class MediaKindResolverTest {
     }
 
     @Test
+    fun `encrypted wrapper extension is seen through`() {
+        // Haven uploads are named "clip.mp4.enc"; the last segment must not
+        // win or the item classifies as FILE (no streaming/preload paths).
+        assertEquals(MediaKind.VIDEO, MediaKindResolver.resolve(null, "clip.mp4.enc"))
+        assertEquals(MediaKind.VIDEO, MediaKindResolver.resolve("application/octet-stream", "https://x/clip.final.mkv.enc"))
+        assertEquals(MediaKind.AUDIO, MediaKindResolver.resolve(null, ".mp3.enc"))
+        assertEquals(MediaKind.FILE, MediaKindResolver.resolve(null, "archive.enc"))
+    }
+
+    @Test
     fun `every media kind is reachable`() {
         // Guards against a future edit that quietly orphans a viewer.
         val reached = setOf(

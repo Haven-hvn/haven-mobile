@@ -40,8 +40,17 @@ object MediaKindResolver {
 
     private fun fromExtension(fileExtension: String?): MediaKind {
         // Accepts ".mp4", "mp4", "MP4", and a whole filename ("clip.final.mp4").
-        val ext = fileExtension?.trim()?.lowercase()?.substringAfterLast('.')?.takeIf { it.isNotEmpty() }
+        // Encrypted uploads arrive as "clip.mp4.enc": the LAST extension is the
+        // encryption wrapper, not the media type — walk segments from the end
+        // and take the first one that names a known media kind. (Getting this
+        // wrong classified videos as FILE: no auto-sign, no streaming, no
+        // warm-ahead preload — just a manual unlock+download in Details.)
+        val segments = fileExtension?.trim()?.lowercase()?.split('.')?.filter { it.isNotEmpty() }
             ?: return MediaKind.FILE
+        val ext = segments.lastOrNull { segment ->
+            segment in VIDEO_EXTENSIONS || segment in AUDIO_EXTENSIONS ||
+                segment in IMAGE_EXTENSIONS || segment in DOCUMENT_EXTENSIONS
+        } ?: return MediaKind.FILE
         return when (ext) {
             in VIDEO_EXTENSIONS -> MediaKind.VIDEO
             in AUDIO_EXTENSIONS -> MediaKind.AUDIO
