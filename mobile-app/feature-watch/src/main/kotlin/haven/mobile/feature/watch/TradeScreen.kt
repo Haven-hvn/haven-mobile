@@ -73,6 +73,7 @@ const val TRADE_PRESELECT_REQUIRED_KEY: String = "tradePreselectRequiredUnits"
 const val TRADE_PRESELECT_TITLE_KEY: String = "tradePreselectTitle"
 const val TRADE_PRESELECT_GATE_TYPE_KEY: String = "tradePreselectGateType"
 const val TRADE_PRESELECT_STANDARD_KEY: String = "tradePreselectStandard"
+const val TRADE_PRESELECT_ITEM_KEY: String = "tradePreselectItemId"
 
 /** What unlocking this item needs, handed over from Watch. */
 data class UnlockRequirement(
@@ -82,6 +83,8 @@ data class UnlockRequirement(
     /** Arkiv gate_type: 1 per-file, 3 per-epoch (dataDAO), 4 per-marketcap premiere. */
     val gateType: Int?,
     val tokenStandard: String?,
+    /** Watch item to return to after a landing buy, so the file just opens. */
+    val itemId: String? = null,
 )
 
 /** Shortfall arithmetic for the pre-filled buy. Pure. */
@@ -236,6 +239,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
     val scope = rememberCoroutineScope()
     var unlockRequirement by remember { mutableStateOf<UnlockRequirement?>(null) }
     var unlockEstimateText by remember { mutableStateOf<String?>(null) }
+    var unlockHeadline by remember { mutableStateOf<String?>(null) }
     var suggestedBuyEth by remember { mutableStateOf<String?>(null) }
 
     // Watch -> Trade handoff: pre-select the token and the unlock requirement.
@@ -255,6 +259,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                     requiredUnits = it,
                     gateType = tradeHandle.get<Int?>(TRADE_PRESELECT_GATE_TYPE_KEY),
                     tokenStandard = tradeHandle.get<String?>(TRADE_PRESELECT_STANDARD_KEY),
+                    itemId = tradeHandle.get<String?>(TRADE_PRESELECT_ITEM_KEY),
                 )
             }
             val chainName = tradeHandle.get<String?>(TRADE_PRESELECT_CHAIN_KEY)
@@ -267,6 +272,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
             listOf(
                 TRADE_PRESELECT_TOKEN_KEY, TRADE_PRESELECT_CHAIN_KEY, TRADE_PRESELECT_REQUIRED_KEY,
                 TRADE_PRESELECT_TITLE_KEY, TRADE_PRESELECT_GATE_TYPE_KEY, TRADE_PRESELECT_STANDARD_KEY,
+                TRADE_PRESELECT_ITEM_KEY,
             ).forEach { tradeHandle.remove<Any?>(it) }
         }
     }
@@ -278,6 +284,7 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
         val chain = token.chain ?: return@LaunchedEffect
         val address = walletAddress ?: return@LaunchedEffect
         unlockEstimateText = null
+        unlockHeadline = null
         suggestedBuyEth = null
         runCatching {
             val decimals = HavenTrade.tokenDecimals(chain, token.address)
@@ -298,16 +305,18 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                 else -> "Holding the required amount unlocks this item."
             }
             if (shortfall <= java.math.BigInteger.ZERO) {
-                unlockEstimateText = "You already hold $balanceHuman $symbol — enough to unlock${req.title?.let { " \u201c$it\u201d" } ?: ""}. $byType"
+                unlockHeadline = "You can unlock${req.title?.let { " \u201c$it\u201d" } ?: ""} now \u2014 no buy needed"
+                unlockEstimateText = "You already hold $balanceHuman $symbol. $byType"
                 return@runCatching
             }
             val shortfallHuman = HavenTrade.formatAmount(shortfall, decimals)
             val wei = estimateWeiForTokenAmount(chain, token.address, shortfall)
             if (wei != null) suggestedBuyEth = weiToEthText(wei)
-            unlockEstimateText = "To unlock${req.title?.let { " \u201c$it\u201d" } ?: ""}: hold $requiredHuman $symbol. " +
-                "You have $balanceHuman — short $shortfallHuman $symbol." +
-                (wei?.let { " At the current quote that's \u2248 ${weiToEthText(it)} ETH (pre-filled below)." } ?: " No live quote yet — enter an ETH amount below.") +
-                " $byType"
+            unlockHeadline = (wei?.let { "\u2248 ${weiToEthText(it)} ETH to unlock${req.title?.let { " \u201c$it\u201d" } ?: " this item"}" }
+                ?: "Buy $shortfallHuman $symbol to unlock${req.title?.let { " \u201c$it\u201d" } ?: " this item"}")
+            unlockEstimateText = "You need to hold $requiredHuman $symbol; you have $balanceHuman, so buy $shortfallHuman more. " +
+                (if (wei != null) "The amount below is pre-filled with the current cost \u2014 the panel quotes the exact tokens and minimum you'll receive before you confirm. " else "No live quote yet \u2014 enter an ETH amount below. ") +
+                byType
         }
     }
 
@@ -507,6 +516,14 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
             }
 
             selected?.let { token ->
+                unlockHeadline?.let { headline ->
+                    Spacer(Modifier.height(HavenSpacing.md))
+                    Text(
+                        text = headline,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
                 unlockEstimateText?.let { estimate ->
                     Spacer(Modifier.height(HavenSpacing.md))
                     Text(
@@ -530,7 +547,14 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                         enabledChains = enabledChains,
                         tokenAddress = token.address,
                         modifier = Modifier.fillMaxWidth(),
-                        onTraded = { scope.launch { viewModel.refreshLaunches() } },
+                        onTraded = {
+                            val backToItem = unlockRequirement?.itemId
+                            if (backToItem != null) {
+                                navController.navigate("watch/$backToItem") { launchSingleTop = true }
+                            } else {
+                                scope.launch { viewModel.refreshLaunches() }
+                            }
+                        },
                         initialBuyEth = suggestedBuyEth,
                     )
                 } else {

@@ -1403,6 +1403,7 @@ internal fun NavController.openTradeForUnlock(media: MediaItem) {
         set(TRADE_PRESELECT_TITLE_KEY, media.title)
         set(TRADE_PRESELECT_GATE_TYPE_KEY, gateType)
         set(TRADE_PRESELECT_STANDARD_KEY, gate.tokenStandard.name)
+        set(TRADE_PRESELECT_ITEM_KEY, media.id)
     }
 }
 
