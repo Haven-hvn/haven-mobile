@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -58,8 +60,73 @@ const val TRADE_ROUTE: String = "trade"
 
 fun NavGraphBuilder.tradeRoute(navController: NavController) {
     composable(route = TRADE_ROUTE) {
-        TradeScreen()
+        TradeScreen(navController = navController)
     }
+}
+
+/** Saved-state handoff keys: Watch hands the Trade tab a token to pre-select,
+ *  the exact base units required to unlock, and the gate kind, after the
+ *  reader expressed interest in opening a locked item. */
+const val TRADE_PRESELECT_TOKEN_KEY: String = "tradePreselectToken"
+const val TRADE_PRESELECT_CHAIN_KEY: String = "tradePreselectChain"
+const val TRADE_PRESELECT_REQUIRED_KEY: String = "tradePreselectRequiredUnits"
+const val TRADE_PRESELECT_TITLE_KEY: String = "tradePreselectTitle"
+const val TRADE_PRESELECT_GATE_TYPE_KEY: String = "tradePreselectGateType"
+const val TRADE_PRESELECT_STANDARD_KEY: String = "tradePreselectStandard"
+
+/** What unlocking this item needs, handed over from Watch. */
+data class UnlockRequirement(
+    val title: String?,
+    /** Base units of the gate token required to hold (TokenGate.threshold as stored). */
+    val requiredUnits: java.math.BigInteger,
+    /** Arkiv gate_type: 1 per-file, 3 per-epoch (dataDAO), 4 per-marketcap premiere. */
+    val gateType: Int?,
+    val tokenStandard: String?,
+)
+
+/** Shortfall arithmetic for the pre-filled buy. Pure. */
+fun unlockShortfall(requiredUnits: java.math.BigInteger, balanceUnits: java.math.BigInteger): java.math.BigInteger =
+    (requiredUnits - balanceUnits).coerceAtLeast(java.math.BigInteger.ZERO)
+
+/**
+ * Estimated wei cost to buy [tokenAmount] base units, by exponential+bisection
+ * search over the panel's own quote (buy side: ETH in, tokens out). Null when
+ * no pool quotes at any probed size. Bounded probes; the panel re-quotes exactly.
+ */
+suspend fun estimateWeiForTokenAmount(
+    chain: HavenChain,
+    token: String,
+    tokenAmount: java.math.BigInteger,
+): java.math.BigInteger? {
+    if (tokenAmount <= java.math.BigInteger.ZERO) return java.math.BigInteger.ZERO
+    suspend fun outFor(wei: java.math.BigInteger): java.math.BigInteger? =
+        HavenTrade.quote(chain, token, isBuy = true, amountIn = wei)?.amountOut
+    var lo = java.math.BigInteger.ZERO
+    var hi = java.math.BigInteger("1000000000000000") // 0.001 ETH
+    var guard = 0
+    while (guard++ < 45) {
+        val out = outFor(hi) ?: return null
+        if (out >= tokenAmount) break
+        lo = hi
+        hi = hi.shiftLeft(1)
+        if (guard == 44) return null
+    }
+    var iterations = 0
+    while (iterations++ < 16 && hi - lo > java.math.BigInteger.ZERO) {
+        val mid = (lo + hi).shiftRight(1)
+        if (mid == lo || mid == hi) break
+        val out = outFor(mid) ?: return null
+        if (out >= tokenAmount) hi = mid else lo = mid
+    }
+    return hi
+}
+
+/** Wei -> plain ETH decimal string for the buy field (trimmed). Pure. */
+fun weiToEthText(wei: java.math.BigInteger): String {
+    val scaled = wei.toString().padStart(19, '0')
+    val whole = scaled.dropLast(18).ifEmpty { "0" }
+    val frac = scaled.takeLast(18).trimEnd('0')
+    return if (frac.isEmpty()) whole else "$whole.$frac"
 }
 
 /**
@@ -148,7 +215,7 @@ class TradeViewModel @Inject constructor(
 }
 
 @Composable
-fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {
+fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltViewModel()) {
     val tokens by viewModel.tokens.collectAsState()
     val stages by viewModel.stages.collectAsState()
     var expandedStageId by remember { mutableStateOf<String?>(null) }
@@ -159,6 +226,82 @@ fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {
     var manualAddress by remember { mutableStateOf("") }
     var manualChain by remember { mutableStateOf<HavenChain?>(null) }
     val scope = rememberCoroutineScope()
+    var unlockRequirement by remember { mutableStateOf<UnlockRequirement?>(null) }
+    var unlockEstimateText by remember { mutableStateOf<String?>(null) }
+    var suggestedBuyEth by remember { mutableStateOf<String?>(null) }
+
+    // Watch -> Trade handoff: pre-select the token and the unlock requirement.
+    val tradeEntry by navController.currentBackStackEntryAsState()
+    val tradeHandle = tradeEntry?.savedStateHandle
+    val preselectToken by remember(tradeHandle) {
+        tradeHandle?.getStateFlow<String?>(TRADE_PRESELECT_TOKEN_KEY, null) ?: MutableStateFlow<String?>(null)
+    }.collectAsState()
+    LaunchedEffect(preselectToken, tradeHandle) {
+        val token = preselectToken?.takeIf { isTokenAddressShaped(it) }
+        if (token != null && tradeHandle != null) {
+            val required = tradeHandle.get<String?>(TRADE_PRESELECT_REQUIRED_KEY)
+                ?.let { runCatching { java.math.BigInteger(it) }.getOrNull() }
+            unlockRequirement = required?.let {
+                UnlockRequirement(
+                    title = tradeHandle.get<String?>(TRADE_PRESELECT_TITLE_KEY),
+                    requiredUnits = it,
+                    gateType = tradeHandle.get<Int?>(TRADE_PRESELECT_GATE_TYPE_KEY),
+                    tokenStandard = tradeHandle.get<String?>(TRADE_PRESELECT_STANDARD_KEY),
+                )
+            }
+            val chainName = tradeHandle.get<String?>(TRADE_PRESELECT_CHAIN_KEY)
+            selected = TradeToken(
+                address = token,
+                chain = chainName?.let { runCatching { HavenChain.valueOf(it) }.getOrNull() },
+                label = tradeHandle.get<String?>(TRADE_PRESELECT_TITLE_KEY),
+                source = "Unlock",
+            )
+            listOf(
+                TRADE_PRESELECT_TOKEN_KEY, TRADE_PRESELECT_CHAIN_KEY, TRADE_PRESELECT_REQUIRED_KEY,
+                TRADE_PRESELECT_TITLE_KEY, TRADE_PRESELECT_GATE_TYPE_KEY, TRADE_PRESELECT_STANDARD_KEY,
+            ).forEach { tradeHandle.remove<Any?>(it) }
+        }
+    }
+
+    // Price the shortfall: tokens still needed x current quote = pre-filled ETH cost.
+    LaunchedEffect(selected?.address, selected?.chain, unlockRequirement?.requiredUnits, walletAddress) {
+        val token = selected ?: return@LaunchedEffect
+        val req = unlockRequirement ?: return@LaunchedEffect
+        val chain = token.chain ?: return@LaunchedEffect
+        val address = walletAddress ?: return@LaunchedEffect
+        unlockEstimateText = null
+        suggestedBuyEth = null
+        runCatching {
+            val decimals = HavenTrade.tokenDecimals(chain, token.address)
+            val symbol = HavenTrade.tokenSymbol(chain, token.address)
+            val requiredHuman = HavenTrade.formatAmount(req.requiredUnits, decimals)
+            if (req.tokenStandard != null && req.tokenStandard != "ERC20") {
+                unlockEstimateText = "To unlock${req.title?.let { " \u201c$it\u201d" } ?: ""}: hold $requiredHuman $symbol (required). " +
+                    "This is an NFT-style gate — buy the token itself; the amount needed is a count of items, not a price quote."
+                return@runCatching
+            }
+            val balance = HavenTrade.tokenBalance(chain, token.address, address)
+            val shortfall = unlockShortfall(req.requiredUnits, balance)
+            val balanceHuman = HavenTrade.formatAmount(balance, decimals)
+            val byType = when (req.gateType) {
+                4 -> "Buying pumps the market cap; this unlocks for everyone only when the target is reached."
+                3 -> "Holding the required amount unlocks this epoch's files with one signature."
+                1 -> "Holding this token unlocks this file."
+                else -> "Holding the required amount unlocks this item."
+            }
+            if (shortfall <= java.math.BigInteger.ZERO) {
+                unlockEstimateText = "You already hold $balanceHuman $symbol — enough to unlock${req.title?.let { " \u201c$it\u201d" } ?: ""}. $byType"
+                return@runCatching
+            }
+            val shortfallHuman = HavenTrade.formatAmount(shortfall, decimals)
+            val wei = estimateWeiForTokenAmount(chain, token.address, shortfall)
+            if (wei != null) suggestedBuyEth = weiToEthText(wei)
+            unlockEstimateText = "To unlock${req.title?.let { " \u201c$it\u201d" } ?: ""}: hold $requiredHuman $symbol. " +
+                "You have $balanceHuman — short $shortfallHuman $symbol." +
+                (wei?.let { " At the current quote that's \u2248 ${weiToEthText(it)} ETH (pre-filled below)." } ?: " No live quote yet — enter an ETH amount below.") +
+                " $byType"
+        }
+    }
 
     val chainOptions = enabledChains.ifEmpty { HavenChain.entries.toSet() }
     val activeChain = manualChain ?: selected?.chain ?: chainOptions.firstOrNull()
@@ -356,6 +499,14 @@ fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {
             }
 
             selected?.let { token ->
+                unlockEstimateText?.let { estimate ->
+                    Spacer(Modifier.height(HavenSpacing.md))
+                    Text(
+                        text = estimate,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
                 Spacer(Modifier.height(HavenSpacing.lg))
                 Text(
                     text = token.label?.let { "Trade — $it" } ?: "Trade token",
@@ -372,6 +523,7 @@ fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {
                         tokenAddress = token.address,
                         modifier = Modifier.fillMaxWidth(),
                         onTraded = { scope.launch { viewModel.refreshLaunches() } },
+                        initialBuyEth = suggestedBuyEth,
                     )
                 } else {
                     Text(

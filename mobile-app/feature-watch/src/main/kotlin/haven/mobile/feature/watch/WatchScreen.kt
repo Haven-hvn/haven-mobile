@@ -74,6 +74,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.media3.ui.PlayerView
 import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.design.component.AttestationState
@@ -98,6 +99,7 @@ import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.captionLine
 import haven.mobile.core.domain.shareUrl
 import haven.mobile.core.domain.gateRequirementLine
+import haven.mobile.core.domain.havenChain
 import haven.mobile.core.domain.isCreatorVerifiable
 import haven.mobile.core.domain.signDisclosureGateLine
 import haven.mobile.core.domain.signDisclosureHeadline
@@ -195,6 +197,7 @@ fun WatchScreen(
                         walletAddress = walletAddress,
                         enabledChains = enabledChains,
                         onTraded = { viewModel.onPremiereTraded(media) },
+                        onOpenTradeTab = { navController.openTradeForUnlock(media) },
                     )
                 } else {
                     // Every kind prepares: inline kinds stage, gated files stop
@@ -214,6 +217,9 @@ fun WatchScreen(
                                 walletAddress = walletAddress,
                                 onUnlock = { viewModel.unlock(media) },
                                 onCancel = { navController.popBackStack() },
+                                onBuyToUnlock = if (media.gate?.tokenAddress?.startsWith("0x") == true) {
+                                    ({ navController.openTradeForUnlock(media) })
+                                } else null,
                             )
 
                         ContentState.Idle ->
@@ -297,6 +303,11 @@ fun WatchScreen(
                                 val connectedAddress = walletAddress
                                 if (gateToken != null && connectedAddress != null && content.code == "INSUFFICIENT_GATE_BALANCE") {
                                     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                        OutlinedButton(
+                                            onClick = { navController.openTradeForUnlock(media) },
+                                            modifier = Modifier.fillMaxWidth().height(HavenSpacing.touchTarget),
+                                        ) { Text("Open in Trade tab \u2014 exact amount pre-filled") }
+                                        Spacer(Modifier.height(HavenSpacing.md))
                                         TradePanel(
                                             wallet = viewModel.walletSession,
                                             address = connectedAddress,
@@ -1363,6 +1374,39 @@ private fun UnavailableAutoReturn(
 }
 
 /**
+ * "I want in" from Watch: hand the Trade tab the gate token, the exact base
+ * units required to hold (gate_threshold as stored), and the gate kind, so it
+ * can show the shortfall and pre-fill the ETH cost of buying exactly that.
+ * Gate kinds: 1 per-file (1 NFT/token = that file), 3 per-epoch (dataDAO —
+ * one signature per epoch), 4 per-marketcap premiere (drip — unlocks for
+ * everyone only when the cap target is reached).
+ */
+internal fun NavController.openTradeForUnlock(media: MediaItem) {
+    val gate = media.gate ?: return
+    val token = gate.tokenAddress.trim().takeIf { it.startsWith("0x") } ?: return
+    val gateType = when (val meta = media.encryptionMetadata ?: media.cidEncryptionMetadata) {
+        is haven.mobile.core.domain.GateMetadata.Sealed -> meta.version.toInt()
+        is haven.mobile.core.domain.GateMetadata.V1 -> 1
+        is haven.mobile.core.domain.GateMetadata.V3 -> 3
+        is haven.mobile.core.domain.GateMetadata.V4 -> 4
+        else -> (media.encryptionMetadata as? haven.mobile.core.domain.GateMetadata.Sealed)?.version?.toInt()
+    }
+    navigate(TRADE_ROUTE) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+    runCatching { getBackStackEntry(TRADE_ROUTE) }.getOrNull()?.savedStateHandle?.apply {
+        set(TRADE_PRESELECT_TOKEN_KEY, token)
+        set(TRADE_PRESELECT_CHAIN_KEY, gate.havenChain()?.name)
+        set(TRADE_PRESELECT_REQUIRED_KEY, gate.threshold.toLong().coerceAtLeast(0).toString())
+        set(TRADE_PRESELECT_TITLE_KEY, media.title)
+        set(TRADE_PRESELECT_GATE_TYPE_KEY, gateType)
+        set(TRADE_PRESELECT_STANDARD_KEY, gate.tokenStandard.name)
+    }
+}
+
+/**
  * Pre-disclosure before the first wallet signature for an item.
  *
  * The signature prompt is the scariest moment in the app — a cold wallet popup
@@ -1386,6 +1430,8 @@ internal fun SignatureDisclosure(
     walletAddress: String?,
     onUnlock: () -> Unit,
     onCancel: () -> Unit,
+    /** "I don't hold it" path: hand off to Trade with the required amount pre-filled. */
+    onBuyToUnlock: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var firstTime by remember {
@@ -1553,6 +1599,17 @@ internal fun SignatureDisclosure(
                 .height(HavenSpacing.touchTarget),
         ) {
             Text("Sign to open")
+        }
+        if (onBuyToUnlock != null) {
+            Spacer(Modifier.height(HavenSpacing.sm))
+            OutlinedButton(
+                onClick = onBuyToUnlock,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HavenSpacing.touchTarget),
+            ) {
+                Text("I don't hold it — buy to unlock")
+            }
         }
         Spacer(Modifier.height(HavenSpacing.sm))
         OutlinedButton(

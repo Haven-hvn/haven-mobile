@@ -57,7 +57,7 @@ class HavenPlaybackService : MediaSessionService() {
         val dataSourceFactory: DataSource.Factory = FeeRoutingDataSourceFactory()
         val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
         val defaultFactory = DefaultMediaSourceFactory(dataSourceFactory, extractors)
-        val mediaSourceFactory = object : MediaSource.Factory {
+        val mediaSourceFactory = object : MediaSource.Factory by defaultFactory {
             override fun createMediaSource(mediaItem: MediaItem): MediaSource {
                 val uri = mediaItem.localConfiguration?.uri
                 val isHls = mediaItem.localConfiguration?.mimeType == "application/vnd.apple.mpegurl" ||

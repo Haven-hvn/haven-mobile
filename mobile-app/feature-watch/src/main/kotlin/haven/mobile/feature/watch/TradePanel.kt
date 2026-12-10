@@ -52,12 +52,15 @@ fun TradePanel(
     /** Fired after a buy is broadcast and the balance reflects it (or on sell completion):
      *  the caller re-checks the gate and resumes playback instead of stranding the reader. */
     onTraded: (() -> Unit)? = null,
+    /** Pre-filled ETH amount for a buy (e.g. the estimated cost of the exact
+     *  number of gate tokens needed to unlock, computed by the caller). */
+    initialBuyEth: String? = null,
 ) {
     var chain by remember(tokenAddress, tokenChain, enabledChains) {
         mutableStateOf(TradingChains.resolve(tokenChain, enabledChains))
     }
     var isBuy by remember { mutableStateOf(true) }
-    var amountText by remember { mutableStateOf("") }
+    var amountText by remember(tokenAddress, chain, initialBuyEth) { mutableStateOf(initialBuyEth ?: "") }
     var slippageBps by remember { mutableStateOf(HavenTrade.DEFAULT_SLIPPAGE_BPS) }
 
     var tokenDecimals by remember(tokenAddress, chain) { mutableStateOf(18) }

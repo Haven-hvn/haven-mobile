@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -170,6 +171,8 @@ fun PremiereScreen(
     enabledChains: Set<HavenChain> = emptySet(),
     /** Called when a trade completes so the viewer can re-check the gate and play. */
     onTraded: (() -> Unit)? = null,
+    /** Jump to the standalone Trade tab with this token pre-selected. */
+    onOpenTradeTab: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val target = pump.targetLabel
@@ -279,6 +282,19 @@ fun PremiereScreen(
             )
         }
 
+        if (onOpenTradeTab != null) {
+            Spacer(Modifier.height(HavenSpacing.sm))
+            OutlinedButton(
+                onClick = onOpenTradeTab,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HavenSpacing.touchTarget),
+            ) {
+                Icon(Icons.Default.SwapHoriz, contentDescription = null)
+                Spacer(Modifier.size(HavenSpacing.sm))
+                Text("Open in Trade tab")
+            }
+        }
         if (onRetry != null) {
             Spacer(Modifier.height(HavenSpacing.sm))
             OutlinedButton(
