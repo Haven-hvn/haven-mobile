@@ -20,6 +20,8 @@ dependencies {
     implementation(project(":core-cache-mirror"))
     implementation(project(":core-collections"))
     implementation(project(":core-wallet"))
+    // Standalone Trade tab lists launch gate tokens alongside library gates.
+    implementation(project(":core-arkiv"))
     // FeeDataSource range-decrypts seekable FEE (Scheme 2) streams for video.
     implementation("io.github.haven-hvn:ic-crypto-fee:0.3.0")
     // Pipeline transitions go to the log and the diagnostics trail.

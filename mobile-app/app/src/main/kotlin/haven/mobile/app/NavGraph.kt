@@ -10,6 +10,7 @@ import haven.mobile.feature.launches.launchesRoute
 import haven.mobile.feature.library.libraryRoute
 import haven.mobile.feature.onboarding.onboardingRoute
 import haven.mobile.feature.settings.settingsRoute
+import haven.mobile.feature.watch.tradeRoute
 import haven.mobile.feature.watch.watchRoute
 
 /**
@@ -52,6 +53,7 @@ fun AppNavGraph(
         watchRoute(navController = navController)
         shoutboxRoute(navController = navController)
         launchesRoute(navController = navController)
+        tradeRoute(navController = navController)
         settingsRoute(
             navController = navController,
             onNavigateBack = { navController.popBackStack() },

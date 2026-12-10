@@ -2,6 +2,7 @@ package haven.mobile.app
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import haven.mobile.core.design.component.HavenDestination
@@ -19,6 +20,7 @@ sealed interface AppRoute {
     data object Watch : AppRoute
     data object Shoutbox : AppRoute
     data object Launches : AppRoute
+    data object Trade : AppRoute
     data object Settings : AppRoute
     data object Debug : AppRoute
 }
@@ -30,6 +32,7 @@ fun AppRoute.route(): String = when (this) {
     AppRoute.Watch -> "watch/{$ARG_ITEM_ID}"
     AppRoute.Shoutbox -> "shoutbox"
     AppRoute.Launches -> "launches"
+    AppRoute.Trade -> "trade"
     AppRoute.Settings -> "settings"
     AppRoute.Debug -> "debug"
 }
@@ -40,7 +43,7 @@ const val ARG_ITEM_ID: String = "itemId"
 fun watchRouteFor(itemId: String): String = "watch/$itemId"
 
 /**
- * Bottom navigation: three destinations.
+ * Bottom navigation: four destinations.
  *
  * Watch is not among them — it is a detail screen reached by choosing an item, and a nav slot that
  * needs an argument it does not have can only guess. Onboarding is a gate rather than a destination.
@@ -60,6 +63,7 @@ fun watchRouteFor(itemId: String): String = "watch/$itemId"
 val bottomDestinations: List<HavenDestination> = listOf(
     HavenDestination(route = "library", label = "Library", icon = Icons.Default.VideoLibrary),
     HavenDestination(route = "launches", label = "Launches", icon = Icons.Default.RocketLaunch),
+    HavenDestination(route = "trade", label = "Trade", icon = Icons.Default.SwapHoriz),
     HavenDestination(
         route = "settings",
         label = "Profile",
