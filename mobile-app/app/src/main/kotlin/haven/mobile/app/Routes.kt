@@ -1,6 +1,7 @@
 package haven.mobile.app
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -42,7 +43,7 @@ const val ARG_ITEM_ID: String = "itemId"
 fun watchRouteFor(itemId: String): String = "watch/$itemId"
 
 /**
- * Bottom navigation: three destinations. Trading and launch discovery share one
+ * Bottom navigation: four destinations. Trading and launch discovery share one
  * tab (Trade): launch stages and gate tokens are listed there and expand the
  * trade panel inline; the launches route stays registered for deep links into
  * a specific premiere (watch), but no longer takes a tab slot.
@@ -64,6 +65,10 @@ fun watchRouteFor(itemId: String): String = "watch/$itemId"
  */
 val bottomDestinations: List<HavenDestination> = listOf(
     HavenDestination(route = "library", label = "Library", icon = Icons.Default.VideoLibrary),
+    // OpenFileBot is the agent: the room conversation (feed/ask/launch help from
+    // the standing XMTP agent) sits second, right behind consuming content --
+    // forefront, but never ahead of the files themselves.
+    HavenDestination(route = "shoutbox", label = "Agent", icon = Icons.Default.Forum),
     HavenDestination(route = "trade", label = "Trade", icon = Icons.Default.SwapHoriz),
     HavenDestination(
         route = "settings",

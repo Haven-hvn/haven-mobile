@@ -85,7 +85,7 @@ fun ShoutboxScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         HavenTopBar(
-            title = "Shoutbox",
+            title = "OpenFileBot agent",
             subtitle = state.roomUrl,
             onBack = { navController.popBackStack() },
         )
@@ -172,7 +172,7 @@ fun ShoutboxScreen(
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
-                        placeholder = { Text("Message the room…") },
+                        placeholder = { Text("Message the room — try \u201cfeed\u201d or \u201cask \u2026\u201d") },
                         singleLine = true,
                         enabled = joined,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
