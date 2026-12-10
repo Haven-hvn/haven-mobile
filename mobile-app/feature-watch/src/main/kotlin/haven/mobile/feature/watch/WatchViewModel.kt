@@ -203,6 +203,11 @@ class WatchViewModel @Inject constructor(
     @Volatile private var currentMedia: MediaItem? = null
     @Volatile private var currentFile: File? = null
 
+    /** Items the reader explicitly re-checked after buying the gate token: the
+     *  premiere sheet must not keep intercepting them on the stale feedLocked verdict. */
+    private val _premiereBypassIds = MutableStateFlow<Set<String>>(emptySet())
+    val premiereBypassIds: StateFlow<Set<String>> = _premiereBypassIds
+
     /**
      * The in-flight [stage] run started by [prepare]/[unlock], if any. [open] cancels it:
      * the full-screen feed opens a new item on every page settle, and a superseded item's
@@ -230,6 +235,97 @@ class WatchViewModel @Inject constructor(
 
     init {
         feedPreparationManager.onStreamVerified = streamVerifiedHandler
+        // Wallet connect/reconnect/expiry while the viewer is open: resume or
+        // reset instead of leaving a Failed(WALLET_NOT_CONNECTED) screen whose
+        // Retry is doomed until the reader leaves and reconnects elsewhere.
+        viewModelScope.launch {
+            var lastAddress: String? = null
+            var lastLive = false
+            var seenFirst = false
+            walletSession.address.collect { address ->
+                val live = walletSession.isLive.value
+                if (!seenFirst) { seenFirst = true; lastAddress = address; lastLive = live }
+                else if (address != lastAddress || live != lastLive) {
+                    val identityChanged = address != lastAddress
+                    lastAddress = address; lastLive = live
+                    onWalletSessionChanged(identityChanged)
+                }
+            }
+        }
+        viewModelScope.launch {
+            walletSession.isLive.collect { live ->
+                if (live && (content.value as? ContentState.Failed)?.code == "WALLET_NOT_CONNECTED") {
+                    currentMedia?.let { media -> content.value = ContentState.Idle; prepare(media) }
+                }
+            }
+        }
+        // Player errors (dead havenfee session, corrupt chunk, unsupported
+        // container) arrive here from the controller listener: fail the open
+        // item into the retryable Failed state instead of a silent black screen.
+        viewModelScope.launch {
+            PlaybackErrorBus.error.collect { message ->
+                if (message != null && (content.value is ContentState.Streaming || content.value is ContentState.Ready)) {
+                    logStage("player error: $message")
+                    content.value = ContentState.Failed(code = "PLAYER_ERROR", message = message)
+                    PlaybackErrorBus.clear()
+                }
+            }
+        }
+    }
+
+    private fun onWalletSessionChanged(identityChanged: Boolean) {
+        val media = currentMedia ?: return
+        when {
+            // Identity switch closes every streaming session (FeedPreparationManager
+            // forgetAll): the queued havenfee:// URI is dead, so reset and re-prepare.
+            content.value is ContentState.Streaming && identityChanged -> {
+                content.value = ContentState.Idle
+                prepare(media)
+            }
+            (content.value as? ContentState.Failed)?.code == "WALLET_NOT_CONNECTED" -> {
+                content.value = ContentState.Idle
+                prepare(media)
+            }
+            content.value is ContentState.NeedsSignature -> {
+                // Re-run so gateHeld / "signing as" reflect the new wallet.
+                content.value = ContentState.Idle
+                prepare(media)
+            }
+        }
+    }
+
+    /** Reconnect (or first-connect) the wallet, then resume the open item. */
+    fun reconnectWallet(media: MediaItem) {
+        viewModelScope.launch {
+            val result = if (walletSession.address.value != null) walletSession.reconnect() else walletSession.connect()
+            result.onSuccess {
+                _premiereBypassIds.value = _premiereBypassIds.value - media.id
+                content.value = ContentState.Idle
+                prepare(media)
+            }.onFailure {
+                content.value = ContentState.Failed(
+                    code = "WALLET_NOT_CONNECTED",
+                    message = "Couldn't reconnect the wallet: ${it.message ?: "no response"}. Open Identity to try again.",
+                )
+            }
+        }
+    }
+
+    /** After a successful gate-token buy: bypass the stale feedLocked sheet and
+     *  re-run the signed unlock (the authority), which auto-plays on success. */
+    fun onPremiereTraded(media: MediaItem) {
+        _premiereBypassIds.value = _premiereBypassIds.value + media.id
+        content.value = ContentState.Idle
+        prepare(media)
+    }
+
+    /** "Check again" on a feed-locked premiere sheet: re-evaluate holdings via
+     *  a refresh and the signed unlock instead of spinning back to the sheet. */
+    fun recheckPremiere(media: MediaItem) {
+        _premiereBypassIds.value = _premiereBypassIds.value + media.id
+        viewModelScope.launch { runCatching { mediaRepository.refreshItem(media.id) } }
+        content.value = ContentState.Idle
+        prepare(media)
     }
 
     override fun onCleared() {
@@ -389,6 +485,7 @@ class WatchViewModel @Inject constructor(
      * before the reader explicitly asks to save it.
      */
     fun prepare(media: MediaItem) {
+        currentMedia = media
         val current = content.value
         // Streaming belongs here too: it is a live, playing stage, not a state to
         // restart from. Omitting it meant any stray re-call (e.g. the feed's settled
@@ -447,6 +544,18 @@ class WatchViewModel @Inject constructor(
                     isAvailable = havenCache::isAvailable,
                 ).single().second
                 logStage("pre-disclosure gate id=${media.id} verdict=$verdict")
+                if (verdict == KeyGateVerdict.UNKNOWN) {
+                    // Probe couldn't run (offline/airplane): transient, retryable,
+                    // and crucially NOT "gone from every provider" — no auto-eject.
+                    if (itemId.value == media.id) {
+                        content.value = ContentState.Failed(
+                            code = "PROVIDER_UNREACHABLE",
+                            message = "Couldn't reach any provider to check this item. Check your connection and try again.",
+                        )
+                    }
+                    logStage("failed code=PROVIDER_UNREACHABLE id=${media.id}")
+                    return@launch
+                }
                 if (verdict == KeyGateVerdict.UNAVAILABLE) {
                     val failure = HavenError.PieceUnavailable(
                         "This item's content is no longer available from any provider, so it can't be unlocked right now.",
@@ -592,6 +701,7 @@ class WatchViewModel @Inject constructor(
     }
 
     fun retry(media: MediaItem) {
+        PlaybackErrorBus.clear()
         content.value = ContentState.Idle
         prepare(media)
     }
@@ -610,18 +720,21 @@ class WatchViewModel @Inject constructor(
 
         val piece = media.pieceRef
             ?: return fail("NO_PIECE_REF", "This item has no stored content reference.")
-        if (walletSession.address.value == null) {
-            return fail("WALLET_NOT_CONNECTED", "Connect a wallet to open this item.")
-        }
 
         val keepUnlocked = havenCache.storesUnlocked()
 
-        // Stage 0: Already materialized as playable plaintext on disk?
+        // Stage 0: Already materialized as playable plaintext on disk? Checked
+        // BEFORE any wallet requirement: a clear or previously-decrypted item
+        // must play offline/disconnected — the bytes are already here.
         if (keepUnlocked) {
             unlockedStore.find(piece.pieceCid)?.let { return markReady(media, it) }
         }
         plaintextSpool.find(piece.pieceCid)?.let { staged ->
             return markReady(media, staged)
+        }
+
+        if (media.isEncrypted && walletSession.address.value == null) {
+            return fail("WALLET_NOT_CONNECTED", "Connect a wallet to open this item.")
         }
 
         // Stage 1: Acquire key first (when gated), so a signature rejection or canister failure
@@ -636,6 +749,15 @@ class WatchViewModel @Inject constructor(
                     isAvailable = havenCache::isAvailable,
                 ).single().second
                 logStage("gate id=${media.id} verdict=$verdict")
+                if (verdict == KeyGateVerdict.UNKNOWN) {
+                    if (itemId.value == media.id) {
+                        content.value = ContentState.Failed(
+                            code = "PROVIDER_UNREACHABLE",
+                            message = "Couldn't reach any provider to check this item. Check your connection and try again.",
+                        )
+                    }
+                    return Result.failure(HavenError.Internal("PROVIDER_UNREACHABLE"))
+                }
                 if (verdict == KeyGateVerdict.UNAVAILABLE) {
                     val failure = HavenError.PieceUnavailable(
                         "This item's content is no longer available from any provider, so it can't be unlocked right now.",
@@ -757,6 +879,19 @@ class WatchViewModel @Inject constructor(
         }
         key = aesKeyCache.getSuspend(haven.mobile.core.haven.aol.walletPieceKey(walletSession.address.value, piece.pieceCid))
         logStage("key id=${media.id} cached=${key != null}")
+        if (key == null && walletSession.address.value != null && !walletSession.isLive.value) {
+            // Stored identity, dead WalletConnect session: reconnect instead of
+            // failing the signature with an opaque NotLive deep in the unlock.
+            logStage("key id=${media.id} reconnecting dead wallet session")
+            walletSession.reconnect().onFailure {
+                val failure = ContentState.Failed(
+                    code = "WALLET_NOT_CONNECTED",
+                    message = "This identity is not connected right now. Reconnect it to sign and open this item.",
+                )
+                if (itemId.value == media.id) content.value = failure
+                return Result.failure(it)
+            }
+        }
         if (key == null) {
             val unlocked = havenAol.decrypt(media, walletSession)
             unlocked.exceptionOrNull()?.let { throwable ->
@@ -782,7 +917,16 @@ class WatchViewModel @Inject constructor(
                     }
                     return Result.failure(throwable)
                 }
-                val failure = throwable.toFailure("Could not unlock this item.")
+                val failure = if (throwable.message?.lowercase()?.let {
+                        "insufficient" in it || "not hold" in it || "doesn't hold" in it ||
+                            "balance" in it || "threshold" in it || "not eligible" in it
+                    } == true && media.gate?.tokenAddress?.startsWith("0x") == true
+                ) {
+                    ContentState.Failed(
+                        code = "INSUFFICIENT_GATE_BALANCE",
+                        message = "This wallet doesn't hold enough of the gate token to open this. Buy some below, then it will unlock.",
+                    )
+                } else throwable.toFailure("Could not unlock this item.")
                 logStage("unlock failed id=${media.id} code=${failure.code} msg=${failure.message}")
                 if (itemId.value == media.id) content.value = failure
                 return Result.failure(throwable)
@@ -1205,7 +1349,7 @@ internal fun Throwable.toStageFailure(fallbackMessage: String): ContentState.Fai
     return if (unavailable) {
         ContentState.Failed(
             code = "PIECE_UNAVAILABLE",
-            message = "This item's content is no longer available from any provider, so it can't be opened right now.",
+            message = "No provider could serve this item just now. It may have been removed, or the providers may be unreachable — try again before giving up on it.",
         )
     } else {
         toFailure(fallbackMessage)

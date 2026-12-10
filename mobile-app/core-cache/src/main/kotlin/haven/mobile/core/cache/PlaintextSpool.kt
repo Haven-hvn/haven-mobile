@@ -32,7 +32,7 @@ import javax.inject.Singleton
  */
 interface PlaintextSpool {
     /** Completed staging file for this piece, or null if it has not been staged (or was trimmed). */
-    suspend fun find(pieceCid: String): File?
+    suspend fun find(pieceCid: String, expectedSize: Long? = null): File?
 
     /**
      * Drain [chunks] to disk and return the completed file. [onBytesWritten] reports cumulative
@@ -67,9 +67,10 @@ class PlaintextSpoolImpl @Inject constructor(
     private fun pinnedNames(): Set<String> =
         pins.snapshot().map { "${sanitise(it)}$STAGED_SUFFIX" }.toSet()
 
-    override suspend fun find(pieceCid: String): File? = withContext(Dispatchers.IO) {
+    override suspend fun find(pieceCid: String, expectedSize: Long?): File? = withContext(Dispatchers.IO) {
         val file = fileFor(pieceCid) ?: return@withContext null
         if (!file.isFile || file.length() == 0L) return@withContext null
+        if (expectedSize != null && file.length() != expectedSize) return@withContext null
         // Touch so the trimmer treats a replayed item as recently used.
         file.setLastModified(System.currentTimeMillis())
         file

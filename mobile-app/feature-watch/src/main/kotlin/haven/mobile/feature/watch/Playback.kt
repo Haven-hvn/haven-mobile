@@ -25,12 +25,28 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+/**
+ * One shared player-error surface. The service-side player can fail (dead
+ * streaming session, corrupt chunk, unsupported container) while the UI's
+ * [ContentState] still says Ready/Streaming; without a channel back, that
+ * failure rendered as a silent black screen. [WatchViewModel] collects this
+ * and converts the open item to a retryable Failed state.
+ */
+object PlaybackErrorBus {
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error
+    fun report(message: String) { _error.value = message }
+    fun clear() { _error.value = null }
+}
 
 /**
  * Playback plumbing, kept out of the screen.
@@ -64,11 +80,28 @@ internal fun rememberPlaybackController(
 
     return produceState<MediaController?>(initialValue = null, identity) {
         val token = SessionToken(context, ComponentName(context, HavenPlaybackService::class.java))
-        val controller = runCatching {
-            MediaController.Builder(context, token).buildAsync().await()
-        }.getOrNull()
+        // Retry the service connection instead of swallowing the first failure
+        // to a permanent null (infinite spinner): service starts can race.
+        var controller: MediaController? = null
+        var attempt = 0
+        while (controller == null && attempt < 3 && isActive) {
+            controller = runCatching {
+                MediaController.Builder(context, token).buildAsync().await()
+            }.getOrNull()
+            if (controller == null && ++attempt < 3) delay(500L * attempt)
+        }
+        if (controller == null) {
+            PlaybackErrorBus.report("The player service couldn't start. Tap Try again.")
+        }
 
         if (controller != null) {
+            controller.addListener(object : Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    PlaybackErrorBus.report(
+                        error.message ?: "Playback failed (${error.errorCodeName}). Tap Try again.",
+                    )
+                }
+            })
             // The service owns the player, so re-expanding the viewer reconnects to the same
             // playlist and position. Only load the file when the player is not already playing
             // something from this item — re-setting unconditionally would restart from zero on

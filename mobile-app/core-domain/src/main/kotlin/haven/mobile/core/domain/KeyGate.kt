@@ -22,6 +22,14 @@ enum class KeyGateVerdict {
      * acquiring a key would burn spend for content that cannot open. Fail closed.
      */
     UNAVAILABLE,
+
+    /**
+     * The probe itself could not run (offline, DNS, timeout): availability is
+     * unknown, not disproven. Callers must surface a retryable transient
+     * failure — never the permanent "gone from every provider" message, and
+     * never auto-eject the reader.
+     */
+    UNKNOWN,
 }
 
 /**
@@ -56,7 +64,9 @@ suspend fun gateKeyAcquisition(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                KeyGateVerdict.UNAVAILABLE
+                // A throwing probe (airplane mode, DNS, captive portal) proves
+                // nothing about the piece — UNKNOWN, not UNAVAILABLE.
+                KeyGateVerdict.UNKNOWN
             }
             item to verdict
         }

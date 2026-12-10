@@ -510,7 +510,9 @@ class MediaRepositoryImpl @Inject constructor(
             expiresAtBlock = expiresAtBlock,
             pieceRef = if (pieceCid != null) cloud.filecoin.foc.cache.PieceRef(
                 pieceCid = pieceCid,
-                size = pieceSize ?: 0,
+                // Null only on legacy rows predating reliable piece sizing; the file size
+                // is the best available seed (and the value Arkiv uses for root locators).
+                size = pieceSize ?: sizeBytes ?: 0,
                 providerServiceUrls = parseJsonStringList(providerServiceUrls) ?: emptyList(),
                 walletAddress = walletAddress,
                 cdnEnabled = cdnEnabled,

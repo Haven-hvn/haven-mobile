@@ -175,24 +175,46 @@ class ProgressivePieceFile(
     }
 
     private fun fetchAndStore(range: LongRange) {
+        // Tentative coverage only: bytes are written to the sparse file but NOT published
+        // as intervals until the transport returns success AND coverage validates the
+        // full requested range. A short/failed transfer therefore cannot poison the cache
+        // with a partial interval that later reads mistake for present bytes.
+        val tentative = mutableListOf<LongRange>()
         try {
             val learned = transport.downloadRange(
                 range.first,
                 range.last - range.first + 1,
             ) { bytes, atOffset ->
-                synchronized(raf) {
-                    raf.seek(atOffset)
-                    raf.write(bytes)
-                }
-                lock.withLock { addIntervalLocked(atOffset, atOffset + bytes.size - 1); changed.signalAll() }
+                if (bytes.isEmpty()) return@downloadRange
+                synchronized(raf) { raf.seek(atOffset); raf.write(bytes) }
+                synchronized(tentative) { tentative += atOffset..(atOffset + bytes.size - 1) }
             }
-            if (learned != null) lock.withLock { if (totalBytes == null) totalBytes = learned }
+            val covered = synchronized(tentative) { coversFully(tentative, range) }
+            if (!covered) throw IOException("Incomplete range ${range.first}-${range.last} for ${file.name}: coverage missing")
+            lock.withLock {
+                if (learned != null) totalBytes = learned
+                // Re-clamp to learned total if present (200-whole-body may overrun range).
+                tentative.forEach { addIntervalLocked(it.first, it.last) }
+                changed.signalAll()
+            }
         } catch (e: IOException) {
-            lock.withLock { failure = e }
+            // Partial bytes are on disk but unpublished; explicitly drop any tentative interval.
+            lock.withLock { synchronized(tentative) { tentative.forEach { removeIntervalLocked(it.first, it.last) } }; failure = e; changed.signalAll() }
             throw e
         } finally {
             lock.withLock { inFlight.remove(range); changed.signalAll() }
         }
+    }
+
+    private fun coversFully(parts: List<LongRange>, want: LongRange): Boolean {
+        var cursor = want.first
+        for (iv in parts.sortedBy { it.first }) {
+            if (iv.last < cursor) continue
+            if (iv.first > cursor) return false
+            cursor = maxOf(cursor, iv.last + 1)
+            if (cursor > want.last) return true
+        }
+        return cursor > want.last
     }
 
     // -- interval bookkeeping (call with lock held) --
@@ -240,6 +262,20 @@ class ProgressivePieceFile(
         intervals.addAll(merged)
     }
 
+    /** Removes [first]..[last] from published intervals (splitting overlaps). Lock held. */
+    private fun removeIntervalLocked(first: Long, last: Long) {
+        if (last < first || intervals.isEmpty()) return
+        val kept = mutableListOf<LongRange>()
+        for (iv in intervals) {
+            when {
+                iv.last < first || iv.first > last -> kept += iv
+                iv.first < first -> kept += iv.first..(first - 1)
+            }
+            if (iv.last > last && iv.first <= last) kept += (last + 1)..iv.last
+        }
+        intervals.clear(); intervals.addAll(kept.sortedBy { it.first })
+    }
+
     private fun checkOpen() {
         if (closed) throw IOException("Progressive piece ${file.name} is closed")
     }
@@ -273,13 +309,33 @@ class HttpRangeTransport(
         require(urls.isNotEmpty()) { "no endpoints" }
         var lastError: IOException? = null
         for (url in urls) {
-            try {
-                return downloadFrom(url, offset, length, sink)
-            } catch (e: IOException) {
-                lastError = e
+            // 2 attempts per URL (1 retry) for transient 429/503/IO; IllegalArgumentException
+            // from a malformed URL is per-URL fatal, not retried and not fatal to other URLs.
+            for (attempt in 0..1) {
+                try {
+                    return downloadFrom(url, offset, length, sink, attempt)
+                } catch (e: IllegalArgumentException) {
+                    lastError = IOException("Bad URL $url: ${e.message}", e); break
+                } catch (e: HttpStatusException) {
+                    lastError = IOException("HTTP ${e.code} from $url for range $offset/$length", e)
+                    if (attempt == 1 || e.code !in RETRYABLE) break
+                    sleepBeforeRetry(e.retryAfterMs, attempt)
+                } catch (e: IOException) {
+                    lastError = e
+                    if (attempt == 1) break
+                    sleepBeforeRetry(null, attempt)
+                }
             }
         }
         throw lastError ?: IOException("No endpoint could serve range $offset/$length")
+    }
+
+    private class HttpStatusException(val code: Int, val retryAfterMs: Long?) : IOException("HTTP $code")
+
+    private fun sleepBeforeRetry(retryAfterMs: Long?, attempt: Int) {
+        val backoff = minOf(5_000L, 250L shl attempt)
+        val delayMs = retryAfterMs?.coerceIn(backoff, 10_000L) ?: backoff
+        try { Thread.sleep(delayMs) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); throw IOException("range fetch interrupted", e) }
     }
 
     private fun downloadFrom(
@@ -287,6 +343,7 @@ class HttpRangeTransport(
         offset: Long,
         length: Long,
         sink: (ByteArray, Long) -> Unit,
+        attempt: Int = 0,
     ): Long? {
         val request = Request.Builder()
             .url(url)
@@ -311,7 +368,7 @@ class HttpRangeTransport(
                             at += n
                         }
                     }
-                    if (at != offset + length && total != null && at != total) {
+                    if (at != offset + length) {
                         throw IOException("Short range body from $url: got ${at - offset} of $length")
                     }
                     return total
@@ -329,17 +386,22 @@ class HttpRangeTransport(
                             at += n
                         }
                     }
+                    if (total != null && at != total) {
+                        throw IOException("Short body from $url: got $at of $total")
+                    }
                     return total ?: at
                 }
-                else -> throw IOException("HTTP ${response.code} from $url for range $offset/$length")
+                else -> throw HttpStatusException(response.code, response.header("Retry-After")?.toLongOrNull()?.let { minOf(it, 10L) * 1_000L })
             }
         }
     }
 
     companion object {
+        private val RETRYABLE = setOf(429, 503)
         private val sharedClient: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(120, TimeUnit.SECONDS)
             .build()
     }
 }
@@ -364,11 +426,23 @@ object ProgressiveEndpoints {
         return out.toList()
     }
 
-    private fun pieceUrl(base: String, pieceCid: String): String =
-        base.trimEnd('/') + "/piece/" + pieceCid
+    private fun enc(segment: String): String =
+        java.net.URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
 
-    private fun ipfsUrl(base: String, cid: String): String =
-        base.trimEnd('/') + "/ipfs/" + cid + "?format=raw"
+    /** Path-only base: drop any query/fragment so appending a path cannot corrupt it. */
+    private fun basePath(base: String): String =
+        base.substringBefore('?').substringBefore('#').trimEnd('/')
+
+    private fun pieceUrl(base: String, pieceCid: String): String {
+        val b = basePath(base).removeSuffix("/piece")
+        return try { b + "/piece/" + enc(pieceCid) } catch (e: IllegalArgumentException) { b + "/piece/" }
+    }
+
+    private fun ipfsUrl(base: String, cid: String): String {
+        // Avoid double /ipfs if the provider base already ends with it.
+        val b = basePath(base).removeSuffix("/ipfs")
+        return try { b + "/ipfs/" + enc(cid) + "?format=raw" } catch (e: IllegalArgumentException) { b + "/ipfs/?format=raw" }
+    }
 }
 
 /** A progressive download in progress, handed from the cache layer to the player. */

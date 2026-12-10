@@ -38,6 +38,7 @@ dependencies {
     implementation(libs.androidx.media3)
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.session)
+    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.ui)
     // FFmpeg software decoders (Vorbis/Opus/FLAC...) for devices without a platform
     // decoder. Wired via NextRenderersFactory in HavenPlaybackService with extension

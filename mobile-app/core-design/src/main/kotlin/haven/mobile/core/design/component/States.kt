@@ -122,6 +122,9 @@ fun ErrorState(
      */
     details: String? = null,
     onRetry: (() -> Unit)? = null,
+    /** Optional second action (e.g. "Reconnect wallet") shown beside Try again. */
+    onSecondary: (() -> Unit)? = null,
+    secondaryLabel: String? = null,
 ) {
     Column(
         modifier = modifier
@@ -167,10 +170,18 @@ fun ErrorState(
                 textAlign = TextAlign.Center,
             )
         }
-        if (onRetry != null) {
+        if (onRetry != null || onSecondary != null) {
             Spacer(Modifier.height(HavenSpacing.xl))
-            Button(onClick = onRetry, modifier = Modifier.height(HavenSpacing.touchTarget)) {
-                Text("Try again")
+            if (onRetry != null) {
+                Button(onClick = onRetry, modifier = Modifier.height(HavenSpacing.touchTarget)) {
+                    Text("Try again")
+                }
+            }
+            if (onSecondary != null) {
+                Spacer(Modifier.height(HavenSpacing.sm))
+                Button(onClick = onSecondary, modifier = Modifier.height(HavenSpacing.touchTarget)) {
+                    Text(secondaryLabel ?: "Reconnect wallet")
+                }
             }
         }
     }

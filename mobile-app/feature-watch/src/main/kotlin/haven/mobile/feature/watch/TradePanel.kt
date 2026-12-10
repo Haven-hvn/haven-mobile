@@ -49,6 +49,9 @@ fun TradePanel(
     enabledChains: Set<HavenChain>,
     tokenAddress: String,
     modifier: Modifier = Modifier,
+    /** Fired after a buy is broadcast and the balance reflects it (or on sell completion):
+     *  the caller re-checks the gate and resumes playback instead of stranding the reader. */
+    onTraded: (() -> Unit)? = null,
 ) {
     var chain by remember(tokenAddress, tokenChain, enabledChains) {
         mutableStateOf(TradingChains.resolve(tokenChain, enabledChains))
@@ -64,13 +67,14 @@ fun TradePanel(
     var quoting by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var balanceTick by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(tokenAddress, chain) {
         tokenDecimals = HavenTrade.tokenDecimals(chain, tokenAddress)
         tokenSymbol = HavenTrade.tokenSymbol(chain, tokenAddress)
     }
-    LaunchedEffect(tokenAddress, chain, isBuy, address) {
+    LaunchedEffect(tokenAddress, chain, isBuy, address, balanceTick) {
         spendBalance = runCatching {
             if (isBuy) {
                 HavenTrade.nativeBalance(chain, address)
@@ -164,7 +168,7 @@ fun TradePanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             insufficient -> Text(
-                text = "Insufficient balance",
+                text = "Insufficient ${chain.label} balance — fund this wallet on ${chain.label} (or switch chain above) and try again.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -175,7 +179,7 @@ fun TradePanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             amount != null -> Text(
-                text = "No Uniswap v4 pool for this token on ${chain.label} yet",
+                text = "No Uniswap v4 pool for this token on ${chain.label} yet. If it trades elsewhere, enable that network in Settings — trading follows your enabled networks.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -204,6 +208,25 @@ fun TradePanel(
                         val hash = controller.swapExecute(signed)
                         status = "Sent: ${hash.take(10)}…${hash.takeLast(6)}"
                         controller.close()
+                        if (onTraded != null) {
+                            status = "Confirming…"
+                            // Poll the balance until the buy lands (cap ~60s), then hand
+                            // back so the caller can re-check the gate and auto-play.
+                            val before = runCatching { HavenTrade.tokenBalance(chain, tokenAddress, address) }.getOrNull()
+                            var landed = false
+                            var tries = 0
+                            while (tries < 20 && true // bounded poll) {
+                                try {
+                                    val now = HavenTrade.tokenBalance(chain, tokenAddress, address)
+                                    if (!isBuy || before == null || now > before) { landed = true; break }
+                                } catch (_: Exception) { }
+                                tries++
+                                kotlinx.coroutines.delay(3_000)
+                            }
+                            status = if (landed) "Done — checking your access…" else "Sent — it may take a moment to land."
+                            balanceTick++
+                            onTraded()
+                        }
                     } catch (e: Exception) {
                         status = "Failed: ${e.message ?: "wallet rejected"}"
                     }

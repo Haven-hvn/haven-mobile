@@ -7,7 +7,11 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.common.MediaItem
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.MediaSession
@@ -47,10 +51,23 @@ class HavenPlaybackService : MediaSessionService() {
         val extractors = DefaultExtractorsFactory()
             .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
 
+        // HLS-aware factory: DefaultMediaSourceFactory delegates .m3u8 / application/vnd.apple.mpegurl
+        // to HlsMediaSource via its registry, but wire explicitly so havenfee:// playlists (whose
+        // extension is absent) and explicit-mime items route correctly, all over FeeRouting.
+        val dataSourceFactory: DataSource.Factory = FeeRoutingDataSourceFactory()
+        val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
+        val defaultFactory = DefaultMediaSourceFactory(dataSourceFactory, extractors)
+        val mediaSourceFactory = object : MediaSource.Factory {
+            override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+                val uri = mediaItem.localConfiguration?.uri
+                val isHls = mediaItem.localConfiguration?.mimeType == "application/vnd.apple.mpegurl" ||
+                    uri?.path?.substringBefore('?')?.endsWith(".m3u8") == true
+                return if (isHls) hlsFactory.createMediaSource(mediaItem) else defaultFactory.createMediaSource(mediaItem)
+            }
+            override fun getSupportedTypes(): Int = defaultFactory.getSupportedTypes()
+        }
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(
-                DefaultMediaSourceFactory(FeeRoutingDataSourceFactory(), extractors),
-            )
+            .setMediaSourceFactory(mediaSourceFactory)
             .setRenderersFactory(renderersFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()

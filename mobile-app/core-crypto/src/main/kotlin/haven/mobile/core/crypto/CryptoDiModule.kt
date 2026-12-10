@@ -19,7 +19,10 @@ abstract class CryptoDiModule {
 object CryptoCacheModule {
     @dagger.Provides
     @Singleton
-    fun provideAesKeyCache(config: CryptoConfig): AesKeyCache = AesKeyCache(config.aesKeyCacheCapacity)
+    fun provideAesKeyCache(
+        config: CryptoConfig,
+        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
+    ): AesKeyCache = AesKeyCache(config.aesKeyCacheCapacity, KeystoreAesKeyStore(context))
 
     @dagger.Provides
     @Singleton

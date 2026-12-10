@@ -7,6 +7,7 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.FileDataSource
+import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -64,7 +65,7 @@ class FeeRoutingDataSourceFactory : DataSource.Factory {
  * plain [FileDataSource] over the staged plaintext file.
  */
 @OptIn(UnstableApi::class)
-internal class FeeRoutingDataSource : BaseDataSource(/* isNetwork = */ false) {
+internal class FeeRoutingDataSource : BaseDataSource(/* isNetwork = */ true) {
 
     private var inner: DataSource? = null
     private var uri: Uri? = null
@@ -75,9 +76,14 @@ internal class FeeRoutingDataSource : BaseDataSource(/* isNetwork = */ false) {
         uri = dataSpec.uri
         val registered = FeeStreamRegistry.sessionFor(dataSpec.uri)
         val delegate: DataSource = if (registered == null) {
+            // havenfee:// with a missing/closed session must never silently fall back to a
+            // same-path local file (could play wrong/stale plaintext); fail fast with sentinel.
+            if (dataSpec.uri.scheme == SCHEME) throw IOException("session expired: no streaming session for ${dataSpec.uri}")
             FileDataSource()
+        } else if (registered.isClosed) {
+            throw IOException("session expired: streaming session for ${dataSpec.uri} is closed")
         } else {
-            val borrowed = registered.also { it.acquire() }
+            val borrowed = registered.also { runCatching { it.acquire() }.getOrElse { throw IOException("session expired: ${it.message}") } }
             session = borrowed
             FeeDataSource(
                 source = borrowed.source,

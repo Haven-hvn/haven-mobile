@@ -35,6 +35,8 @@ class StreamingSession(
 ) : Closeable {
 
     private val borrowers = AtomicInteger(0)
+    @Volatile private var closeDeferred = false
+    @Volatile private var tornDown = false
     private val completionSubscription: AutoCloseable? =
         if (pieceSource is VerifiedCompletionSource && onVerifiedComplete != null) {
             pieceSource.onVerifiedComplete(onVerifiedComplete)
@@ -51,19 +53,29 @@ class StreamingSession(
     val borrowerCount: Int get() = borrowers.get()
 
     fun acquire() {
-        check(!closed) { "StreamingSession for $pieceCid is closed" }
-        borrowers.incrementAndGet()
+        // Re-check under same monitor used by close() to avoid acquire-after-defer race.
+        synchronized(this) {
+            check(!closed) { "StreamingSession for $pieceCid is closed" }
+            borrowers.incrementAndGet()
+        }
     }
 
     fun release() {
-        borrowers.decrementAndGet()
+        val remaining = borrowers.decrementAndGet()
+        if (remaining <= 0 && closeDeferred) teardown()
     }
 
     override fun close() {
         synchronized(this) {
             if (closed) return
             closed = true
+            if (borrowers.get() > 0) { closeDeferred = true; return }
         }
+        teardown()
+    }
+
+    private fun teardown() {
+        synchronized(this) { if (tornDown) return; tornDown = true }
         runCatching { completionSubscription?.close() }
         (source as? Closeable)?.close()
         cek?.fill(0)

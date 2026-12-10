@@ -45,6 +45,7 @@ object MimeSniffer {
             return "image/png"
         }
         if (head.size >= 3 && head.u(0) == 0xFF && head.u(1) == 0xD8 && head.u(2) == 0xFF) return "image/jpeg"
+        if (head.size >= 7 && head.ascii(0, 7) == "#EXTM3U") return "application/vnd.apple.mpegurl"
         if (head.size >= 4 && head.ascii(0, 4) == "GIF8") return "image/gif"
         if (head.size >= 4 && head.ascii(0, 4) == "%PDF") return "application/pdf"
         if (head.size >= 4 && head.u(0) == 0x50 && head.u(1) == 0x4B && head.u(2) == 0x03 && head.u(3) == 0x04) return "application/zip"

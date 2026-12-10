@@ -175,20 +175,26 @@ fun WatchScreen(
                 // feed-locked premiere (see watchBlocked) also lands here: the sheet is the
                 // trading surface where a non-holder buys in, and it stages nothing — prepare()
                 // below never runs for it.
+                val premiereBypassIds by viewModel.premiereBypassIds.collectAsState()
                 val pump = media.premiereGate(current = locked?.actual)
-                    ?.takeIf { !it.unlockable || locked != null || media.feedLocked }
+                    ?.takeIf {
+                        !it.unlockable || locked != null ||
+                            (media.feedLocked && media.id !in premiereBypassIds)
+                    }
                 val walletAddress by viewModel.walletSession.address.collectAsState()
+                val enabledChains by viewModel.enabledChains.collectAsState()
 
                 if (pump != null) {
                     PremiereScreen(
                         media = media,
                         pump = pump,
-                        // No retry for a feed-locked premiere: re-checking changes nothing
-                        // until a feed refresh re-evaluates holdings, which the sheet
-                        // cannot do — offering it would just spin back to this same page.
-                        onRetry = if (media.feedLocked) null else ({ viewModel.retry(media) }),
+                        // Always re-checkable now: refresh holdings and run the signed
+                        // unlock (prepare bypasses the stale feedLocked verdict).
+                        onRetry = { viewModel.recheckPremiere(media) },
                         wallet = viewModel.walletSession,
                         walletAddress = walletAddress,
+                        enabledChains = enabledChains,
+                        onTraded = { viewModel.onPremiereTraded(media) },
                     )
                 } else {
                     // Every kind prepares: inline kinds stage, gated files stop
@@ -285,12 +291,30 @@ fun WatchScreen(
                                     },
                                 )
                             } else {
-                                ErrorState(
+                                // Ordinary token-gated refusal: offer the buy right here
+                                // instead of sending the reader hunting for a trade surface.
+                                val gateToken = media.gate?.tokenAddress?.takeIf { it.startsWith("0x") }
+                                if (gateToken != null && walletAddress != null && content.code == "INSUFFICIENT_GATE_BALANCE") {
+                                    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                        TradePanel(
+                                            wallet = viewModel.walletSession,
+                                            address = walletAddress,
+                                            tokenChain = media.gate?.let { haven.mobile.core.domain.HavenChain.parse(it.chain) },
+                                            enabledChains = enabledChains,
+                                            tokenAddress = gateToken,
+                                            onTraded = { viewModel.onPremiereTraded(media) },
+                                        )
+                                    }
+                                } else ErrorState(
                                     title = "Couldn't open this",
                                     message = content.message,
                                     code = content.code,
                                     details = diagnostics.joinToString("\n").takeIf { it.isNotEmpty() },
                                     onRetry = { viewModel.retry(media) },
+                                    onSecondary = if (content.code == "WALLET_NOT_CONNECTED") {
+                                        ({ viewModel.reconnectWallet(media) })
+                                    } else null,
+                                    secondaryLabel = "Reconnect wallet",
                                 )
                             }
 

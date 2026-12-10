@@ -168,6 +168,8 @@ fun PremiereScreen(
     walletAddress: String? = null,
     /** Networks enabled in Settings; trading chain resolution follows these (Arbitrum default). */
     enabledChains: Set<HavenChain> = emptySet(),
+    /** Called when a trade completes so the viewer can re-check the gate and play. */
+    onTraded: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val target = pump.targetLabel
@@ -232,6 +234,7 @@ fun PremiereScreen(
                     enabledChains = enabledChains,
                     tokenAddress = tokenAddress,
                     modifier = Modifier.fillMaxWidth(),
+                    onTraded = onTraded,
                 )
                 Spacer(Modifier.height(HavenSpacing.md))
             }
