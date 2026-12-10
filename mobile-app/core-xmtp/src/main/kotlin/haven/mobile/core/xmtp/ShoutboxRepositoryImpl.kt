@@ -80,7 +80,7 @@ class ShoutboxRepositoryImpl @Inject constructor(
         val address = walletSession.address.value?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
             ?: return false
         if (clientForWallet == address && client != null) return true
-        val dir = XmtpDbKeyStore.dbDirectory(context, address)
+        val dir = java.io.File(XmtpDbKeyStore.dbDirectory(context, address))
         return runCatching { dir.isDirectory && (dir.list()?.isNotEmpty() == true) }.getOrDefault(false)
     }
 
