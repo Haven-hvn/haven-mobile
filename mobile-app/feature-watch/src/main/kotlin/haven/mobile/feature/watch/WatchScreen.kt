@@ -220,6 +220,7 @@ fun WatchScreen(
                                 onBuyToUnlock = if (media.gate?.tokenAddress?.startsWith("0x") == true) {
                                     ({ navController.openTradeForUnlock(media) })
                                 } else null,
+                                onAskAgent = { navController.openAgentAbout(media) },
                             )
 
                         ContentState.Idle ->
@@ -1381,6 +1382,16 @@ private fun UnavailableAutoReturn(
  * one signature per epoch), 4 per-marketcap premiere (drip — unlocks for
  * everyone only when the cap target is reached).
  */
+internal fun NavController.openAgentAbout(media: MediaItem) {
+    navigate(haven.mobile.feature.community.SHOUTBOX_ROUTE) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+    runCatching { getBackStackEntry(haven.mobile.feature.community.SHOUTBOX_ROUTE) }.getOrNull()
+        ?.savedStateHandle?.set(haven.mobile.feature.community.SHOUTBOX_PREFILL_KEY, "ask ${media.title}")
+}
+
 internal fun NavController.openTradeForUnlock(media: MediaItem) {
     val gate = media.gate ?: return
     val token = gate.tokenAddress.trim().takeIf { it.startsWith("0x") } ?: return
@@ -1433,6 +1444,8 @@ internal fun SignatureDisclosure(
     onCancel: () -> Unit,
     /** "I don't hold it" path: hand off to Trade with the required amount pre-filled. */
     onBuyToUnlock: (() -> Unit)? = null,
+    /** Hand off to the agent conversation with this item pre-asked. */
+    onAskAgent: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var firstTime by remember {
@@ -1610,6 +1623,17 @@ internal fun SignatureDisclosure(
                     .height(HavenSpacing.touchTarget),
             ) {
                 Text("I don't hold it — buy to unlock")
+            }
+        }
+        if (onAskAgent != null) {
+            Spacer(Modifier.height(HavenSpacing.sm))
+            OutlinedButton(
+                onClick = onAskAgent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HavenSpacing.touchTarget),
+            ) {
+                Text("Ask the agent about this file")
             }
         }
         Spacer(Modifier.height(HavenSpacing.sm))

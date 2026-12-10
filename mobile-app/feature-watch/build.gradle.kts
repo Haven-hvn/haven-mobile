@@ -22,6 +22,8 @@ dependencies {
     implementation(project(":core-wallet"))
     // Standalone Trade tab lists launch gate tokens alongside library gates.
     implementation(project(":core-arkiv"))
+    // Agent-tab handoff constants (shoutbox route + prefill key) for "ask about this file".
+    implementation(project(":feature-community"))
     // FeeDataSource range-decrypts seekable FEE (Scheme 2) streams for video.
     implementation("io.github.haven-hvn:ic-crypto-fee:0.3.0")
     // Pipeline transitions go to the log and the diagnostics trail.

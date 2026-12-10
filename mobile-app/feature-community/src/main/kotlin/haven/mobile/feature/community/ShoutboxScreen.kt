@@ -62,6 +62,12 @@ import java.util.Locale
 /** Route string for the shoutbox chat, registered beside [communityRoute]. */
 const val SHOUTBOX_ROUTE: String = "shoutbox"
 
+/** Saved-state handoff key: Watch/Library set a draft here ("ask <title>") so the
+ *  agent conversation starts from the file in context -- the sender's wallet is
+ *  already injected server-side (transport resolves inbox -> wallet), and the
+ *  title keys the item lookup in the agent's catalogue. No address origami in chat. */
+const val SHOUTBOX_PREFILL_KEY: String = "shoutboxPrefill"
+
 /**
  * The XMTP shoutbox room: a direct-to-room group chat reached from the
  * Community tab. Asking for media here is the point — a `feed` line gets an
@@ -76,6 +82,18 @@ fun ShoutboxScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
+    val shoutboxEntry by navController.currentBackStackEntryAsState()
+    val shoutboxHandle = shoutboxEntry?.savedStateHandle
+    val prefill by remember(shoutboxHandle) {
+        shoutboxHandle?.getStateFlow<String?>(SHOUTBOX_PREFILL_KEY, null) ?: kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    }.collectAsState()
+    LaunchedEffect(prefill, shoutboxHandle) {
+        val text = prefill?.takeIf { it.isNotBlank() }
+        if (text != null) {
+            draft = text
+            shoutboxHandle?.remove<String?>(SHOUTBOX_PREFILL_KEY)
+        }
+    }
     val listState = rememberLazyListState()
     val joined = state.status is ShoutboxStatus.Joined
 
