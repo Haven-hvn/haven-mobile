@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -423,6 +426,15 @@ private fun FeedPage(
     followedOwners: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
+    // The floating sections bar is Material's 80dp NavigationBar PLUS the system
+    // navigation inset (3-button bars add ~48dp inside it) — a fixed clearance
+    // left the rail's bottom item and the Follow pill underneath it.
+    val navClearance = FEED_NAV_CLEARANCE +
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // A live stage owns its own taps (play/pause); a poster with no stage behind
+    // it (prepare wedged, failed, or still idle) must not swallow the tap — the
+    // details sheet carries the retry/sign-to-open paths out of that state.
+    val stageLive = ready?.content is ContentState.Ready || ready?.content is ContentState.Streaming
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -431,11 +443,9 @@ private fun FeedPage(
                 onClick = {
                     when {
                         selecting && !item.feedLocked -> onToggleSelection(item.id)
-                        // Video/audio own their taps in the stage (play/pause + chrome,
-                        // transport seek); every other page's tap toggles the immersive
-                        // chrome. Details live on the rail's Details button either way.
                         item.feedLocked -> onToggleChrome()
-                        item.kind == MediaKind.VIDEO || item.kind == MediaKind.AUDIO -> Unit
+                        (item.kind == MediaKind.VIDEO || item.kind == MediaKind.AUDIO) && stageLive -> Unit
+                        (item.kind == MediaKind.VIDEO || item.kind == MediaKind.AUDIO) -> onOpenDetails(item)
                         else -> onToggleChrome()
                     }
                 },
@@ -477,7 +487,7 @@ private fun FeedPage(
                         chromeVisible = chromeVisible,
                         onShowChrome = onShowChrome,
                         onHideChrome = onHideChrome,
-                        bottomClearance = if (chromeVisible) FEED_NAV_CLEARANCE else 0.dp,
+                        bottomClearance = if (chromeVisible) navClearance else 0.dp,
                     )
                     MediaKind.AUDIO -> FeedAudioStage(
                         item = ready.item,
@@ -508,7 +518,7 @@ private fun FeedPage(
                         chromeVisible = chromeVisible,
                         onShowChrome = onShowChrome,
                         onHideChrome = onHideChrome,
-                        bottomClearance = if (chromeVisible) FEED_NAV_CLEARANCE else 0.dp,
+                        bottomClearance = if (chromeVisible) navClearance else 0.dp,
                     )
                 }
                 else -> Unit // poster + state affordance below
@@ -635,7 +645,7 @@ private fun FeedPage(
                 showText = !liveAudio,
                 // Title hugs the bottom stack: directly above the slim seekbar row on
                 // video (row height + gap), or just above the sections bar otherwise.
-                bottomInset = (if (liveVideo) 56.dp else HavenSpacing.lg) + FEED_NAV_CLEARANCE,
+                bottomInset = (if (liveVideo) 56.dp else HavenSpacing.lg) + navClearance,
                 attestation = ready?.attestation,
                 following = item.owner.lowercase() in followedOwners,
                 showFollow = walletAddress != null && !item.owner.equals(walletAddress, ignoreCase = true),
@@ -651,7 +661,7 @@ private fun FeedPage(
                 filtersHighlighted = filtersHighlighted,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(bottom = FEED_NAV_CLEARANCE),
+                    .padding(bottom = navClearance),
             )
             if (keyReady) {
                 Box(
@@ -1580,6 +1590,21 @@ private fun FeedDetailsSheet(
                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                 onShare = { shareMedia(context, media) },
             )
+
+            if (content is ContentState.Failed || content is ContentState.Idle) {
+                if (content is ContentState.Failed) {
+                    Text(
+                        text = content.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(vertical = HavenSpacing.sm),
+                    )
+                }
+                Button(onClick = { viewModel.retry(media) }) {
+                    Text(if (content is ContentState.Failed) "Try again" else "Play")
+                }
+                Spacer(Modifier.height(HavenSpacing.sm))
+            }
 
             // Discoverable selection entry (the top toolbar's checklist button
             // is gone; long-press remains the other door).

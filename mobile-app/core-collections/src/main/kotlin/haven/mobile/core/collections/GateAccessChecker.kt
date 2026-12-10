@@ -124,40 +124,43 @@ internal class EvmGateAccessChecker @Inject constructor(
             calls += RpcCall(contract, Field.DECIMALS, contract, SELECTOR_DECIMALS)
         }
 
-        val batch = JSONArray()
-        calls.forEachIndexed { index, rpcCall ->
-            batch.put(
-                JSONObject().apply {
-                    put("jsonrpc", "2.0")
-                    put("id", index)
-                    put("method", "eth_call")
-                    put(
-                        "params",
-                        JSONArray().apply {
-                            put(
-                                JSONObject().apply {
-                                    put("to", rpcCall.to)
-                                    put("data", rpcCall.data)
-                                },
-                            )
-                            put("latest")
-                        },
-                    )
-                },
-            )
+        // Chunked batches: one giant batch (2 calls per gate across the whole
+        // catalogue) is exactly what public nodes rate-limit/reject, and a
+        // rejected batch reads as "holds nothing" for every gate in it.
+        val results = HashMap<Int, BigInteger>()
+        for (chunk in calls.withIndex().chunked(RPC_BATCH_CHUNK)) {
+            val batch = JSONArray()
+            chunk.forEach { (index, rpcCall) ->
+                batch.put(
+                    JSONObject().apply {
+                        put("jsonrpc", "2.0")
+                        put("id", index)
+                        put("method", "eth_call")
+                        put(
+                            "params",
+                            JSONArray().apply {
+                                put(
+                                    JSONObject().apply {
+                                        put("to", rpcCall.to)
+                                        put("data", rpcCall.data)
+                                    },
+                                )
+                                put("latest")
+                            },
+                        )
+                    },
+                )
+            }
+            val request = Request.Builder()
+                .url(endpoints.rpcUrl(chain))
+                .post(batch.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            val body = client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) continue
+                response.body?.string() ?: continue
+            }
+            results.putAll(parseBatch(body))
         }
-
-        val request = Request.Builder()
-            .url(endpoints.rpcUrl(chain))
-            .post(batch.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-
-        val body = client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return emptySet()
-            response.body?.string() ?: return emptySet()
-        }
-
-        val results = parseBatch(body)
         val balances = HashMap<String, BigInteger>()
         val decimals = HashMap<String, Int>()
         calls.forEachIndexed { index, rpcCall ->
@@ -228,5 +231,6 @@ internal class EvmGateAccessChecker @Inject constructor(
         const val ADDRESS_HEX_LENGTH = 40
         const val ABI_WORD_HEX_LENGTH = 64
         const val TIMEOUT_SECONDS = 15L
+        const val RPC_BATCH_CHUNK = 16
     }
 }
