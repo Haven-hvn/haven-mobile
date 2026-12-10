@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.design.component.EmptyState
@@ -108,8 +110,9 @@ fun ShoutboxScreen(
             subtitle = "Ask for files — replies judged by what you hold",
         )
 
-        when (val status = state.status) {
-            ShoutboxStatus.NoWallet -> EmptyState(
+        val status = state.status
+        when {
+            status is ShoutboxStatus.NoWallet -> EmptyState(
                 icon = Icons.Default.Groups,
                 title = "Connect a wallet",
                 body = "The room joins XMTP as your wallet, so replies can be judged by " +
@@ -118,9 +121,9 @@ fun ShoutboxScreen(
                 onAction = { navController.navigate("onboarding") },
             )
 
-            is ShoutboxStatus.Error -> ErrorState(
+            status is ShoutboxStatus.Error -> ErrorState(
                 title = "Couldn't join the room",
-                message = status.message,
+                message = (status as ShoutboxStatus.Error).message,
                 onRetry = { viewModel.retry() },
             )
 
