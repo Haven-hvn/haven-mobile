@@ -315,13 +315,9 @@ class WatchViewModel @Inject constructor(
     private val uiStateBase: StateFlow<WatchUiState> = combine(itemId, item, content, favouriteIds, comments) { id, media, contentState, favourites, commentsList ->
         when {
             id == null -> WatchUiState.Loading
-            // A feed-locked item is not this wallet's to open — and its metadata is not
-            // theirs either, so deep links and stale queues land on the same generic
-            // not-found screen as a missing item instead of rendering its title. The
-            // one exception is a premiere ([watchBlocked]): launches are public
-            // discovery — the Launches tab already shows their title and token to
-            // non-holders — and the premiere sheet is where a non-holder comes to buy, so
-            // it renders for them while staging/refusal still applies everywhere else.
+            // feedLocked no longer maps to NotFound (see [watchBlocked]): it is
+            // a holdings heuristic, and blocking here starved misclassified
+            // items of any playback path. The signed unlock decides access.
             media == null || media.watchBlocked() -> WatchUiState.NotFound
             else -> WatchUiState.Ready(
                 item = media.copy(isFavourite = media.id in favourites),
@@ -386,9 +382,11 @@ class WatchViewModel @Inject constructor(
     /**
      * Idempotent, so it is safe to drive from a `LaunchedEffect`.
      *
-     * Never signs on entry: when the item is gated and no session key exists the
-     * screen stops at [ContentState.NeedsSignature] and explains the coming wallet
-     * prompt first. Cached keys and ungated items flow straight through to staging.
+     * Signs on entry for video/audio: when the item is gated and no session key
+     * exists, the availability probe runs first and then staging signs straight
+     * away (once per uncached gate epoch; the key is cached afterwards). Only
+     * FILE items stop at [ContentState.NeedsSignature], so no file is decrypted
+     * before the reader explicitly asks to save it.
      */
     fun prepare(media: MediaItem) {
         val current = content.value
@@ -403,18 +401,14 @@ class WatchViewModel @Inject constructor(
             return
         }
         stageJob = viewModelScope.launch {
-            if (media.feedLocked) {
-                // Backstop for the uiState mapping above: never stage, sign for, or
-                // disclose anything about an item this wallet cannot open.
-                if (itemId.value == media.id) {
-                    content.value = ContentState.Failed(
-                        code = "LOCKED",
-                        message = "This item is locked for the connected wallet.",
-                    )
-                }
-                logStage("failed code=LOCKED id=${media.id}")
-                return@launch
-            }
+            // feedLocked is only the refresh-time, read-only holdings verdict: a
+            // balance read that failed, a chain the user has not enabled, or a
+            // gate this wallet does not hold all look identical there. It must
+            // never hard-refuse an open — the signed Haven-AOL unlock below is
+            // the authority and refuses for itself when the wallet truly does
+            // not qualify, surfacing that refusal as the Failed state. Treating
+            // the heuristic as final stranded every misclassified item on its
+            // poster with no way to even attempt the signature.
             // Warmed by the feed preparation manager while the previous page played:
             // publish that preparation instead of opening anything new. Publishing
             // still happens only here, for the opened item, so a warm-ahead can
@@ -466,22 +460,34 @@ class WatchViewModel @Inject constructor(
                 // "this wallet already qualifies" before they are asked for
                 // anything. Only a proven hold is claimed; see NeedsSignature.
                 //
-                // Publish the disclosure first and fill in the balance verdict when it
-                // lands. The RPC check can take seconds on a slow network, and making
-                // the reader wait for it before they can even read what they are signing
-                // is exactly the "Preparing…" stall this screen must not have. The signed
-                // unlock remains the authority, so a late or absent verdict is safe.
-                if (itemId.value == media.id) {
-                    content.value = ContentState.NeedsSignature(gateHeld = null)
-                }
-                viewModelScope.launch {
-                    val held = readGateHeld(media)
-                    val current = content.value
-                    if (current is ContentState.NeedsSignature && current.gateHeld == null &&
-                        itemId.value == media.id
-                    ) {
-                        content.value = current.copy(gateHeld = held)
+                if (media.kind == MediaKind.FILE) {
+                    // Files keep the explicit disclosure: staging decrypts a file
+                    // nobody asked to export yet, so the save button stays behind
+                    // the consent step (see the FILE branch below).
+                    if (itemId.value == media.id) {
+                        content.value = ContentState.NeedsSignature(gateHeld = null)
                     }
+                    viewModelScope.launch {
+                        val held = readGateHeld(media)
+                        val current = content.value
+                        if (current is ContentState.NeedsSignature && current.gateHeld == null &&
+                            itemId.value == media.id
+                        ) {
+                            content.value = current.copy(gateHeld = held)
+                        }
+                    }
+                } else {
+                    // Auto-sign on open, as before the disclosure gate: settling
+                    // on a video/audio item signs once per uncached gate epoch
+                    // (the unwrapped key is cached afterwards, so swiping through
+                    // same-epoch items never re-prompts), then streams/plays.
+                    // The canister is the authority — a wallet that does not hold
+                    // the gate asset gets its refusal as the Failed state, not a
+                    // dead poster. The availability probe above already ensured
+                    // signing is never asked for when no provider can serve the
+                    // piece, and the premiere precheck above already diverted
+                    // locked premieres.
+                    stage(media, allowStreaming = true)
                 }
             } else if (media.kind == MediaKind.FILE) {
                 // The file viewer owns its explicit save action; staging here
@@ -595,9 +601,10 @@ class WatchViewModel @Inject constructor(
      * viewer and SAF export await this same call rather than starting parallel copies of the work.
      */
     private suspend fun stage(media: MediaItem, allowStreaming: Boolean = false): Result<File> {
-        if (media.feedLocked) {
-            return fail("LOCKED", "This item is locked for the connected wallet.")
-        }
+        // No feedLocked refusal here either: see prepare(). The signed unlock
+        // (Stage 1) is the authority on access; this pipeline must be allowed
+        // to reach it so a misclassified item can still open and a genuinely
+        // unqualified wallet gets the canister's real refusal.
         (content.value as? ContentState.Ready)?.let { return Result.success(it.file) }
         logStage("start id=${media.id} encrypted=${media.isEncrypted}")
 
@@ -1217,13 +1224,16 @@ internal fun MediaItem.isExportable(): Boolean =
 internal fun MediaKind.rendersInline(): Boolean = this != MediaKind.FILE
 
 /**
- * Whether the viewer must refuse this item outright. Feed-locked items are refused
- * except premieres, whose premiere sheet (title, token and the in-app buy panel)
- * is public trading surface — it stages and decrypts nothing, so letting a
- * non-holder reach it leaks only what the Launches tab already publishes.
- * [WatchViewModel.prepare] and staging keep their own feed-locked refusals regardless.
+ * Whether the viewer must refuse this item outright. Nothing is refused on
+ * [MediaItem.feedLocked] anymore: that flag is a refresh-time, read-only
+ * holdings heuristic (failed balance reads and unenabled chains masquerade as
+ * "not held"), and the signed Haven-AOL unlock in staging is the authority on
+ * access — it refuses for itself, as a Failed state, when the wallet truly
+ * does not qualify. Blocking here also starved the feed of its Ready state,
+ * so misclassified items could never publish Working/Ready/Streaming at all.
+ * Premieres keep their existing public-sheet treatment via [premiereGate].
  */
-internal fun MediaItem.watchBlocked(): Boolean = feedLocked && premiereGate() == null
+internal fun MediaItem.watchBlocked(): Boolean = false
 
 /**
  * Only a confirmed unavailable piece may leave the viewer automatically.

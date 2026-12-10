@@ -288,7 +288,11 @@ fun FeedPager(
         // Drop warm-ahead preparations outside the settled page's neighbourhood
         // (locked settles included: the window still narrows around them).
         viewModel.prepareFeedWindow(latestFeedItems, settledPage)
-        if (item.feedLocked) return@LaunchedEffect
+        // Locked-classified pages open too: feedLocked is a read-only holdings
+        // heuristic (failed balance reads and unenabled chains masquerade as
+        // "not held"), and the signed unlock in prepare() is the authority.
+        // Skipping open() here stranded such items on the type-only locked page
+        // with no path to playback at all.
         viewModel.open(item.id)
         if (selecting || item.isFeedPumpPage()) return@LaunchedEffect
         viewModel.prepare(item)
@@ -438,15 +442,24 @@ private fun FeedPage(
                 onLongClick = { if (!item.feedLocked) onCheckItem(item.id) },
             ),
     ) {
-        if (item.feedLocked) {
+        val content = if (isSettled) ready?.content else null
+        // Locked-classified pages keep the type-only treatment only until the
+        // signed unlock resolves: once staging publishes Ready/Streaming the
+        // live stage below takes over, and a Failed refusal (the canister
+        // saying this wallet really does not qualify) surfaces its message
+        // instead of hiding behind the lock emblem. While Working, the locked
+        // page stands in as the poster for the in-flight sign/stream attempt.
+        if (item.feedLocked &&
+            content !is ContentState.Ready &&
+            content !is ContentState.Streaming &&
+            content !is ContentState.Failed
+        ) {
             LockedFeedPage(
                 kind = item.kind,
                 onTrade = if (selecting) null else ({ onTrade(item) }),
             )
             return@Box
         }
-
-        val content = if (isSettled) ready?.content else null
         val effectiveKind = (content as? ContentState.Ready)?.presentationKind ?: item.kind
         val liveAudio = content is ContentState.Streaming && item.kind == MediaKind.AUDIO ||
             content is ContentState.Ready && effectiveKind == MediaKind.AUDIO

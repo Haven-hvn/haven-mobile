@@ -121,10 +121,14 @@ class PremiereSheetTest {
     }
 
     @Test
-    fun `feed-locked non-premiere items stay blocked`() {
+    fun `feed-locked non-premiere items are not blocked either`() {
+        // feedLocked is a read-only holdings heuristic (failed balance reads and
+        // unenabled chains masquerade as "not held"); the signed Haven-AOL
+        // unlock is the authority, so the viewer must let staging reach it.
+        // Blocking here starved misclassified items of any playback path.
         val gate = TokenGate(chain = "eip155:8453", tokenAddress = "0x1111111111111111111111111111111111111111", threshold = 1.0)
-        assertTrue(item(gate = gate, feedLocked = true).watchBlocked())
-        assertTrue(item(feedLocked = true).watchBlocked())
+        assertFalse(item(gate = gate, feedLocked = true).watchBlocked())
+        assertFalse(item(feedLocked = true).watchBlocked())
     }
 
     @Test
