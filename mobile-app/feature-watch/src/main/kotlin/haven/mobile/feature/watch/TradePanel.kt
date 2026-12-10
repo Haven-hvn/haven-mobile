@@ -215,7 +215,7 @@ fun TradePanel(
                             val before = runCatching { HavenTrade.tokenBalance(chain, tokenAddress, address) }.getOrNull()
                             var landed = false
                             var tries = 0
-                            while (tries < 20 && true // bounded poll) {
+                            while (tries < 20) {
                                 try {
                                     val now = HavenTrade.tokenBalance(chain, tokenAddress, address)
                                     if (!isBuy || before == null || now > before) { landed = true; break }

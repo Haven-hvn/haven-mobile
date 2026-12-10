@@ -64,7 +64,7 @@ class HavenPlaybackService : MediaSessionService() {
                     uri?.path?.substringBefore('?')?.endsWith(".m3u8") == true
                 return if (isHls) hlsFactory.createMediaSource(mediaItem) else defaultFactory.createMediaSource(mediaItem)
             }
-            override fun getSupportedTypes(): Int = defaultFactory.getSupportedTypes()
+            override fun getSupportedTypes(): IntArray = defaultFactory.getSupportedTypes()
         }
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)

@@ -294,11 +294,12 @@ fun WatchScreen(
                                 // Ordinary token-gated refusal: offer the buy right here
                                 // instead of sending the reader hunting for a trade surface.
                                 val gateToken = media.gate?.tokenAddress?.takeIf { it.startsWith("0x") }
-                                if (gateToken != null && walletAddress != null && content.code == "INSUFFICIENT_GATE_BALANCE") {
+                                val connectedAddress = walletAddress
+                                if (gateToken != null && connectedAddress != null && content.code == "INSUFFICIENT_GATE_BALANCE") {
                                     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                         TradePanel(
                                             wallet = viewModel.walletSession,
-                                            address = walletAddress,
+                                            address = connectedAddress,
                                             tokenChain = media.gate?.let { haven.mobile.core.domain.HavenChain.parse(it.chain) },
                                             enabledChains = enabledChains,
                                             tokenAddress = gateToken,

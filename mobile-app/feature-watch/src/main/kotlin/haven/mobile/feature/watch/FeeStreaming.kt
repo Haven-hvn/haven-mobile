@@ -78,7 +78,7 @@ internal class FeeRoutingDataSource : BaseDataSource(/* isNetwork = */ true) {
         val delegate: DataSource = if (registered == null) {
             // havenfee:// with a missing/closed session must never silently fall back to a
             // same-path local file (could play wrong/stale plaintext); fail fast with sentinel.
-            if (dataSpec.uri.scheme == SCHEME) throw IOException("session expired: no streaming session for ${dataSpec.uri}")
+            if (dataSpec.uri.scheme == FeeStreamRegistry.SCHEME) throw IOException("session expired: no streaming session for ${dataSpec.uri}")
             FileDataSource()
         } else if (registered.isClosed) {
             throw IOException("session expired: streaming session for ${dataSpec.uri} is closed")

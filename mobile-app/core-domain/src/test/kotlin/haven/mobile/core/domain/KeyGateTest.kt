@@ -95,14 +95,14 @@ class KeyGateTest {
     }
 
     @Test
-    fun `throwing probe fails closed`() = runBlocking {
+    fun `throwing probe is unknown not unavailable`() = runBlocking {
         val items = listOf(item("a"))
         val verdicts = gateKeyAcquisition(
             items = items,
             isKeyCached = { false },
             isAvailable = { throw RuntimeException("network down") },
         )
-        assertEquals(listOf(items[0] to KeyGateVerdict.UNAVAILABLE), verdicts)
+        assertEquals(listOf(items[0] to KeyGateVerdict.UNKNOWN), verdicts)
     }
 
     @Test
