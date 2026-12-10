@@ -1,18 +1,13 @@
 package haven.mobile.feature.library
 
-import haven.mobile.core.cache.HavenCache
-import haven.mobile.core.cache.UnlockedStore
 import haven.mobile.core.cache.mirror.CachedChapter
 import haven.mobile.core.cache.mirror.FavouritesStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.cache.mirror.SettingsRepository
-import haven.mobile.core.crypto.AesKeyCache
-import haven.mobile.core.crypto.HavenCipher
 import haven.mobile.core.domain.ArkivStatus
 import haven.mobile.core.domain.ContentCacheStatus
 import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
-import haven.mobile.core.haven.aol.HavenAol
 import haven.mobile.core.wallet.WalletSession
 import io.mockk.every
 import io.mockk.mockk
@@ -78,15 +73,10 @@ class LibraryRefreshTest {
         viewModel = LibraryViewModel(
             mediaRepository = repository,
             walletSession = wallet,
-            havenAol = mockk<HavenAol>(relaxed = true),
-            havenCache = mockk<HavenCache>(relaxed = true),
-            havenCipher = mockk<HavenCipher>(relaxed = true),
-            aesKeyCache = AesKeyCache(),
             hiddenItems = hidden,
             favouritesStore = favourites,
             followStore = follow,
             seenStore = seen,
-            unlockedStore = UnlockedStore.NoOp,
             settingsRepository = settings,
         )
         collectScope = CoroutineScope(mainDispatcher)
