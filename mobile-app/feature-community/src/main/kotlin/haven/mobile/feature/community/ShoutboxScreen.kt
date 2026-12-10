@@ -86,8 +86,8 @@ fun ShoutboxScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         HavenTopBar(
             title = "OpenFileBot agent",
-            subtitle = state.roomUrl,
-            onBack = { navController.popBackStack() },
+            // Human subtitle: the raw room URL is a settings-grade detail, not a header.
+            subtitle = "Ask for files — replies judged by what you hold",
         )
 
         when (val status = state.status) {
@@ -96,6 +96,8 @@ fun ShoutboxScreen(
                 title = "Connect a wallet",
                 body = "The room joins XMTP as your wallet, so replies can be judged by " +
                     "what you actually hold.",
+                actionLabel = "Connect a wallet",
+                onAction = { navController.navigate("onboarding") },
             )
 
             is ShoutboxStatus.Error -> ErrorState(
@@ -164,6 +166,27 @@ fun ShoutboxScreen(
                     }
                 }
 
+                Row(
+                    modifier = Modifier.padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(HavenSpacing.xs),
+                ) {
+                    listOf("feed", "feed video", "help").forEach { prompt ->
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.clickable(enabled = joined) {
+                                viewModel.send(prompt)
+                            },
+                        ) {
+                            Text(
+                                text = prompt,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.xxs),
+                            )
+                        }
+                    }
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier.padding(HavenSpacing.gutter),
@@ -280,7 +303,7 @@ private fun FeedReplyLines(
         )
         lines.forEach { line ->
             if (line.locked) {
-                LockedFeedLine(kind = line.kind)
+                LockedFeedLine(kind = line.kind, onOpenItem = { onOpenItem(line.id) })
             } else {
                 OpenableFeedLine(line = line, onOpenItem = onOpenItem)
             }
@@ -290,12 +313,14 @@ private fun FeedReplyLines(
 
 /** Type-only locked row: no title, owner or action — the facts exist, this row just never receives them. */
 @Composable
-private fun LockedFeedLine(kind: MediaKind) {
+private fun LockedFeedLine(kind: MediaKind, onOpenItem: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.semantics(mergeDescendants = true) {
-            contentDescription = "Locked ${kind.label()}"
-        },
+        modifier = Modifier
+            .clickable(onClick = onOpenItem)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Locked ${kind.label()} — tap to open its locked page"
+            },
     ) {
         Icon(
             imageVector = Icons.Default.Lock,
@@ -308,6 +333,12 @@ private fun LockedFeedLine(kind: MediaKind) {
             text = "${kind.label()} — Locked",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(HavenSpacing.xs))
+        Text(
+            text = "Trade",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
         )
     }
 }
