@@ -119,6 +119,36 @@ export function buildSigner(privateKey: `0x${string}`) {
 
 export function buildDeps(config: AgentConfig): HandlerDeps {
   return {
+    launch: async plan => {
+      const padId = process.env['BANKR_LAUNCHPAD_ID']?.trim()
+      if (padId === undefined || padId.length === 0) {
+        return 'Launch execution is not configured on this agent (BANKR_LAUNCHPAD_ID unset), so nothing was broadcast.'
+      }
+      const sdk = (await import('@bankr/launch-sdk')) as any
+      const { createWalletClient, http } = await import('viem')
+      const account = privateKeyToAccount(config.privateKey)
+      const chainId = plan.chain === 'base' ? 8453 : plan.chain === 'arbitrum' || plan.chain === 'arbitrum-one' ? 42161 : 8453
+      const rpcUrl = config.rpcOverrides[chainId] ?? CHAIN_RPC_DEFAULTS[chainId]
+      const walletClient = createWalletClient({
+        account,
+        transport: http(rpcUrl !== '' ? rpcUrl : undefined),
+      } as any)
+      const client = sdk.createLaunchClient({ chain: plan.chain ?? 'base', walletClient })
+      const input: Record<string, unknown> = {
+        name: plan.title,
+        symbol: plan.symbol,
+        launcher: account.address,
+        launchpadId: padId,
+        feeRecipients: [{ address: plan.recipient, shareBps: 10_000 }],
+      }
+      const planned = await client.plan(input)
+      const predicted = (planned as any)?.token ?? (planned as any)?.predictedToken ?? 'unknown'
+      if (process.env['BANKR_CONFIRM'] !== 'execute-launch') {
+        return `Dry-run planned: token would be ${String(predicted)}. Set BANKR_CONFIRM=execute-launch on the agent to broadcast.`
+      }
+      const result = await client.launch(input)
+      return `Launched: ${JSON.stringify(result).slice(0, 400)}`
+    },
     fetchCatalog: () => fetchCatalog(config.arkivEndpoint),
     satisfiedGateKeys: async (address: string, entries: readonly CatalogEntry[]) => {
       const gates = entries.flatMap(entry => (entry.gate !== undefined ? [entry.gate] : []))

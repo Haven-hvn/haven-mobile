@@ -259,6 +259,7 @@ fun WatchScreen(
                                 onGlobalShuffle = { viewModel.startGlobalShuffle() },
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                                 onShare = { shareMedia(watchContext, media) },
+                                onLaunchToken = { navController.openAgentLaunch(media) },
                             )
                             else -> PlayerViewer(
                                 media = media,
@@ -267,6 +268,7 @@ fun WatchScreen(
                                 diagnostics = diagnostics,
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                                 onShare = { shareMedia(watchContext, media) },
+                                onLaunchToken = { navController.openAgentLaunch(media) },
                             )
                         }
 
@@ -339,6 +341,7 @@ fun WatchScreen(
                                 diagnostics = diagnostics,
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                                 onShare = { shareMedia(watchContext, media) },
+                                onLaunchToken = { navController.openAgentLaunch(media) },
                             )
                             MediaKind.AUDIO -> AudioViewer(
                                 media = media,
@@ -352,6 +355,7 @@ fun WatchScreen(
                                 onGlobalShuffle = { viewModel.startGlobalShuffle() },
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                                 onShare = { shareMedia(watchContext, media) },
+                                onLaunchToken = { navController.openAgentLaunch(media) },
                             )
                             MediaKind.IMAGE -> ImageViewer(
                                 media = media,
@@ -360,6 +364,7 @@ fun WatchScreen(
                                 diagnostics = diagnostics,
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                                 onShare = { shareMedia(watchContext, media) },
+                                onLaunchToken = { navController.openAgentLaunch(media) },
                             )
                             MediaKind.DOCUMENT -> DocumentViewer(
                                 media = media,
@@ -368,6 +373,7 @@ fun WatchScreen(
                                 diagnostics = diagnostics,
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                                 onShare = { shareMedia(watchContext, media) },
+                                onLaunchToken = { navController.openAgentLaunch(media) },
                             )
                             MediaKind.FILE -> FileViewer(
                                 media = media,
@@ -503,6 +509,7 @@ private fun PlayerViewer(
     diagnostics: List<String> = emptyList(),
     onToggleFavourite: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
+    onLaunchToken: (() -> Unit)? = null,
 ) {
     val controller by if (streamUri != null) {
         rememberPlaybackController(streamUri = streamUri)
@@ -558,6 +565,7 @@ private fun PlayerViewer(
             walletAddress = walletAddress,
             onToggleFavourite = onToggleFavourite,
             onShare = onShare,
+            onLaunchToken = onLaunchToken,
         )
     }
 }
@@ -586,6 +594,7 @@ private fun AudioViewer(
     onGlobalShuffle: () -> Unit = {},
     onToggleFavourite: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
+    onLaunchToken: (() -> Unit)? = null,
 ) {
     val useQueue = playQueue.isNotEmpty()
     val controller by rememberPlaybackController(file = file, queue = playQueue, streamUri = streamUri)
@@ -676,6 +685,7 @@ private fun AudioViewer(
             walletAddress = walletAddress,
             onToggleFavourite = onToggleFavourite,
             onShare = onShare,
+            onLaunchToken = onLaunchToken,
         )
     }
 }
@@ -761,6 +771,7 @@ private fun ImageViewer(
     diagnostics: List<String> = emptyList(),
     onToggleFavourite: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
+    onLaunchToken: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
@@ -808,6 +819,7 @@ private fun ImageViewer(
             walletAddress = walletAddress,
             onToggleFavourite = onToggleFavourite,
             onShare = onShare,
+            onLaunchToken = onLaunchToken,
         )
     }
 }
@@ -852,6 +864,7 @@ internal fun DocumentViewer(
     diagnostics: List<String> = emptyList(),
     onToggleFavourite: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
+    onLaunchToken: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
@@ -893,6 +906,7 @@ internal fun DocumentViewer(
                     walletAddress = walletAddress,
                     onToggleFavourite = onToggleFavourite,
                     onShare = onShare,
+                    onLaunchToken = onLaunchToken,
                 )
             }
 
@@ -1145,6 +1159,8 @@ internal fun MediaMeta(
     attestation: AttestationState? = null,
     onToggleFavourite: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
+    /** "Launch a token for this file" — hands the agent a structured launch intent. */
+    onLaunchToken: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -1243,6 +1259,15 @@ internal fun MediaMeta(
                         )
                     }
                 }
+            }
+        }
+        if (onLaunchToken != null) {
+            Spacer(Modifier.height(HavenSpacing.sm))
+            OutlinedButton(
+                onClick = onLaunchToken,
+                modifier = Modifier.fillMaxWidth().height(HavenSpacing.touchTarget),
+            ) {
+                Text("Launch a token for this file via the agent")
             }
         }
         Spacer(Modifier.height(HavenSpacing.lg))
@@ -1390,6 +1415,36 @@ internal fun NavController.openAgentAbout(media: MediaItem) {
     }
     runCatching { getBackStackEntry(haven.mobile.feature.community.SHOUTBOX_ROUTE) }.getOrNull()
         ?.savedStateHandle?.set(haven.mobile.feature.community.SHOUTBOX_PREFILL_KEY, "ask ${media.title}")
+}
+
+internal fun NavController.openAgentLaunch(media: MediaItem) {
+    val envelope = org.json.JSONObject().apply {
+        put("v", 1)
+        put("intent", "launch")
+        put("itemId", media.id)
+        put("title", media.title)
+        val gateType = when (val meta = media.encryptionMetadata ?: media.cidEncryptionMetadata) {
+            is haven.mobile.core.domain.GateMetadata.Sealed -> meta.version.toInt()
+            is haven.mobile.core.domain.GateMetadata.V1 -> 1
+            is haven.mobile.core.domain.GateMetadata.V3 -> 3
+            is haven.mobile.core.domain.GateMetadata.V4 -> 4
+            else -> 3 // dataDAO epoch default for a newly gated acquired file
+        }
+        put("gateType", gateType)
+        media.gate?.tokenAddress?.takeIf { it.startsWith("0x") }?.let { put("gateToken", it) }
+        media.gate?.chain?.takeIf { it.isNotBlank() }?.let { put("chain", it) }
+        media.gate?.threshold?.let { put("requiredUnits", it.toLong().coerceAtLeast(0).toString()) }
+    }.toString()
+    navigate(haven.mobile.feature.community.SHOUTBOX_ROUTE) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+    runCatching { getBackStackEntry(haven.mobile.feature.community.SHOUTBOX_ROUTE) }.getOrNull()
+        ?.savedStateHandle?.set(
+            haven.mobile.feature.community.SHOUTBOX_PREFILL_KEY,
+            "HAVEN_ENVELOPE/1 $envelope",
+        )
 }
 
 internal fun NavController.openTradeForUnlock(media: MediaItem) {

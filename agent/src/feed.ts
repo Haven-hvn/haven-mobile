@@ -118,6 +118,7 @@ export const HELP_TEXT = [
   '  feed        Latest items (e.g. "feed 20", "feed video", "feed video founding")',
   '  ask <words> Search the catalogue',
   '  help        This message',
+  '  (The app can also send a structured HAVEN_ENVELOPE/1 launch intent for a file you own.)',
   '',
   'Items your wallet can open arrive with full details. Items it cannot open',
   'arrive locked: media type only, until you hold what their gate asks for.',
