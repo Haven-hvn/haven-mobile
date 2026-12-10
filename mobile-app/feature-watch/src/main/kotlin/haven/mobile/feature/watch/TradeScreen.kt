@@ -89,9 +89,23 @@ fun unlockShortfall(requiredUnits: java.math.BigInteger, balanceUnits: java.math
     (requiredUnits - balanceUnits).coerceAtLeast(java.math.BigInteger.ZERO)
 
 /**
- * Estimated wei cost to buy [tokenAmount] base units, by exponential+bisection
- * search over the panel's own quote (buy side: ETH in, tokens out). Null when
- * no pool quotes at any probed size. Bounded probes; the panel re-quotes exactly.
+ * Next probe from a proportional quote: if [weiIn] bought [amountOut] of the
+ * [target] needed, scale linearly (ceiling so we never probe below). Pure.
+ */
+fun nextProbeWei(weiIn: java.math.BigInteger, amountOut: java.math.BigInteger, target: java.math.BigInteger): java.math.BigInteger {
+    if (amountOut <= java.math.BigInteger.ZERO) return weiIn.shiftLeft(3)
+    val numerator = weiIn * target
+    val quotient = numerator / amountOut
+    return if (numerator % amountOut == java.math.BigInteger.ZERO) quotient else quotient + java.math.BigInteger.ONE
+}
+
+/**
+ * Estimated wei cost to buy [tokenAmount] base units. Proportional probing —
+ * quote once, scale by target/out, re-quote at the estimate and rescale —
+ * converges in 2-4 quotes for display/pre-fill purposes; the trade panel then
+ * re-quotes the exact pre-filled amount, so cent-level accuracy here is not
+ * load-bearing. (Replaces an exponential+bisection search that could fire
+ * ~60 quote RPCs to fill one field.) Null when no pool quotes.
  */
 suspend fun estimateWeiForTokenAmount(
     chain: HavenChain,
@@ -99,26 +113,20 @@ suspend fun estimateWeiForTokenAmount(
     tokenAmount: java.math.BigInteger,
 ): java.math.BigInteger? {
     if (tokenAmount <= java.math.BigInteger.ZERO) return java.math.BigInteger.ZERO
-    suspend fun outFor(wei: java.math.BigInteger): java.math.BigInteger? =
-        HavenTrade.quote(chain, token, isBuy = true, amountIn = wei)?.amountOut
-    var lo = java.math.BigInteger.ZERO
-    var hi = java.math.BigInteger("1000000000000000") // 0.001 ETH
-    var guard = 0
-    while (guard++ < 45) {
-        val out = outFor(hi) ?: return null
-        if (out >= tokenAmount) break
-        lo = hi
-        hi = hi.shiftLeft(1)
-        if (guard == 44) return null
+    var wei = java.math.BigInteger("100000000000000000") // 0.1 ETH first probe
+    var probes = 0
+    while (probes++ < 4) {
+        val out = HavenTrade.quote(chain, token, isBuy = true, amountIn = wei)?.amountOut ?: return null
+        if (out >= tokenAmount) {
+            // Within ~2% of target is plenty for a pre-fill; otherwise one rescale.
+            val overshootPermille = ((out - tokenAmount) * java.math.BigInteger.valueOf(1000)) / tokenAmount
+            if (overshootPermille <= java.math.BigInteger.valueOf(20)) return wei
+        }
+        val next = nextProbeWei(wei, out, tokenAmount)
+        if (next == wei) return wei
+        wei = next
     }
-    var iterations = 0
-    while (iterations++ < 16 && hi - lo > java.math.BigInteger.ZERO) {
-        val mid = (lo + hi).shiftRight(1)
-        if (mid == lo || mid == hi) break
-        val out = outFor(mid) ?: return null
-        if (out >= tokenAmount) hi = mid else lo = mid
-    }
-    return hi
+    return wei
 }
 
 /** Wei -> plain ETH decimal string for the buy field (trimmed). Pure. */

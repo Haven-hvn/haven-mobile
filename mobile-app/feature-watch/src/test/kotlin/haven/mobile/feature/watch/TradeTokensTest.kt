@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.math.BigInteger
 
 class TradeTokensTest {
     private val token = "0x" + "ab".repeat(20)
@@ -16,6 +17,23 @@ class TradeTokensTest {
         assertFalse(isTokenAddressShaped("0x1234"))
         assertFalse(isTokenAddressShaped("not-an-address"))
         assertFalse(isTokenAddressShaped(""))
+    }
+
+    @Test
+    fun `next probe wei scales proportionally with ceiling`() {
+        // 0.1 ETH bought 50 of 200 needed -> next probe 0.4 ETH exactly.
+        assertEquals(BigInteger("400000000000000000"), nextProbeWei(BigInteger("100000000000000000"), BigInteger.valueOf(50), BigInteger.valueOf(200)))
+        // Ceiling: 100 wei for 3 of 10 needed -> ceil(1000/3)=334, never below target scale.
+        assertEquals(BigInteger.valueOf(334), nextProbeWei(BigInteger.valueOf(100), BigInteger.valueOf(3), BigInteger.TEN))
+        // Zero-out probe: widen instead of dividing by zero.
+        assertEquals(BigInteger.valueOf(800), nextProbeWei(BigInteger.valueOf(100), BigInteger.ZERO, BigInteger.TEN))
+    }
+
+    @Test
+    fun `wei to eth text trims`() {
+        assertEquals("1", weiToEthText(BigInteger("1000000000000000000")))
+        assertEquals("0.25", weiToEthText(BigInteger("250000000000000000")))
+        assertEquals("0", weiToEthText(BigInteger.ZERO))
     }
 
     @Test
