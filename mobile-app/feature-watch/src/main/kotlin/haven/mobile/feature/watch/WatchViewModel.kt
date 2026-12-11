@@ -75,9 +75,10 @@ sealed interface ContentState {
      *
      * [gateHeld] is the read-only balance verdict gathered before this state
      * was published: `true` only when the check proved the connected wallet
-     * holds the gate token, null when it could not tell. It is never `false`
-     * here — an unreadable gate is not a failed gate, and the signed unlock
-     * remains the authority.
+     * holds the gate token, `false` only when the check read the gate and
+     * proved it does not (signing then cannot open the item, and [unlock]
+     * refuses), null when it could not tell — an unreadable gate is not a
+     * failed gate, and the signed unlock remains the authority.
      */
     data class NeedsSignature(val gateHeld: Boolean? = null) : ContentState
 
@@ -591,6 +592,16 @@ class WatchViewModel @Inject constructor(
                             content.value = current.copy(gateHeld = held)
                         }
                     }
+                } else if (readGateHeld(media) == false) {
+                    // Proven not-held (the read-only balance check succeeded and
+                    // fell short): a signature here cannot open the item, so do
+                    // not pop the wallet prompt and fail afterwards. Stop at the
+                    // disclosure, which says signing won't open it and offers the
+                    // buy path instead. An unreadable gate (null) still auto-signs
+                    // below — the signed unlock remains the authority there.
+                    if (itemId.value == media.id) {
+                        content.value = ContentState.NeedsSignature(gateHeld = false)
+                    }
                 } else {
                     // Auto-sign on open, as before the disclosure gate: settling
                     // on a video/audio item signs once per uncached gate epoch
@@ -616,28 +627,31 @@ class WatchViewModel @Inject constructor(
     }
 
     /**
-     * Read-only gate verdict for the disclosure: true only when the balance
-     * check proved the connected wallet holds this item's gate token.
+     * Read-only gate verdict: `true`/`false` only when the balance check actually
+     * read this gate (proven held / proven not held); null when it could not tell.
      *
-     * The checker reports unsatisfiable and unreadable gates the same way
-     * (absent), and a wrong "you don't hold it" before the authoritative
-     * signed check would strand readers on testnets and flaky RPCs alike —
-     * so everything that is not a proof collapses to null (not claimed).
+     * A proven `false` is what lets prepare() tell the reader "signing won't open
+     * this" *before* any wallet prompt. An unreadable gate collapses to null, so a
+     * flaky RPC on a testnet never strands a reader who actually holds the token —
+     * the signed unlock (or the disclosure's Sign button) remains the authority.
      */
     private suspend fun readGateHeld(media: MediaItem): Boolean? {
         val gate = media.gate ?: return null
         val address = walletSession.address.value ?: return null
         val key = gate.gateKeyOrNull() ?: return null
-        val satisfied = runCatching {
-            gateAccessChecker.satisfied(address, listOf(gate), HavenChain.entries.toSet())
-        }.getOrDefault(emptySet())
-        logStage("pre-disclosure balance id=${media.id} held=${key in satisfied}")
-        return if (key in satisfied) true else null
+        val verdicts = runCatching {
+            gateAccessChecker.verdicts(address, listOf(gate), HavenChain.entries.toSet())
+        }.getOrDefault(emptyMap())
+        val held = verdicts[key]
+        logStage("pre-disclosure balance id=${media.id} held=$held")
+        return held
     }
 
     /** Explicit consent from the disclosure — the only path that may pop the wallet. */
     fun unlock(media: MediaItem) {
-        if (content.value !is ContentState.NeedsSignature) return
+        val state = content.value as? ContentState.NeedsSignature ?: return
+        // Proven not-held: signing cannot open this item, so never pop the wallet.
+        if (state.gateHeld == false) return
         stageJob = viewModelScope.launch { stage(media, allowStreaming = true) }
     }
 

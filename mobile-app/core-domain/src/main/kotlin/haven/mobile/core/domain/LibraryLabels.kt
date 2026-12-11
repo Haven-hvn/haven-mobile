@@ -136,17 +136,22 @@ const val SIGN_DISCLOSURE_WHY_BODY =
 
 /**
  * Stated only when a read-only balance check (no signature) already proved
- * the connected wallet holds the gate token. An unreadable or unheld gate
- * returns null: absence of proof is never presented as a failed gate, and a
- * held gate is never claimed without the check. The signed unlock remains
- * the authority either way.
+ * the connected wallet holds the gate token. An unreadable gate returns null:
+ * absence of proof is never presented as a failed gate, and a held gate is
+ * never claimed without the check. `false` means the balance read succeeded
+ * and proved the wallet does *not* hold it — so signing cannot open this item,
+ * and the disclosure must say so before any wallet prompt, not after it fails.
+ * The signed unlock remains the authority whenever the check could not tell.
  */
-fun signDisclosureGateLine(gateHeld: Boolean?): String? =
-    if (gateHeld == true) {
-        "This wallet already holds the token this item requires — checked read-only, with no signature."
-    } else {
-        null
-    }
+fun signDisclosureGateLine(gateHeld: Boolean?): String? = when (gateHeld) {
+    true -> "This wallet already holds the token this item requires — checked read-only, with no signature."
+    false -> "This wallet doesn't hold the token this item requires, so signing won't open it. " +
+        "Get the token first, or open it with a wallet that holds it."
+    null -> null
+}
+
+/** True when a proven not-held verdict means a signature prompt would be wasted motion. */
+fun signingWontOpen(gateHeld: Boolean?): Boolean = gateHeld == false
 
 /** Detail sheet, gate closed — always names what would open it. */
 fun gateRequirement(tokenName: String): String = "Requires the $tokenName token"

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.IconButton
@@ -102,6 +103,7 @@ import haven.mobile.core.domain.gateRequirementLine
 import haven.mobile.core.domain.havenChain
 import haven.mobile.core.domain.isCreatorVerifiable
 import haven.mobile.core.domain.signDisclosureGateLine
+import haven.mobile.core.domain.signingWontOpen
 import haven.mobile.core.domain.signDisclosureHeadline
 import haven.mobile.core.domain.UNAVAILABLE_AUTO_RETURN_MILLIS
 import haven.mobile.core.domain.unavailableReturnNotice
@@ -1567,7 +1569,11 @@ internal fun SignatureDisclosure(
         }
         Spacer(Modifier.height(HavenSpacing.lg))
         Text(
-            text = signDisclosureHeadline(firstTime),
+            text = if (signingWontOpen(gateHeld)) {
+                "Signing won't open this item"
+            } else {
+                signDisclosureHeadline(firstTime)
+            },
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.fillMaxWidth(),
@@ -1579,6 +1585,7 @@ internal fun SignatureDisclosure(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(),
         )
+        val wontOpen = signingWontOpen(gateHeld)
         signDisclosureGateLine(gateHeld)?.let { heldLine ->
             Spacer(Modifier.height(HavenSpacing.sm))
             Row(
@@ -1586,9 +1593,13 @@ internal fun SignatureDisclosure(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Default.Check,
+                    imageVector = if (wontOpen) Icons.Default.WarningAmber else Icons.Default.Check,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = if (wontOpen) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(HavenSpacing.sm))
@@ -1600,7 +1611,16 @@ internal fun SignatureDisclosure(
             }
         }
         Spacer(Modifier.height(HavenSpacing.md))
-        if (firstTime) {
+        if (wontOpen) {
+            Text(
+                text = "Don't sign for this one — a signature only proves a wallet holds " +
+                    "the token, and this wallet doesn't, so the key service would refuse it. " +
+                    "Get the token (or use a wallet that holds it), then open it again.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else if (firstTime) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(HavenSpacing.sm),
@@ -1652,22 +1672,24 @@ internal fun SignatureDisclosure(
             body = SIGN_DISCLOSURE_WHY_BODY,
         )
         Spacer(Modifier.height(HavenSpacing.lg))
-        Button(
-            onClick = {
-                if (firstTime) {
-                    context.getSharedPreferences(SIGN_PREFS, android.content.Context.MODE_PRIVATE)
-                        .edit()
-                        .putBoolean(KEY_SIGN_DISCLOSURE_SEEN, true)
-                        .apply()
-                    firstTime = false
-                }
-                onUnlock()
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(HavenSpacing.touchTarget),
-        ) {
-            Text("Sign to open")
+        if (!wontOpen) {
+            Button(
+                onClick = {
+                    if (firstTime) {
+                        context.getSharedPreferences(SIGN_PREFS, android.content.Context.MODE_PRIVATE)
+                            .edit()
+                            .putBoolean(KEY_SIGN_DISCLOSURE_SEEN, true)
+                            .apply()
+                        firstTime = false
+                    }
+                    onUnlock()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HavenSpacing.touchTarget),
+            ) {
+                Text("Sign to open")
+            }
         }
         if (onBuyToUnlock != null) {
             Spacer(Modifier.height(HavenSpacing.sm))

@@ -46,6 +46,20 @@ interface GateAccessChecker {
         gates: List<TokenGate>,
         chains: Set<HavenChain> = HavenChain.mainnets.toSet(),
     ): Set<String>
+
+    /**
+     * Per-gate verdicts, keyed by [gateKey]: `true` = proven held, `false` = proven
+     * not held (the balance read succeeded and fell short). A gate whose read failed
+     * is absent — unreadable is never presented as not-held. Callers can therefore
+     * warn *before* a signature that signing cannot open the item, without ever
+     * stranding a reader on a flaky RPC.
+     */
+    suspend fun verdicts(
+        walletAddress: String,
+        gates: List<TokenGate>,
+        chains: Set<HavenChain> = HavenChain.mainnets.toSet(),
+    ): Map<String, Boolean> =
+        satisfied(walletAddress, gates, chains).associateWith { true }
 }
 
 /** Stable identity for a gate: one chain, one contract. Thresholds vary per entity; the gate does not. */
@@ -92,14 +106,35 @@ internal class EvmGateAccessChecker @Inject constructor(
 
         if (byChain.isEmpty()) return emptySet()
 
+        return verdictsFor(walletAddress, gates, chains).filterValues { it }.keys
+    }
+
+    override suspend fun verdicts(
+        walletAddress: String,
+        gates: List<TokenGate>,
+        chains: Set<HavenChain>,
+    ): Map<String, Boolean> = verdictsFor(walletAddress, gates, chains)
+
+    private suspend fun verdictsFor(
+        walletAddress: String,
+        gates: List<TokenGate>,
+        chains: Set<HavenChain>,
+    ): Map<String, Boolean> {
+        if (gates.isEmpty()) return emptyMap()
+        val padded = padAddress(walletAddress) ?: return emptyMap()
+        val byChain = gates
+            .mapNotNull { gate -> gate.havenChain()?.let { chain -> chain to gate } }
+            .filter { (chain, _) -> chain in chains }
+            .groupBy({ it.first }, { it.second })
+        if (byChain.isEmpty()) return emptyMap()
         return coroutineScope {
             byChain
                 .map { (chain, chainGates) ->
                     async(Dispatchers.IO) {
-                        runCatching { readChain(chain, padded, chainGates) }.getOrDefault(emptySet())
+                        runCatching { readChain(chain, padded, chainGates) }.getOrDefault(emptyMap())
                     }
                 }
-                .fold(mutableSetOf<String>()) { acc, deferred -> acc.apply { addAll(deferred.await()) } }
+                .fold(mutableMapOf<String, Boolean>()) { acc, deferred -> acc.apply { putAll(deferred.await()) } }
         }
     }
 
@@ -107,7 +142,7 @@ internal class EvmGateAccessChecker @Inject constructor(
         chain: HavenChain,
         paddedAddress: String,
         gates: List<TokenGate>,
-    ): Set<String> {
+    ): Map<String, Boolean> {
         // De-duplicate by contract: two entities gating on the same token are one balance read. Keep
         // the lowest threshold per contract, since satisfying that is what makes any of them readable.
         val byContract = gates
@@ -171,14 +206,16 @@ internal class EvmGateAccessChecker @Inject constructor(
             }
         }
 
-        val satisfied = mutableSetOf<String>()
+        // A gate whose balance response arrived gets a verdict either way; a missing
+        // response stays absent (unknown) rather than a false "not held".
+        val verdicts = mutableMapOf<String, Boolean>()
         byContract.forEach { (contract, gate) ->
             val balance = balances[contract] ?: return@forEach
             val places = decimals[contract]
             val required = requiredUnits(gate.threshold, places, gate.tokenStandard)
-            if (balance >= required) satisfied += gateKey(chain, contract)
+            verdicts[gateKey(chain, contract)] = balance >= required
         }
-        return satisfied
+        return verdicts
     }
 
     /** JSON-RPC batches may come back out of order, so results are keyed by request id. */

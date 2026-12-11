@@ -97,8 +97,16 @@ class LibraryLabelsTest {
     @Test
     fun `a read-only held check is stated, an unknown one is not claimed`() {
         assertTrue(signDisclosureGateLine(gateHeld = true)?.contains("no signature") == true)
-        assertEquals(null, signDisclosureGateLine(gateHeld = false))
         assertEquals(null, signDisclosureGateLine(gateHeld = null))
+    }
+
+    @Test
+    fun `a proven not-held check says signing won't open it, before any prompt`() {
+        val line = signDisclosureGateLine(gateHeld = false)
+        assertTrue(line?.contains("signing won't open") == true, line)
+        assertTrue(signingWontOpen(gateHeld = false))
+        assertFalse(signingWontOpen(gateHeld = true))
+        assertFalse(signingWontOpen(gateHeld = null))
     }
 
     private fun item(
