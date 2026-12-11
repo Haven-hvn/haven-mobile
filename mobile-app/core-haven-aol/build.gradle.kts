@@ -13,7 +13,7 @@ val localProps = Properties().apply {
 
 android {
     namespace = "haven.mobile.core.haven.aol"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 26
