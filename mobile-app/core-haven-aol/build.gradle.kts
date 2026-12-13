@@ -59,8 +59,10 @@ dependencies {
     implementation(project(":core-crypto"))
     implementation("com.google.dagger:hilt-android:2.61")
     ksp("com.google.dagger:hilt-compiler:2.61")
-    implementation("io.github.haven-hvn:ic-agent:0.2.0")
-    implementation("io.github.haven-hvn:ic-kotlin:0.2.0")
+    // 0.3.0 vs 0.2.0 (tag diff audited): only the new ic-crypto-fee module changed;
+    // agent/candid/cbor/certification are byte-identical. Bump is version-only here.
+    implementation("io.github.haven-hvn:ic-agent:0.3.0")
+    implementation("io.github.haven-hvn:ic-kotlin:0.3.0")
     implementation(libs.kotlinx.coroutines)
     implementation(libs.okhttp)
     // Failures here are reported to the reader in plain language; the detail goes to the log.
