@@ -184,8 +184,9 @@ jobs:
             adb logcat -c
             adb shell am start -W -n haven.mobile/haven.mobile.app.LauncherActivity
             sleep 15
+            adb exec-out screencap -p > startup.png
             adb shell pidof haven.mobile > /dev/null || { echo "::error::startup-smoke: process haven.mobile is not running after launch"; exit 1; }
-            for i in $(seq 1 12); do focus=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 mCurrentFocus || true); echo "focus[$i]: $focus"; echo "$focus" | grep -q "haven.mobile.app.MainActivity" && break; sleep 5; [ "$i" = "12" ] && { echo "::error::startup-smoke: MainActivity never gained focus (last: $focus)"; exit 1; }; done
+            for i in $(seq 1 12); do focus=$({ adb shell dumpsys window 2>/dev/null; adb shell dumpsys activity activities 2>/dev/null; } | grep -E "mCurrentFocus|topResumedActivity|mResumedActivity" | head -n 5); echo "focus[$i]: $focus"; echo "$focus" | grep -q "haven.mobile.app.MainActivity" && break; sleep 5; [ "$i" = "12" ] && { echo "::error::startup-smoke: MainActivity never gained focus (last: $focus)"; exit 1; }; done
             adb shell "test ! -f /sdcard/Android/data/haven.mobile/files/haven_crash.log" || { echo "::error::startup-smoke: haven_crash.log exists after startup"; exit 1; }
             adb logcat -d | grep -q "Process: haven.mobile" && { adb logcat -d | grep -B2 -A25 "FATAL EXCEPTION" | head -n 60; echo "::error::startup-smoke: fatal exception for haven.mobile in logcat"; exit 1; } || true
             adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://haven-dapp.pinme.dev/watch?v=0x$(printf 'ab%.0s' $(seq 1 32))" > /dev/null
