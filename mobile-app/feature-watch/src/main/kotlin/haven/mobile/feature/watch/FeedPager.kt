@@ -1408,11 +1408,21 @@ private fun FeedDetailsSheet(
                     )
                 }
             } else {
-                Text(
-                    text = "Not unlocked yet",
-                    style = MaterialTheme.typography.bodyMedium,
+                // Locked premiere but the gate facts didn't resolve: never a bare
+                // dead-end label - one tap re-runs the check that fills the sheet in.
+                Column(
                     modifier = Modifier.padding(HavenSpacing.xl),
-                )
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Not unlocked yet",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(HavenSpacing.sm))
+                    OutlinedButton(onClick = { viewModel.retry(media) }) {
+                        Text("Try again")
+                    }
+                }
             }
         }
 

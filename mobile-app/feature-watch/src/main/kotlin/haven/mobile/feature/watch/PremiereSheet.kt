@@ -6,13 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
@@ -180,9 +184,17 @@ fun PremiereScreen(
     val chainLabel = pump.chain?.label ?: "its chain"
     val shareText = "Help reach $target to premiere \"${media.title}\" on OpenFileBot ($tokenLabel)"
 
+    // Centred when the content fits, scrollable from the top when it does not:
+    // this sheet embeds the full TradePanel, so on short screens (landscape,
+    // feed pages capped at 640dp, large fonts) a plain centred column would
+    // push the trade/check actions off-screen with no way to reach them.
+    // Same pattern as core-design's EmptyState.
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     Column(
-        modifier = modifier
-            .fillMaxSize()
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = maxHeight)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = HavenSpacing.xl, vertical = HavenSpacing.xxl),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -309,12 +321,17 @@ fun PremiereScreen(
             }
         }
     }
+    }
+}
+
+private fun copyText(context: Context, label: String, text: String, toast: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java)
+    clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
+    Toast.makeText(context, toast, Toast.LENGTH_SHORT).show()
 }
 
 private fun copyAddress(context: Context, address: String) {
-    val clipboard = context.getSystemService(ClipboardManager::class.java)
-    clipboard?.setPrimaryClip(ClipData.newPlainText("gate token", address))
-    Toast.makeText(context, "Token address copied", Toast.LENGTH_SHORT).show()
+    copyText(context, "gate token", address, "Token address copied")
 }
 
 private fun shareText(context: Context, text: String) {
@@ -325,6 +342,7 @@ private fun shareText(context: Context, text: String) {
     runCatching {
         context.startActivity(Intent.createChooser(send, "Share"))
     }.onFailure {
-        copyAddress(context, text)
+        // Fallback copies the share text itself - say so, not "address copied".
+        copyText(context, "share text", text, "Share text copied")
     }
 }
