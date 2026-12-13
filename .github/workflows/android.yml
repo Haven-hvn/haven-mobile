@@ -176,7 +176,11 @@ jobs:
           # separate `sh -c` invocations, so every step below is one self-contained
           # line — no cross-line variables, functions or loops. Activity names are
           # fully qualified: relative names resolve against the manifest namespace
-          # (haven.mobile.app), not the applicationId (haven.mobile).
+          # (haven.mobile.app), not the applicationId (haven.mobile). Deep-link
+          # delivery uses an explicit component (a bare VIEW for the https shape
+          # resolves to the default browser, Chrome, and races the asserts);
+          # filter resolution itself is asserted via resolve-activity on the
+          # haven scheme, which has no competing handler.
           script: |
             ls -R apk
             adb devices
@@ -189,8 +193,9 @@ jobs:
             for i in $(seq 1 12); do focus=$({ adb shell dumpsys window 2>/dev/null; adb shell dumpsys activity activities 2>/dev/null; } | grep -E "mCurrentFocus|topResumedActivity|mResumedActivity" | head -n 5); echo "focus[$i]: $focus"; echo "$focus" | grep -q "haven.mobile.app.MainActivity" && break; sleep 5; [ "$i" = "12" ] && { echo "::error::startup-smoke: MainActivity never gained focus (last: $focus)"; exit 1; }; done
             adb shell "test ! -f /sdcard/Android/data/haven.mobile/files/haven_crash.log" || { echo "::error::startup-smoke: haven_crash.log exists after startup"; exit 1; }
             adb logcat -d | grep -q "Process: haven.mobile" && { adb logcat -d | grep -B2 -A25 "FATAL EXCEPTION" | head -n 60; echo "::error::startup-smoke: fatal exception for haven.mobile in logcat"; exit 1; } || true
-            adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://haven-dapp.pinme.dev/watch?v=0x$(printf 'ab%.0s' $(seq 1 32))" > /dev/null
-            adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "haven://watch/0x$(printf 'ab%.0s' $(seq 1 32))" > /dev/null
+            adb shell cmd package resolve-activity --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "haven://watch/0x$(printf 'ab%.0s' $(seq 1 32))" | grep -q "haven.mobile.app.MainActivity" || { echo "::error::startup-smoke: haven://watch does not resolve to MainActivity"; exit 1; }
+            adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -n haven.mobile/haven.mobile.app.MainActivity -d "https://haven-dapp.pinme.dev/watch?v=0x$(printf 'ab%.0s' $(seq 1 32))" > /dev/null
+            adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -n haven.mobile/haven.mobile.app.MainActivity -d "haven://watch/0x$(printf 'ab%.0s' $(seq 1 32))" > /dev/null
             sleep 8
             adb shell pidof haven.mobile > /dev/null || { echo "::error::startup-smoke: process died after watch deep links"; exit 1; }
             adb shell "test ! -f /sdcard/Android/data/haven.mobile/files/haven_crash.log" || { echo "::error::startup-smoke: haven_crash.log exists after watch deep links"; exit 1; }
