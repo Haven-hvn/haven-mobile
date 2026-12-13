@@ -87,6 +87,21 @@ class PremiereSheetTest {
     }
 
     @Test
+    fun `sealed v4 premieres auto-recheck only once the canister has answered`() {
+        val sealed = GateMetadata.Sealed(version = 4, encryptedAesKey = "K", marketCapTarget = 12)
+        // No live cap reported yet: stays manual, so an offline reader is never
+        // bounced off the sheet onto a network error every interval.
+        assertFalse(item(encryptionMetadata = sealed).premiereGate()!!.autoRechecks())
+        val reached = item(encryptionMetadata = sealed)
+            .premiereGate(current = java.math.BigInteger.valueOf(3))!!
+        assertTrue(reached.autoRechecks())
+
+        val v4 = GateMetadata.V4(epochId = 1, marketCapTargetUsd = 5_000_000, wrappedKey = byteArrayOf(1), gateReference = "")
+        assertFalse(item(encryptionMetadata = v4).premiereGate()!!.autoRechecks())
+        assertTrue(PREMIERE_RECHECK_INTERVAL_MS > 0)
+    }
+
+    @Test
     fun `sealed v1 and v3 are not premieres`() {
         val v3 = GateMetadata.Sealed(version = 3, encryptedAesKey = "K", epoch = 670)
         assertNull(item(encryptionMetadata = v3).premiereGate())

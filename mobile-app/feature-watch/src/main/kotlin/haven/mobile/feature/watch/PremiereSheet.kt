@@ -76,6 +76,25 @@ data class PremiereGate(
 }
 
 /**
+ * How often the full-screen premiere sheet re-checks a collective (sealed v4)
+ * unlock on its own. The cap is moved by other readers pumping, so without
+ * this the only way to learn "it opened" is to tap Check again — for up to
+ * however long the pump takes.
+ */
+internal const val PREMIERE_RECHECK_INTERVAL_MS: Long = 30_000L
+
+/**
+ * Sealed v4 premieres unlock for everyone the moment the target hits, with no
+ * tap from this reader. Legacy V4 sheets never unlock in-app, so re-checking
+ * them would only burn canister calls — they stay manual. The live-cap
+ * requirement matters too: [current] is only present after an attempt actually
+ * reached the key service, so an offline reader is never bounced off this
+ * sheet onto a network error every interval — the manual Check again remains
+ * theirs to tap when they choose.
+ */
+internal fun PremiereGate.autoRechecks(): Boolean = unlockable && current != null
+
+/**
  * Sealed v4 targets are whole reserve units of the gate token's Bond curve — whole ETH for
  * the native-reserve tokens the canister supports. Legacy V4 shapes carried USD.
  */
@@ -227,6 +246,16 @@ fun PremiereScreen(
                 text = "Now at $progress",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (pump.autoRechecks()) {
+            Spacer(Modifier.height(HavenSpacing.xs))
+            Text(
+                text = "This page checks again on its own every ${PREMIERE_RECHECK_INTERVAL_MS / 1000} " +
+                    "seconds — when the target hits, the premiere opens here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
         }

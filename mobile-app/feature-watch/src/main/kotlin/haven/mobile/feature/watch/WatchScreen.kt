@@ -192,6 +192,18 @@ fun WatchScreen(
                 val enabledChains by viewModel.enabledChains.collectAsState()
 
                 if (pump != null) {
+                    // Collective unlocks land without any tap from this reader (the
+                    // crew pumps): re-check on a slow timer while the sheet is up,
+                    // so the premiere simply opens here when the target hits.
+                    // Cancels with the composition; legacy sheets never auto-check.
+                    if (pump.autoRechecks()) {
+                        LaunchedEffect(media.id) {
+                            while (true) {
+                                delay(PREMIERE_RECHECK_INTERVAL_MS)
+                                viewModel.recheckPremiere(media)
+                            }
+                        }
+                    }
                     PremiereScreen(
                         media = media,
                         pump = pump,
