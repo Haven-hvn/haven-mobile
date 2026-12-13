@@ -51,15 +51,20 @@ class NowPlayingRepository @Inject constructor() {
 /**
  * The bar shows on every route except the viewer itself, where the full player is already
  * visible and a second one would stack. Pure so it stays unit-testable without Robolectric.
+ *
+ * On the library route, the full-screen feed ([libraryFeedActive] = true) owns its own
+ * page player; when the reader switches Library to the grid/list Archive Shelf
+ * ([libraryFeedActive] = false), background playback returns to the mini bar just like
+ * on every other tab.
  */
-fun shouldShowMiniPlayer(track: NowPlayingTrack?, currentRoute: String?): Boolean {
+fun shouldShowMiniPlayer(
+    track: NowPlayingTrack?,
+    currentRoute: String?,
+    libraryFeedActive: Boolean = true,
+): Boolean {
     if (track == null) return false
     if (currentRoute?.startsWith(WATCH_ROUTE_PREFIX) == true) return false
-    // The full-screen feed (library route) owns its own page player — transport, scrubber
-    // and now-playing title all live on the settled page — so a second mini bar over it
-    // would duplicate the controls and invite a collapse/expand fight. The bar returns
-    // on every other tab, where background audio is the thing being steered.
-    if (currentRoute == FEED_ROUTE) return false
+    if (currentRoute == FEED_ROUTE && libraryFeedActive) return false
     return true
 }
 

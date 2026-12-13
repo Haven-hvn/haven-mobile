@@ -69,6 +69,16 @@ internal fun parseFeedMediaKinds(raw: String?): Set<MediaKind> =
         ?.takeIf { it.isNotEmpty() }
         ?: MediaKind.entries.toSet()
 
+/**
+ * Parses a stored library display mode. Missing or unknown values default to `"feed"`
+ * (the full-screen vertical pager); `"grid"` and `"list"` restore the Archive Shelf.
+ */
+internal fun parseLibraryDisplayMode(raw: String?): String = when (raw?.trim()?.lowercase()) {
+    "grid" -> "grid"
+    "list" -> "list"
+    else -> "feed"
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class SettingsRepositoryImpl @Inject constructor(
@@ -86,6 +96,7 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val ONLY_HELD_BASE = "feed.only_held"
         private const val HIDE_SEEN_BASE = "feed.hide_seen"
         private const val MEDIA_KINDS_BASE = "feed.media_kinds"
+        private const val LIBRARY_MODE_BASE = "library.display_mode"
         private const val ROOM_URL_BASE = "xmtp.room_url"
         private const val FOC_NETWORK_KEY = "foc.network"
         private const val FOC_NETWORK_CALIBRATION = "calibration"
@@ -148,6 +159,9 @@ class SettingsRepositoryImpl @Inject constructor(
     override val hideSeenInFeed: Flow<Boolean> =
         scopedFlow(HIDE_SEEN_BASE, false) { it.toBooleanStrictOrNull() }
 
+    override val libraryDisplayMode: Flow<String> =
+        scopedFlow(LIBRARY_MODE_BASE, "feed") { parseLibraryDisplayMode(it) }
+
     override val feedMediaKinds: Flow<Set<MediaKind>> =
         walletSession.address.flatMapLatest { address ->
             val lower = address?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
@@ -205,6 +219,9 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setOnlyHeldInFeed(enabled: Boolean) = write(ONLY_HELD_BASE, enabled.toString())
 
     override suspend fun setHideSeenInFeed(enabled: Boolean) = write(HIDE_SEEN_BASE, enabled.toString())
+
+    override suspend fun setLibraryDisplayMode(mode: String) =
+        write(LIBRARY_MODE_BASE, parseLibraryDisplayMode(mode))
 
     override suspend fun setFeedMediaKinds(kinds: Set<MediaKind>) =
         write(MEDIA_KINDS_BASE, kinds.joinToString(SEPARATOR) { it.name })

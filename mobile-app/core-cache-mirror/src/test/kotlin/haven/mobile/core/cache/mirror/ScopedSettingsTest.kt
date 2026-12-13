@@ -90,4 +90,16 @@ class ScopedSettingsTest {
         assertEquals(all, parseFeedMediaKinds(""))
         assertEquals(all, parseFeedMediaKinds("NOPE"))
     }
+
+    @Test
+    fun `library display mode parses grid and list and defaults to feed`() {
+        assertEquals("feed", parseLibraryDisplayMode(null))
+        assertEquals("feed", parseLibraryDisplayMode(""))
+        assertEquals("feed", parseLibraryDisplayMode("NOPE"))
+        assertEquals("feed", parseLibraryDisplayMode("feed"))
+        assertEquals("grid", parseLibraryDisplayMode("grid"))
+        assertEquals("grid", parseLibraryDisplayMode("GRID"))
+        assertEquals("list", parseLibraryDisplayMode("list"))
+        assertEquals("list", parseLibraryDisplayMode(" List "))
+    }
 }

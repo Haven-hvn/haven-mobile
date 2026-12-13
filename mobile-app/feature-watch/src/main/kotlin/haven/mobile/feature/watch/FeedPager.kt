@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
@@ -169,6 +170,9 @@ fun FeedPager(
     // the filters toggle rides the rail.
     onToggleFilters: () -> Unit = {},
     filtersHighlighted: Boolean = false,
+    // Switches from the full-screen feed pager into the Archive Shelf (grid/list browse
+    // + batch offline pack staging). Null hides the rail button.
+    onOpenShelf: (() -> Unit)? = null,
     viewModel: WatchViewModel = hiltViewModel(),
 ) {
     val watchState by viewModel.uiState.collectAsState()
@@ -350,6 +354,7 @@ fun FeedPager(
                 onOpenDetails = { detailsItem = it },
                 onToggleFilters = onToggleFilters,
                 filtersHighlighted = filtersHighlighted,
+                onOpenShelf = onOpenShelf,
                 followedOwners = followedOwners,
                 chromeVisible = chromeVisible,
                 onToggleChrome = onToggleChrome,
@@ -411,6 +416,7 @@ private fun FeedPage(
     onHideChrome: () -> Unit = {},
     onToggleFilters: () -> Unit = {},
     filtersHighlighted: Boolean = false,
+    onOpenShelf: (() -> Unit)? = null,
     followedOwners: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
@@ -645,6 +651,7 @@ private fun FeedPage(
                 onDetails = { onOpenDetails(item) },
                 onToggleFilters = onToggleFilters,
                 filtersHighlighted = filtersHighlighted,
+                onOpenShelf = onOpenShelf,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(bottom = navClearance),
@@ -895,6 +902,7 @@ private fun FeedRail(
     onDetails: () -> Unit,
     onToggleFilters: () -> Unit = {},
     filtersHighlighted: Boolean = false,
+    onOpenShelf: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier.padding(end = HavenSpacing.sm, bottom = HavenSpacing.lg),
@@ -938,6 +946,18 @@ private fun FeedRail(
                     tint = if (filtersHighlighted) MaterialTheme.colorScheme.primary else Color.White,
                     modifier = Modifier.size(22.dp),
                 )
+            }
+        }
+        if (onOpenShelf != null) {
+            RailItem(label = "Browse") {
+                RailIconButton(contentDescription = "Browse archive shelf", onClick = onOpenShelf) {
+                    Icon(
+                        imageVector = Icons.Default.GridView,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
     }

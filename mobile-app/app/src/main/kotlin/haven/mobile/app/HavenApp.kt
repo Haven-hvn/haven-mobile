@@ -80,8 +80,10 @@ fun HavenApp(
     // and non-feed states. Both survive navigation and rotation by design.
     var libraryChromeVisible by rememberSaveable { mutableStateOf(true) }
     var libraryChromeEffective by rememberSaveable { mutableStateOf(true) }
+    var libraryFeedMode by rememberSaveable { mutableStateOf(true) }
     val isLibraryRoute = currentRoute == AppRoute.Library.route()
-    val showBarInScaffold = showNavigationBar && !isLibraryRoute
+    val isFloatingLibraryFeed = isLibraryRoute && libraryFeedMode
+    val showBarInScaffold = showNavigationBar && !isFloatingLibraryFeed
 
     val identityViewModel: IdentityViewModel = hiltViewModel()
     val identityState by identityViewModel.uiState.collectAsState()
@@ -172,7 +174,7 @@ fun HavenApp(
         bottomBar = {
             Column {
                 val collapsed = nowPlayingTrack
-                if (collapsed != null && shouldShowMiniPlayer(collapsed, currentRoute)) {
+                if (collapsed != null && shouldShowMiniPlayer(collapsed, currentRoute, libraryFeedActive = libraryFeedMode)) {
                     MiniPlayerBar(
                         track = collapsed,
                         onExpand = {
@@ -218,6 +220,7 @@ fun HavenApp(
                 onLibraryChromeShow = { libraryChromeVisible = true },
                 onLibraryChromeHide = { libraryChromeVisible = false },
                 onLibraryChromeEffectiveChange = { libraryChromeEffective = it },
+                onLibraryFeedModeChange = { libraryFeedMode = it },
                 onConnected = {
                     // Connecting promotes the session: land on the library and drop onboarding
                     // from the back stack so system-back does not return to the gate.
@@ -231,7 +234,7 @@ fun HavenApp(
             // Floating sections bar for the library feed: overlaid on the media (the
             // Scaffold reserves no height for it on this route) and following the
             // feed's effective chrome visibility, animations included.
-            if (isLibraryRoute && showNavigationBar) {
+            if (isFloatingLibraryFeed && showNavigationBar) {
                 AnimatedVisibility(
                     visible = libraryChromeEffective,
                     modifier = Modifier

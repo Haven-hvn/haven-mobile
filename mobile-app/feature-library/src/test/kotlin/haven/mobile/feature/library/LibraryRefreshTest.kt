@@ -66,6 +66,7 @@ class LibraryRefreshTest {
             every { hideSeenInFeed } returns flowOf(true)
             every { feedMediaKinds } returns flowOf(MediaKind.entries.toSet())
             every { enabledChains } returns MutableStateFlow(emptySet())
+            every { libraryDisplayMode } returns flowOf("feed")
         }
         val follow = mockk<haven.mobile.core.cache.mirror.FollowStore> {
             every { followedOwners } returns flowOf(emptySet())

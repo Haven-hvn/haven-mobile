@@ -12,6 +12,7 @@ fun NavGraphBuilder.libraryRoute(
     onChromeShow: () -> Unit = {},
     onChromeHide: () -> Unit = {},
     onChromeEffectiveChange: (Boolean) -> Unit = {},
+    onFeedModeChange: (Boolean) -> Unit = {},
 ) {
     composable("library") {
         LibraryScreen(
@@ -21,6 +22,7 @@ fun NavGraphBuilder.libraryRoute(
             onChromeShow = onChromeShow,
             onChromeHide = onChromeHide,
             onChromeEffectiveChange = onChromeEffectiveChange,
+            onFeedModeChange = onFeedModeChange,
         )
     }
 }

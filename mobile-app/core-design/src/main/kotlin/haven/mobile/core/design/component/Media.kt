@@ -457,6 +457,68 @@ fun LockedMediaCard(
 }
 
 /**
+ * A locked list row, by construction: same strict type-only guarantee as [LockedMediaCard].
+ * The only data input is the media kind — no title, artwork, owner, size or date reaches
+ * this composable, so nothing can leak on screen, in accessibility semantics, or in a
+ * screenshot. When [onUnlockClick] is supplied, the trailing chest takes the reader to
+ * the trading surface that opens the gate.
+ */
+@Composable
+fun LockedMediaRow(
+    kind: MediaKind,
+    modifier: Modifier = Modifier,
+    onUnlockClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = HavenSpacing.rowHeight)
+            .semantics(mergeDescendants = onUnlockClick == null) {
+                contentDescription = "Locked ${kind.label()}"
+            }
+            .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            modifier = Modifier.size(HavenSpacing.glyph),
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(HavenSpacing.md))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = kind.label(),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(HavenSpacing.xxs))
+            Text(
+                text = "Locked",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onUnlockClick != null) {
+            Spacer(Modifier.width(HavenSpacing.sm))
+            UnlockButton(onClick = onUnlockClick)
+        }
+    }
+}
+
+/**
  * The one subtitle used everywhere: kind, runtime, size, age. Identical in the row and the card so a
  * reader switching layouts is not re-learning the screen.
  *

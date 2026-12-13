@@ -28,6 +28,12 @@ class NowPlayingTest {
     @Test
     fun `bar hides on the feed where the settled page owns the player`() {
         assertFalse(shouldShowMiniPlayer(track, "library"))
+        assertFalse(shouldShowMiniPlayer(track, "library", libraryFeedActive = true))
+    }
+
+    @Test
+    fun `bar shows on the library archive shelf while background audio plays`() {
+        assertTrue(shouldShowMiniPlayer(track, "library", libraryFeedActive = false))
     }
 
     @Test

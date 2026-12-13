@@ -45,6 +45,18 @@ interface SettingsRepository {
     val feedMediaKinds: Flow<Set<MediaKind>>
 
     /**
+     * How the library presents the catalogue (`"feed"`, `"grid"`, or `"list"`).
+     * Defaults to `"feed"` (the full-screen vertical pager); switching to `"grid"`
+     * or `"list"` opens the Archive Shelf for high-density browsing and batch
+     * offline pack staging, persisted per identity across restarts.
+     */
+    val libraryDisplayMode: Flow<String>
+        get() = kotlinx.coroutines.flow.flowOf("feed")
+
+    /** Stores the library display mode (`"feed"`, `"grid"`, or `"list"`). */
+    suspend fun setLibraryDisplayMode(mode: String) = Unit
+
+    /**
      * Which of Haven-AOL's chains to check for access.
      *
      * A reader's assets are spread across chains, and every chain in scope is a balance query per gate —

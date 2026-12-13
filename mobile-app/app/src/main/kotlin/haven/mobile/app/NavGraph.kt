@@ -36,6 +36,7 @@ fun AppNavGraph(
     onLibraryChromeShow: () -> Unit = {},
     onLibraryChromeHide: () -> Unit = {},
     onLibraryChromeEffectiveChange: (Boolean) -> Unit = {},
+    onLibraryFeedModeChange: (Boolean) -> Unit = {},
 ) {
     NavHost(
         navController = navController,
@@ -49,6 +50,7 @@ fun AppNavGraph(
             onChromeShow = onLibraryChromeShow,
             onChromeHide = onLibraryChromeHide,
             onChromeEffectiveChange = onLibraryChromeEffectiveChange,
+            onFeedModeChange = onLibraryFeedModeChange,
         )
         watchRoute(navController = navController)
         shoutboxRoute(navController = navController)

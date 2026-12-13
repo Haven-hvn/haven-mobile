@@ -1,5 +1,6 @@
 package haven.mobile.feature.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -103,15 +104,25 @@ fun LibraryScreen(
     onChromeShow: () -> Unit = {},
     onChromeHide: () -> Unit = {},
     onChromeEffectiveChange: (Boolean) -> Unit = {},
+    onFeedModeChange: (Boolean) -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
     identityViewModel: IdentityViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val displayMode by viewModel.displayMode.collectAsState()
+    val selecting by viewModel.selecting.collectAsState()
+    val selectedIds by viewModel.selectedIds.collectAsState()
+    val keyReadyIds by viewModel.keyReadyIds.collectAsState()
+    val batchPackState by viewModel.batchPackState.collectAsState()
     val walletAddress by viewModel.walletAddress.collectAsState()
     val enabledChains by viewModel.enabledChains.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
     var headerExpanded by rememberSaveable { mutableStateOf(false) }
     var tradeItem by remember { mutableStateOf<MediaItem?>(null) }
+
+    val isFeedMode = displayMode == LibraryDisplayMode.FEED
+    LaunchedEffect(isFeedMode) { onFeedModeChange(isFeedMode) }
+    BackHandler(enabled = selecting) { viewModel.clearSelection() }
     val filtersActive = (uiState as? LibraryUiState.Ready)?.let { state ->
         state.query.isNotBlank() || state.category != LibraryCategory.ALL ||
             state.offlineOnly || state.favouritesOnly || state.followingOnly
@@ -148,11 +159,12 @@ fun LibraryScreen(
     LaunchedEffect(effectiveChromeVisible) { onChromeEffectiveChange(effectiveChromeVisible) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // No top bar at all: the feed is pure media. This overlay column only
+        // No top bar at all in Feed mode: the feed is pure media. This overlay column only
         // ever holds transient surfaces — the sync status row, banners, and
         // the expanded filter header (each with its own background) — and
         // identity lives on the bottom bar's avatar tab. AnimatedVisibility
         // collapses it entirely so hiding chrome never resizes the pager.
+        if (isFeedMode) {
         AnimatedVisibility(
             visible = effectiveChromeVisible,
             modifier = Modifier
@@ -269,37 +281,64 @@ fun LibraryScreen(
                 }
             }
         }
+        }
 
         when (val state = uiState) {
-            LibraryUiState.Loading -> LibrarySkeleton(
-                modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
-            )
+            LibraryUiState.Loading -> if (!isFeedMode) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    HavenTopBar(title = "Library")
+                    LibrarySkeleton()
+                }
+            } else {
+                LibrarySkeleton(
+                    modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
+                )
+            }
 
-            LibraryUiState.Disconnected -> EmptyState(
-                icon = Icons.Default.LibraryAddCheck,
-                title = "No wallet connected",
-                body = "Connect a wallet to load the content it has access to.",
-                modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
-            )
+            LibraryUiState.Disconnected -> if (!isFeedMode) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    HavenTopBar(title = "Library")
+                    EmptyState(
+                        icon = Icons.Default.LibraryAddCheck,
+                        title = "No wallet connected",
+                        body = "Connect a wallet to load the content it has access to.",
+                    )
+                }
+            } else {
+                EmptyState(
+                    icon = Icons.Default.LibraryAddCheck,
+                    title = "No wallet connected",
+                    body = "Connect a wallet to load the content it has access to.",
+                    modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
+                )
+            }
 
-            is LibraryUiState.Error -> ErrorState(
-                title = "Couldn't open your library",
-                message = state.message,
-                modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
-                onRetry = { viewModel.retry() },
-            )
+            is LibraryUiState.Error -> if (!isFeedMode) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    HavenTopBar(title = "Library")
+                    ErrorState(
+                        title = "Couldn't open your library",
+                        message = state.message,
+                        onRetry = { viewModel.retry() },
+                    )
+                }
+            } else {
+                ErrorState(
+                    title = "Couldn't open your library",
+                    message = state.message,
+                    modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
+                    onRetry = { viewModel.retry() },
+                )
+            }
 
             is LibraryUiState.Ready -> {
-                // Refresh errors, the expanded filter header, and the hidden-items
-                // affordance live in the overlaid top chrome above — not in flow —
-                // so they never resize the feed. Background sync stays named in the
-                // top-bar subtitle.
-
-                // The full-screen paging feed (see FeedPager), drawing behind the
-                // overlaid top chrome and the shell's floating sections bar. Refresh
-                // is the top-bar button plus the silent background sync on
-                // entry/tab return; a vertical pager owns its own drag.
-                Box(modifier = Modifier.fillMaxSize()) {
+                val onTradeLocked: (MediaItem) -> Unit = { item ->
+                    if (item.lockedUnlockTarget() is LockedUnlockTarget.Launches) {
+                        navController.openTradingFor(item)
+                    } else {
+                        tradeItem = item
+                    }
+                }
                 // Empty because the holdings-only setting hid every locked row.
                 val holdingsEmpty = state.onlyHeld && state.query.isBlank() &&
                     !state.offlineOnly && !state.favouritesOnly && !state.followingOnly
@@ -307,101 +346,158 @@ fun LibraryScreen(
                 val typesEmpty = state.feedMediaKinds.size < MediaKind.entries.size &&
                     state.query.isBlank() && !state.offlineOnly && !state.favouritesOnly &&
                     !state.followingOnly && !holdingsEmpty
-                when {
-                    state.totalCount == 0 -> EmptyState(
-                        icon = Icons.Default.LibraryAddCheck,
-                        title = "Nothing published yet",
-                        body = "The feed is the whole public catalogue, newest first. " +
-                            "Nothing has been published to it yet — pull to refresh.",
-                        modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
-                    )
-
-                    state.items.isEmpty() -> EmptyState(
-                        icon = Icons.Default.SearchOff,
-                        title = "No matches",
-                        body = when {
-                            holdingsEmpty ->
-                                "Your wallet doesn't hold anything here yet, and locked items " +
-                                    "are hidden. Turn off \u201cShow only what I hold\u201d in Settings " +
-                                    "to browse the full feed. Access follows what you hold: " +
-                                    "hold a community's asset (Trade on a locked item) and its " +
-                                    "archive opens; pass it on and access ends \u2014 there is nothing " +
-                                    "to sign up for, and no fee to open what you already hold."
-                            state.followingOnly && state.query.isBlank() && !state.offlineOnly ->
-                                "Not following anyone yet. Open something and tap Follow " +
-                                    "there \u2014 that publisher's items collect here, on this device only."
-                            typesEmpty ->
-                                "Nothing here matches the media types shown in Settings. " +
-                                    "Enable more types there, or show all of them here."
-                            state.favouritesOnly && state.query.isBlank() && !state.offlineOnly ->
-                                "Nothing hearted yet. Tap the heart on anything in the feed " +
-                                    "and it is kept here, on this device only."
-                            state.offlineOnly && state.query.isBlank() ->
-                                "Nothing in ${state.category.label.lowercase()} is available offline yet. " +
-                                    "Open something once and it stays."
-                            state.query.isBlank() ->
-                                "Nothing in ${state.category.label.lowercase()} in this library."
-                            else ->
-                                "Nothing matches \u201c${state.query}\u201d in ${state.category.label.lowercase()}."
-                        },
-                        actionLabel = when {
-                            holdingsEmpty -> "Show everything"
-                            typesEmpty -> "Show all types"
-                            else -> "Clear filters"
-                        },
-                        modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
-                        onAction = {
-                            if (holdingsEmpty) {
-                                viewModel.showEverything()
-                            } else if (typesEmpty) {
-                                viewModel.showAllMediaTypes()
-                            } else {
-                                viewModel.setQuery("")
-                                viewModel.selectCategory(LibraryCategory.ALL)
-                                if (state.offlineOnly) viewModel.toggleOfflineOnly()
-                                if (state.favouritesOnly) viewModel.toggleFavouritesOnly()
-                                if (state.followingOnly) viewModel.toggleFollowingOnly()
-                            }
-                        },
-                    )
-
-                    else -> FeedPager(
-                        items = state.items,
-                        // The pager's snapshot refreshes when the filter signature
-                        // changes (or a refresh grows the catalogue); a seen item
-                        // leaving the filtered list mid-swipe must not move the page.
-                        snapshotKey = listOf(
-                            state.query,
-                            state.category.name,
-                            state.offlineOnly.toString(),
-                            state.favouritesOnly.toString(),
-                            state.followingOnly.toString(),
-                            state.showHidden.toString(),
-                            state.onlyHeld.toString(),
-                            state.hideSeen.toString(),
-                            // Identity is part of the signature: an unlocked snapshot
-                            // from the previous wallet must never render under the next.
-                            walletAddress.orEmpty(),
-                            state.feedMediaKinds.map { it.name }.sorted().joinToString(","),
-                        ).joinToString("|"),
-                        onTrade = { item ->
-                            if (item.lockedUnlockTarget() is LockedUnlockTarget.Launches) {
-                                navController.openTradingFor(item)
-                            } else {
-                                tradeItem = item
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        chromeVisible = effectiveChromeVisible,
-                        onToggleChrome = onChromeToggle,
-                        onShowChrome = onChromeShow,
-                        onHideChrome = onChromeHide,
-                        isRefreshing = state.isRefreshing,
-                        onRefreshRequest = { viewModel.refresh(userInitiated = true) },
-                        onToggleFilters = { headerExpanded = !headerExpanded },
-                        filtersHighlighted = headerExpanded || filtersActive,
-                    )
+                val emptyBody = when {
+                    holdingsEmpty ->
+                        "Your wallet doesn't hold anything here yet, and locked items " +
+                            "are hidden. Turn off \u201cShow only what I hold\u201d in Settings " +
+                            "to browse the full feed. Access follows what you hold: " +
+                            "hold a community's asset (Trade on a locked item) and its " +
+                            "archive opens; pass it on and access ends \u2014 there is nothing " +
+                            "to sign up for, and no fee to open what you already hold."
+                    state.followingOnly && state.query.isBlank() && !state.offlineOnly ->
+                        "Not following anyone yet. Open something and tap Follow " +
+                            "there \u2014 that publisher's items collect here, on this device only."
+                    typesEmpty ->
+                        "Nothing here matches the media types shown in Settings. " +
+                            "Enable more types there, or show all of them here."
+                    state.favouritesOnly && state.query.isBlank() && !state.offlineOnly ->
+                        "Nothing hearted yet. Tap the heart on anything in the feed " +
+                            "and it is kept here, on this device only."
+                    state.offlineOnly && state.query.isBlank() ->
+                        "Nothing in ${state.category.label.lowercase()} is available offline yet. " +
+                            "Open something once and it stays."
+                    state.query.isBlank() ->
+                        "Nothing in ${state.category.label.lowercase()} in this library."
+                    else ->
+                        "Nothing matches \u201c${state.query}\u201d in ${state.category.label.lowercase()}."
                 }
+                val emptyActionLabel = when {
+                    holdingsEmpty -> "Show everything"
+                    typesEmpty -> "Show all types"
+                    else -> "Clear filters"
+                }
+                val onEmptyAction: () -> Unit = {
+                    if (holdingsEmpty) {
+                        viewModel.showEverything()
+                    } else if (typesEmpty) {
+                        viewModel.showAllMediaTypes()
+                    } else {
+                        viewModel.setQuery("")
+                        viewModel.selectCategory(LibraryCategory.ALL)
+                        if (state.offlineOnly) viewModel.toggleOfflineOnly()
+                        if (state.favouritesOnly) viewModel.toggleFavouritesOnly()
+                        if (state.followingOnly) viewModel.toggleFollowingOnly()
+                    }
+                }
+
+                if (!isFeedMode) {
+                    LibraryShelfContent(
+                        state = state,
+                        displayMode = displayMode,
+                        walletAddress = walletAddress,
+                        selecting = selecting,
+                        selectedIds = selectedIds,
+                        keyReadyIds = keyReadyIds,
+                        batchPackState = batchPackState,
+                        reconnectBannerLabel = identityState.active
+                            ?.takeIf { !identityState.isLive }
+                            ?.displayLabel,
+                        reconnectWorking = identityState.working,
+                        onReconnect = { identityViewModel.reconnect() },
+                        unavailableMessage = unavailableNotice?.let { unavailableReturnMessage(it.title) },
+                        onShowHiddenFromNotice = {
+                            viewModel.showHiddenItems()
+                            viewModel.dismissUnavailableNotice()
+                        },
+                        onDismissUnavailable = { viewModel.dismissUnavailableNotice() },
+                        onDismissRefreshError = { viewModel.dismissRefreshError() },
+                        onQueryChange = viewModel::setQuery,
+                        onCategoryChange = viewModel::selectCategory,
+                        onToggleOffline = viewModel::toggleOfflineOnly,
+                        onToggleFavourites = viewModel::toggleFavouritesOnly,
+                        onToggleFollowing = viewModel::toggleFollowingOnly,
+                        onToggleShowHidden = viewModel::toggleShowHidden,
+                        onToggleLayout = viewModel::toggleShelfLayout,
+                        onSwitchToFeed = { viewModel.setDisplayMode(LibraryDisplayMode.FEED) },
+                        onRefresh = { viewModel.refresh(userInitiated = true) },
+                        onOpenItem = { item ->
+                            navController.navigate("watch/${item.id}") {
+                                launchSingleTop = true
+                            }
+                        },
+                        onTradeLocked = onTradeLocked,
+                        onToggleFavouriteItem = viewModel::toggleFavourite,
+                        onEnterSelection = viewModel::enterSelection,
+                        onToggleSelectItem = viewModel::toggleSelected,
+                        onSelectAllVisible = viewModel::toggleSelectAllVisible,
+                        onClearSelection = viewModel::clearSelection,
+                        onHideSelected = viewModel::hideSelected,
+                        onRequestOfflinePack = viewModel::requestOfflinePack,
+                        onConfirmOfflinePack = viewModel::confirmOfflinePack,
+                        onCancelOfflinePack = viewModel::cancelOfflinePack,
+                        onDismissBatchResult = viewModel::dismissBatchResult,
+                        onEmptyAction = onEmptyAction,
+                        emptyBody = emptyBody,
+                        emptyActionLabel = emptyActionLabel,
+                    )
+                } else {
+                    // Refresh errors, the expanded filter header, and the hidden-items
+                    // affordance live in the overlaid top chrome above — not in flow —
+                    // so they never resize the feed.
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        when {
+                            state.totalCount == 0 -> EmptyState(
+                                icon = Icons.Default.LibraryAddCheck,
+                                title = "Nothing published yet",
+                                body = "The feed is the whole public catalogue, newest first. " +
+                                    "Nothing has been published to it yet — pull to refresh.",
+                                actionLabel = "Browse shelf",
+                                onAction = { viewModel.openShelf() },
+                                modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
+                            )
+
+                            state.items.isEmpty() -> EmptyState(
+                                icon = Icons.Default.SearchOff,
+                                title = "No matches",
+                                body = emptyBody,
+                                actionLabel = emptyActionLabel,
+                                modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
+                                onAction = onEmptyAction,
+                            )
+
+                            else -> FeedPager(
+                                items = state.items,
+                                // The pager's snapshot refreshes when the filter signature
+                                // changes (or a refresh grows the catalogue); a seen item
+                                // leaving the filtered list mid-swipe must not move the page.
+                                snapshotKey = listOf(
+                                    state.query,
+                                    state.category.name,
+                                    state.offlineOnly.toString(),
+                                    state.favouritesOnly.toString(),
+                                    state.followingOnly.toString(),
+                                    state.showHidden.toString(),
+                                    state.onlyHeld.toString(),
+                                    state.hideSeen.toString(),
+                                    // Identity is part of the signature: an unlocked snapshot
+                                    // from the previous wallet must never render under the next.
+                                    walletAddress.orEmpty(),
+                                    state.feedMediaKinds.map { it.name }.sorted().joinToString(","),
+                                ).joinToString("|"),
+                                onTrade = onTradeLocked,
+                                modifier = Modifier.fillMaxSize(),
+                                chromeVisible = effectiveChromeVisible,
+                                onToggleChrome = onChromeToggle,
+                                onShowChrome = onChromeShow,
+                                onHideChrome = onChromeHide,
+                                isRefreshing = state.isRefreshing,
+                                onRefreshRequest = { viewModel.refresh(userInitiated = true) },
+                                onToggleFilters = { headerExpanded = !headerExpanded },
+                                filtersHighlighted = headerExpanded || filtersActive,
+                                onOpenShelf = { viewModel.openShelf() },
+                            )
+                        }
+                    }
                 }
                 tradeItem?.let { item ->
                     ModalBottomSheet(
@@ -497,7 +593,7 @@ private fun NavController.openTradingFor(item: MediaItem) {
  * carries its own count — the answer to "how much of this works on the train" without leaving.
  */
 @Composable
-private fun LibraryHeader(
+internal fun LibraryHeader(
     query: String,
     counts: Map<LibraryCategory, Int>,
     selected: LibraryCategory,
@@ -512,22 +608,25 @@ private fun LibraryHeader(
     followingOnly: Boolean,
     followingCount: Int,
     onToggleFollowing: () -> Unit,
-    onCollapse: () -> Unit,
+    onCollapse: (() -> Unit)?,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = HavenSpacing.gutter),
     ) {
-        // Collapse lives in the header itself: while searching, the keyboard
-        // covers the feed rail, so the rail's Filters toggle must not be the
-        // only way back out.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            TextButton(onClick = onCollapse) {
-                Text("Done")
+        // Collapse lives in the header itself when floating over the feed: while
+        // searching, the keyboard covers the feed rail, so the rail's Filters toggle
+        // must not be the only way back out. In the Archive Shelf the header is fixed
+        // above the scroll, so `onCollapse` is null and no Done row takes vertical space.
+        if (onCollapse != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onCollapse) {
+                    Text("Done")
+                }
             }
         }
         HavenSearchField(
@@ -649,7 +748,7 @@ private fun LibraryHeader(
  * then clears itself without another tap.
  */
 @Composable
-private fun UnavailableNotice(
+internal fun UnavailableNotice(
     message: String,
     onShowHidden: () -> Unit,
     onDismiss: () -> Unit,
@@ -693,7 +792,7 @@ private fun UnavailableNotice(
  * banner rather than an error state that throws the list away.
  */
 @Composable
-private fun RefreshErrorBanner(
+internal fun RefreshErrorBanner(
     message: String,
     onDismiss: () -> Unit,
 ) {

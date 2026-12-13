@@ -15,17 +15,36 @@ import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.WatchUnavailableNotice
 import haven.mobile.core.wallet.WalletSession
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** How Library presents the catalogue: full-screen vertical feed, 2-column grid, or dense rows. */
+enum class LibraryDisplayMode(val raw: String) {
+    FEED("feed"),
+    GRID("grid"),
+    LIST("list"),
+    ;
+
+    companion object {
+        fun fromRaw(raw: String?): LibraryDisplayMode = when (raw?.trim()?.lowercase()) {
+            "grid" -> GRID
+            "list" -> LIST
+            else -> FEED
+        }
+    }
+}
 
 /** Which kinds the grid is showing. `ALL` is a filter, not a special case. */
 enum class LibraryCategory(val label: String, val kind: MediaKind?) {
@@ -126,7 +145,7 @@ internal data class Filters(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class LibraryViewModel @Inject constructor(
+class LibraryViewModel(
     private val mediaRepository: MediaRepository,
     /** Exposed so the trade sheet can execute swaps through the connected wallet. */
     val walletSession: WalletSession,
@@ -135,7 +154,29 @@ class LibraryViewModel @Inject constructor(
     private val followStore: FollowStore,
     private val seenStore: SeenStore,
     private val settingsRepository: SettingsRepository,
+    private val offlinePackEngine: OfflinePackEngine? = null,
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        mediaRepository: MediaRepository,
+        walletSession: WalletSession,
+        hiddenItems: HiddenItemsStore,
+        favouritesStore: FavouritesStore,
+        followStore: FollowStore,
+        seenStore: SeenStore,
+        settingsRepository: SettingsRepository,
+        offlinePackEngine: OfflinePackEngine,
+    ) : this(
+        mediaRepository = mediaRepository,
+        walletSession = walletSession,
+        hiddenItems = hiddenItems,
+        favouritesStore = favouritesStore,
+        followStore = followStore,
+        seenStore = seenStore,
+        settingsRepository = settingsRepository,
+        offlinePackEngine = offlinePackEngine as OfflinePackEngine?,
+    )
 
     private val query = MutableStateFlow("")
     private val category = MutableStateFlow(LibraryCategory.ALL)
@@ -193,6 +234,29 @@ class LibraryViewModel @Inject constructor(
 
     /** Transient notice for a row automatically suppressed after a failed open. */
     val unavailableNotice: StateFlow<WatchUnavailableNotice?> = _unavailableNotice
+
+    /** Persisted view mode (full-screen feed vs grid/list Archive Shelf). */
+    val displayMode: StateFlow<LibraryDisplayMode> = settingsRepository.libraryDisplayMode
+        .map { LibraryDisplayMode.fromRaw(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LibraryDisplayMode.FEED)
+
+    private val _selecting = MutableStateFlow(false)
+    /** True while multi-select checkboxes and the Offline Pack bar are active in the shelf. */
+    val selecting: StateFlow<Boolean> = _selecting.asStateFlow()
+
+    private val _selectedIds = MutableStateFlow<Set<String>>(emptySet())
+    /** Checked item ids in the Archive Shelf (unlocked rows only; locked rows cannot be checked). */
+    val selectedIds: StateFlow<Set<String>> = _selectedIds.asStateFlow()
+
+    private val _keyReadyIds = MutableStateFlow<Set<String>>(emptySet())
+    /** Item ids whose decryption key or staged plaintext is already held on device. */
+    val keyReadyIds: StateFlow<Set<String>> = _keyReadyIds.asStateFlow()
+
+    private val _batchPackState = MutableStateFlow<BatchPackState>(BatchPackState.Idle)
+    /** Confirmation, live progress, and terminal report for a batch unlock / offline pack run. */
+    val batchPackState: StateFlow<BatchPackState> = _batchPackState.asStateFlow()
+
+    private var batchPackJob: Job? = null
 
     /**
      * Everything this wallet can read.
@@ -324,7 +388,17 @@ class LibraryViewModel @Inject constructor(
         // Arkiv page walk updates it in place. Silent — see refresh(userInitiated).
         viewModelScope.launch {
             walletSession.address.collect { address ->
+                clearSelection()
+                _keyReadyIds.value = emptySet()
                 if (address != null) refresh()
+            }
+        }
+        // Recompute held-key badges whenever the mirrored catalogue updates.
+        viewModelScope.launch {
+            mirror.collect { state ->
+                if (state is MirrorState.Ready) {
+                    refreshKeyReadiness(state.items)
+                }
             }
         }
     }
@@ -435,6 +509,164 @@ class LibraryViewModel @Inject constructor(
     fun retry() {
         fatalError.value = null
         refresh(userInitiated = true)
+    }
+
+    // ── Archive Shelf display modes & multi-select Offline Pack actions ─────────────
+
+    fun setDisplayMode(mode: LibraryDisplayMode) {
+        if (mode == LibraryDisplayMode.FEED) {
+            clearSelection()
+        } else {
+            (mirror.value as? MirrorState.Ready)?.items?.let { refreshKeyReadiness(it) }
+        }
+        viewModelScope.launch { settingsRepository.setLibraryDisplayMode(mode.raw) }
+    }
+
+    /** Opens the Archive Shelf in Grid mode (or keeps List if already on List). */
+    fun openShelf() {
+        val next = if (displayMode.value == LibraryDisplayMode.LIST) {
+            LibraryDisplayMode.LIST
+        } else {
+            LibraryDisplayMode.GRID
+        }
+        setDisplayMode(next)
+    }
+
+    /** Toggles between 2-column Grid and dense List inside the Archive Shelf. */
+    fun toggleShelfLayout() {
+        val next = if (displayMode.value == LibraryDisplayMode.LIST) {
+            LibraryDisplayMode.GRID
+        } else {
+            LibraryDisplayMode.LIST
+        }
+        setDisplayMode(next)
+    }
+
+    fun enterSelection(initialId: String? = null) {
+        _selecting.value = true
+        if (initialId != null) {
+            val eligible = (uiState.value as? LibraryUiState.Ready)?.items
+                ?.firstOrNull { it.id == initialId && !it.feedLocked }
+            if (eligible != null) {
+                _selectedIds.value = setOf(initialId)
+            }
+        }
+    }
+
+    fun clearSelection() {
+        _selecting.value = false
+        _selectedIds.value = emptySet()
+    }
+
+    fun toggleSelected(id: String) {
+        val item = (uiState.value as? LibraryUiState.Ready)?.items?.firstOrNull { it.id == id }
+        if (item != null && item.feedLocked) return
+        _selecting.value = true
+        _selectedIds.update { current ->
+            if (id in current) current - id else current + id
+        }
+    }
+
+    /** Selects all currently visible unlocked items, or clears the selection if all are selected. */
+    fun toggleSelectAllVisible() {
+        val visibleUnlocked = (uiState.value as? LibraryUiState.Ready)?.items
+            ?.filter { !it.feedLocked }
+            ?.map { it.id }
+            ?.toSet()
+            .orEmpty()
+        if (visibleUnlocked.isEmpty()) return
+        _selecting.value = true
+        _selectedIds.update { current ->
+            if (visibleUnlocked.all { it in current }) current - visibleUnlocked
+            else current + visibleUnlocked
+        }
+    }
+
+    /** Hides or unhides every checked item in one tap, then exits selection mode. */
+    fun hideSelected() {
+        val ready = uiState.value as? LibraryUiState.Ready ?: return
+        val targetIds = _selectedIds.value
+        if (targetIds.isEmpty()) return
+        val allCurrentlyHidden = targetIds.all { it in ready.hiddenIds }
+        val hide = !allCurrentlyHidden
+        clearSelection()
+        viewModelScope.launch {
+            targetIds.forEach { id -> hiddenItems.setHidden(id, hide) }
+        }
+    }
+
+    /**
+     * Prepares a batch [OfflinePackPlan] for the checked items, computing the exact
+     * wallet signature count before showing the confirmation dialog.
+     */
+    fun requestOfflinePack(intent: OfflinePackIntent) {
+        val engine = offlinePackEngine ?: return
+        val ready = uiState.value as? LibraryUiState.Ready ?: return
+        val checked = ready.items.filter { it.id in _selectedIds.value && !it.feedLocked }
+        if (checked.isEmpty()) return
+        viewModelScope.launch {
+            val keys = engine.resolveKeyReadyIds(checked)
+            val onDisk = engine.resolvePlayableOnDiskIds(checked)
+            val plan = OfflinePackPlanner.buildPlan(
+                intent = intent,
+                selectedItems = checked,
+                keyReadyIds = keys,
+                playableOnDiskIds = onDisk,
+            )
+            if (plan.isAlreadySatisfied) {
+                clearSelection()
+                _batchPackState.value = BatchPackState.Finished(
+                    intent = intent,
+                    succeeded = checked.size,
+                    failed = 0,
+                )
+                refreshKeyReadiness(ready.items)
+            } else {
+                _batchPackState.value = BatchPackState.Confirming(plan)
+            }
+        }
+    }
+
+    /** User approved the signature/download disclosure — execute the plan. */
+    fun confirmOfflinePack() {
+        val engine = offlinePackEngine ?: return
+        val confirming = _batchPackState.value as? BatchPackState.Confirming ?: return
+        clearSelection()
+        batchPackJob?.cancel()
+        batchPackJob = viewModelScope.launch {
+            _batchPackState.value = BatchPackState.Running(
+                intent = confirming.plan.intent,
+                phase = "Starting\u2026",
+                completed = 0,
+                total = confirming.plan.items.size,
+            )
+            val outcome = engine.execute(confirming.plan) { progress ->
+                _batchPackState.value = progress
+            }
+            _batchPackState.value = outcome
+            (mirror.value as? MirrorState.Ready)?.items?.let { refreshKeyReadiness(it) }
+        }
+    }
+
+    /** Cancels a pending confirmation or an in-flight batch pack run. */
+    fun cancelOfflinePack() {
+        batchPackJob?.cancel()
+        batchPackJob = null
+        _batchPackState.value = BatchPackState.Idle
+    }
+
+    fun dismissBatchResult() {
+        if (_batchPackState.value is BatchPackState.Finished) {
+            _batchPackState.value = BatchPackState.Idle
+        }
+    }
+
+    private fun refreshKeyReadiness(items: List<MediaItem>) {
+        val engine = offlinePackEngine ?: return
+        viewModelScope.launch {
+            _keyReadyIds.value = runCatching { engine.resolveKeyReadyIds(items) }
+                .getOrDefault(emptySet())
+        }
     }
 
     private companion object {

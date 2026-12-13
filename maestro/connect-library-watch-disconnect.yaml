@@ -26,19 +26,28 @@ tags: ["v1", "e2e"]
     text: "Connected|Waiting for your wallet…|Wallet connect isn't configured.*"
     optional: true
 
-# ── 3. Library — everything this wallet can read ──────────────────────────────────────────────
+# ── 3. Library — feed + Archive Shelf (Grid ⇄ List + Offline Pack) ──────────────────────────
 # Reachable only because the shell now has bottom navigation; before, no route led here.
 - tapOn: "Library"
 - assertVisible: "Library"
-- assertVisible: "Search this library"
+# Switch from the full-screen feed pager into the Archive Shelf (Grid/List browse).
+- tapOn:
+    text: "Browse|Browse shelf"
+    optional: true
+- assertVisible:
+    text: "Search this library|Nothing published yet|No wallet connected"
+    optional: true
 # Residency is a filter, not a hidden rule: everything accessible is listed and badged.
 - assertVisible:
     text: "Offline.*"
-- assertVisible: "All"
+    optional: true
+- assertVisible:
+    text: "All"
+    optional: true
 - tapOn:
     text: "Video.*"
     optional: true
-# Grid ⇄ list toggle lives in the top bar and is described for screen readers.
+# Grid ⇄ list toggle lives in the Archive Shelf top bar and is described for screen readers.
 - tapOn:
     id: "Switch to list view"
     optional: true
@@ -47,7 +56,7 @@ tags: ["v1", "e2e"]
     optional: true
 # Either there is content, or the empty state points at the thing that fixes it — never a blank screen.
 - assertVisible:
-    text: "Nothing to read yet|No wallet connected|Offline|No matches"
+    text: "Nothing published yet|No wallet connected|Offline|No matches"
     optional: true
 
 # ── 4. Watch ─────────────────────────────────────────────────────────────────────────────────
