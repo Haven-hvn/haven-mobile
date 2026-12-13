@@ -126,7 +126,6 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation("androidx.compose.material:material:1.7.3")
     // Icons.Default.{VideoLibrary, Groups, BugReport} in Routes.kt live in the extended set. The
     // compose convention plugin adds this for feature modules; :app uses the application convention,
     // so it needs the dependency explicitly.

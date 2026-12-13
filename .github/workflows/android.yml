@@ -131,13 +131,27 @@ jobs:
           path: haven-mobile/mobile-app/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      # Universal minified release APK. The x86_64 twin below is what startup-smoke
+      # boots; this universal twin is the primary GitHub-release asset (debug stays
+      # attached alongside it as a fallback while minified builds accumulate cycles).
+      - name: Build universal release APK
+        working-directory: haven-mobile/mobile-app
+        run: ./gradlew :app:assembleRelease -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }}
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: haven-mobile/mobile-app/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
       # Order is documented in RELEASING.md: signed tag is pushed first, then the
       # release is created, so by the time this step runs the release exists.
       - name: Upload to existing release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${GITHUB_REF_NAME}" haven-mobile/mobile-app/app/build/outputs/apk/debug/app-debug.apk --clobber --repo Haven-hvn/haven-mobile
+        run: gh release upload "${GITHUB_REF_NAME}" haven-mobile/mobile-app/app/build/outputs/apk/release/app-release.apk haven-mobile/mobile-app/app/build/outputs/apk/debug/app-debug.apk --clobber --repo Haven-hvn/haven-mobile
 
       # The x86_64 RELEASE (R8-minified) APK: this is the artifact startup-smoke
       # boots, so a shrink break fails CI instead of shipping. The universal

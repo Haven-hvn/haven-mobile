@@ -77,6 +77,12 @@
 # sealed unlock at runtime with UnsatisfiedLinkError.
 -keep class haven.mobile.core.haven.aol.vetkeys.VetKeysNative { *; }
 
+# ── Play Services presence probe ─────────────────────────────────────────────────────────────
+# ReownBootstrap detects optional Play Services via Class.forName("...GoogleApiAvailability")
+# (guarded — failure just skips wallet init). Keep the entry point so the probe keeps working
+# in minified builds instead of relying on R8's string-literal forName handling.
+-keep class com.google.android.gms.common.GoogleApiAvailability { *; }
+
 # ── Crash triage ─────────────────────────────────────────────────────────────────────────────
 # No third-party crash reporter in v1 (requirements §6), so line numbers are the only thing
 # standing between a user-reported stack trace and a fix.
