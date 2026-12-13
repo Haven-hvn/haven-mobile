@@ -494,6 +494,12 @@ private fun ConnectingStatus(viewModel: OnboardingViewModel) {
                 }
             }
         }
+        // Always available, pairing link or not: the approval wait can run up to
+        // two minutes, and a reader who closed the wallet prompt must be able
+        // to bail out immediately instead of watching a spinner expire.
+        TextButton(onClick = { viewModel.cancelConnect() }) {
+            Text("Cancel connecting")
+        }
     }
 }
 

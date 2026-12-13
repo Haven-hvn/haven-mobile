@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -93,6 +94,9 @@ class OnboardingViewModel @Inject constructor(
 
     private val _unlockStep = MutableStateFlow<UnlockStepState>(UnlockStepState.Unknown)
     val unlockStep: StateFlow<UnlockStepState> = _unlockStep.asStateFlow()
+
+    /** In-flight wallet connect, so the waiting screen can cancel the 120s approval poll. */
+    private var connectJob: Job? = null
 
     /** The newest held-epoch bucket awaiting its one signature; set by the check. */
     private var pendingUnlockItems: List<haven.mobile.core.domain.MediaItem> = emptyList()
@@ -216,7 +220,8 @@ class OnboardingViewModel @Inject constructor(
     }
 
     fun connect() {
-        viewModelScope.launch {
+        connectJob?.cancel()
+        connectJob = viewModelScope.launch {
             _uiState.value = OnboardingUiState.Connecting
             val result = walletSession.connect()
             val address = result.getOrNull()
@@ -230,7 +235,23 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Abandons an in-flight connect (the approval poll runs up to 120s). The session
+     * poll is delay-based, so cancelling the job stops it promptly; the screen
+     * returns to Idle instead of stranding a reader who closed the wallet prompt.
+     * A connect that already landed is untouched — the address collector owns that.
+     */
+    fun cancelConnect() {
+        connectJob?.cancel()
+        connectJob = null
+        if (_uiState.value is OnboardingUiState.Connecting) {
+            _uiState.value = OnboardingUiState.Idle
+        }
+    }
+
     fun disconnect() {
+        connectJob?.cancel()
+        connectJob = null
         viewModelScope.launch {
             walletSession.disconnect()
             _uiState.value = OnboardingUiState.Idle
