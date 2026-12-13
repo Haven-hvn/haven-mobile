@@ -222,6 +222,24 @@ fun SettingsScreen(
     }
     val clipboard = LocalClipboardManager.current
 
+    // The installed build's real identity (CI stamps versionCode/versionName from
+    // the release tag), read once — the footer used to hard-code "0.1.0".
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val appVersionLabel = remember {
+        runCatching {
+            val info = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            "OpenFileBot Mobile ${info.versionName} (${info.longVersionCode})"
+        }.getOrDefault("OpenFileBot Mobile")
+    }
+
     var pending by rememberSaveable { mutableStateOf(PendingAction.NONE) }
 
     // Slider positions are local while dragging so the thumb tracks the finger at 60fps; the
@@ -677,7 +695,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(HavenSpacing.md))
                 Text(
-                    text = "OpenFileBot Mobile 0.1.0",
+                    text = appVersionLabel,
                     style = HavenTheme.text.monoSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

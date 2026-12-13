@@ -165,8 +165,10 @@ fun WatchScreen(
 
             WatchUiState.NotFound -> ErrorState(
                 title = "This isn't in your library",
-                message = "It may have been removed by its community, or it belongs to a different " +
-                    "wallet than the one you have connected.",
+                message = "It may have been removed by its community, it belongs to a different " +
+                    "wallet than the one you have connected, or you're offline and it isn't on " +
+                    "this device yet.",
+                onRetry = { viewModel.reopen() },
             )
 
             is WatchUiState.Ready -> {

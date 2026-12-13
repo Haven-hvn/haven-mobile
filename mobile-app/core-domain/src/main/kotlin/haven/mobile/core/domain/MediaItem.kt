@@ -113,3 +113,64 @@ const val HAVEN_DAPP_ORIGIN: String = "https://haven-dapp.pinme.dev"
  * catalogue data — sharing leaks nothing the catalogue does not already say.
  */
 fun MediaItem.shareUrl(): String = "$HAVEN_DAPP_ORIGIN/watch?v=$id"
+
+/**
+ * The item id a watch link names, or null when [url] is not one.
+ *
+ * The receiving half of [shareUrl]: a link minted for the web dApp
+ * (`https://haven-dapp.pinme.dev/watch?v=<entityKey>`) — or the app's own
+ * `haven://watch` spelling of it — opened on a phone that holds Haven should
+ * land in the app's viewer, where the reader's gate access actually lives,
+ * not in a browser that can only show a locked page. Accepted shapes:
+ *
+ * - `https://haven-dapp.pinme.dev/watch?v=<id>` (extra query params and a
+ *   fragment are ignored, as is a path-segment id: `/watch/<id>`)
+ * - `haven://watch?v=<id>` and `haven://watch/<id>`
+ *
+ * The id must be a real Arkiv entity key — `0x` plus 64 hex chars, the same
+ * shape `ArkivClient.getMedia` insists on — returned lowercased with the
+ * prefix. Anything else (wrong host, wrong path, short or non-hex id) is
+ * null, so a lookalike link can never navigate the app somewhere unintended;
+ * a valid-shaped id that names nothing simply resolves to the watch screen's
+ * not-found state.
+ */
+fun watchItemIdFromUrl(url: String): String? {
+    val trimmed = url.trim().substringBefore('#')
+    val schemeSep = trimmed.indexOf("://")
+    if (schemeSep <= 0) return null
+    val scheme = trimmed.substring(0, schemeSep).lowercase()
+    val rest = trimmed.substring(schemeSep + 3)
+
+    val queryStart = rest.indexOf('?')
+    val authorityAndPath = if (queryStart >= 0) rest.substring(0, queryStart) else rest
+    val query = if (queryStart >= 0) rest.substring(queryStart + 1) else ""
+    val pathStart = authorityAndPath.indexOf('/')
+    val host = (if (pathStart >= 0) authorityAndPath.substring(0, pathStart) else authorityAndPath)
+        .substringBefore(':')
+        .lowercase()
+    val segments = if (pathStart >= 0) {
+        authorityAndPath.substring(pathStart).split('/').filter { it.isNotEmpty() }
+    } else {
+        emptyList()
+    }
+
+    val candidate = when {
+        scheme == "https" && host == "haven-dapp.pinme.dev" && segments.firstOrNull() == "watch" ->
+            segments.getOrNull(1) ?: queryParam(query, "v")
+        scheme == "haven" && host == "watch" ->
+            segments.firstOrNull() ?: queryParam(query, "v")
+        else -> return null
+    } ?: return null
+
+    val clean = candidate.trim().let {
+        if (it.startsWith("0x") || it.startsWith("0X")) it.substring(2) else it
+    }
+    if (clean.length != 64 || !clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+        return null
+    }
+    return "0x" + clean.lowercase()
+}
+
+/** The first `key=value` pair in an `&`-joined query string, or null when absent or valueless. */
+private fun queryParam(query: String, key: String): String? =
+    query.split('&').firstOrNull { it.startsWith("$key=") }?.substringAfter('=')

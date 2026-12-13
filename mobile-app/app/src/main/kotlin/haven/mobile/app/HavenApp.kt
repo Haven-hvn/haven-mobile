@@ -39,6 +39,7 @@ import haven.mobile.feature.identity.IdentityAvatar
 import haven.mobile.feature.identity.IdentityViewModel
 import haven.mobile.feature.watch.NowPlayingViewModel
 import haven.mobile.feature.watch.shouldShowMiniPlayer
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * App shell: the nav graph plus persistent bottom navigation.
@@ -56,6 +57,8 @@ import haven.mobile.feature.watch.shouldShowMiniPlayer
 @Composable
 fun HavenApp(
     navController: NavHostController,
+    pendingWatchItemId: StateFlow<String?>,
+    onConsumeWatchLink: () -> Unit,
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination: NavDestination? = backStackEntry?.destination
@@ -77,6 +80,24 @@ fun HavenApp(
 
     val identityViewModel: IdentityViewModel = hiltViewModel()
     val identityState by identityViewModel.uiState.collectAsState()
+
+    // A staged watch link (share link opened in the app) routes to the viewer —
+    // but only once an identity is active and the onboarding gate is behind us:
+    // a link tapped before any wallet exists stays pending across the connect
+    // flow, and navigating from the gate would be discarded by that flow's
+    // pop-to-library. `currentRoute` is a key so the effect re-fires when the
+    // gate pops and the library lands.
+    val pendingWatchId by pendingWatchItemId.collectAsState()
+    LaunchedEffect(pendingWatchId, identityState.active, currentRoute) {
+        val id = pendingWatchId ?: return@LaunchedEffect
+        if (identityState.active == null || currentRoute == AppRoute.Onboarding.route()) {
+            return@LaunchedEffect
+        }
+        onConsumeWatchLink()
+        navController.navigate(watchRouteFor(id)) {
+            launchSingleTop = true
+        }
+    }
     LaunchedEffect(identityState.active, identityState.identities) {
         // Last identity removed while inside the app: back to the gate.
         if (identityState.active == null && identityState.identities.isEmpty() &&

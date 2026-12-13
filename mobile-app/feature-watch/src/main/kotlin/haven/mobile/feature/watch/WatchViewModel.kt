@@ -350,6 +350,15 @@ class WatchViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
+    /**
+     * The item [open] is currently refreshing from Arkiv, if any. An item that
+     * is not in the mirror yet (a deep link cold-open, a catalogue entry this
+     * wallet has never paged) reads as `null` from [item] until that refresh
+     * lands — without this marker, [uiStateBase] would call that "not found"
+     * while the fetch that settles the question is still in flight.
+     */
+    private val refreshingItemId = MutableStateFlow<String?>(null)
+
     /** Local hearts for the connected wallet; stamped onto the item below. */
     private val favouriteIds: StateFlow<Set<String>> = favouritesStore.favouriteIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
@@ -424,8 +433,23 @@ class WatchViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), WatchUiState.Loading)
 
+    /**
+     * [uiStateBase] with the in-flight refresh folded in: while [open]'s
+     * single-item refresh has not settled, a missing mirror row is "opening",
+     * not "not found" (see [refreshingItemId]). Six flows exceed the typed
+     * `combine` overloads, hence the outer combine over the settled base.
+     */
+    private val uiStateWithRefresh: StateFlow<WatchUiState> =
+        combine(uiStateBase, refreshingItemId) { state, refreshing ->
+            if (state is WatchUiState.NotFound && refreshing != null && refreshing == itemId.value) {
+                WatchUiState.Loading
+            } else {
+                state
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), WatchUiState.Loading)
+
     val uiState: StateFlow<WatchUiState> =
-        combine(uiStateBase, attestation) { state, verdict ->
+        combine(uiStateWithRefresh, attestation) { state, verdict ->
             if (state is WatchUiState.Ready) state.copy(attestation = verdict) else state
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), WatchUiState.Loading)
 
@@ -466,7 +490,28 @@ class WatchViewModel @Inject constructor(
         _shuffleMode.value = restored.shuffleMode
         _playQueue.value = restored.playQueue
         playbackSession.attach(id, restored.shuffleMode, restored.playQueue)
-        viewModelScope.launch { mediaRepository.refreshItem(id) }
+        refreshingItemId.value = id
+        viewModelScope.launch {
+            try {
+                mediaRepository.refreshItem(id)
+            } finally {
+                // Only the refresh that still owns the open item clears the marker:
+                // a rapid A→B re-open has superseded an earlier refresh.
+                if (refreshingItemId.value == id) refreshingItemId.value = null
+            }
+        }
+    }
+
+    /**
+     * Re-run [open] for the item already open — the not-found screen's "Try
+     * again". [open]'s same-id guard would swallow the retry, so the id is
+     * cleared first; the refresh then runs again and, if the item reaches the
+     * mirror this time, the viewer replaces the error state.
+     */
+    fun reopen() {
+        val id = itemId.value ?: return
+        itemId.value = null
+        open(id)
     }
 
     /** Publish a queue/shuffle change to both the UI state flows and the session singleton. */

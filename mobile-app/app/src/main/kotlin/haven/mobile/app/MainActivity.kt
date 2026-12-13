@@ -11,7 +11,9 @@ import androidx.navigation.compose.rememberNavController
 import com.reown.appkit.client.AppKit
 import dagger.hilt.android.AndroidEntryPoint
 import haven.mobile.core.design.HavenTheme
+import haven.mobile.core.domain.watchItemIdFromUrl
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +24,14 @@ import androidx.compose.ui.unit.sp
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    /**
+     * A watch link (`/watch?v=<entityKey>` share links and `haven://watch`) waiting
+     * for the shell to route it. Staged here rather than navigating directly: at
+     * intent time there may be no NavController yet (cold start), and routing must
+     * wait until an identity is active anyway (see `HavenApp`). Consumed once.
+     */
+    private val pendingWatchItemId = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         try { StartupTracer.log(this, "MainActivity.onCreate start") } catch (_: Exception) {}
@@ -46,6 +56,8 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
                     HavenApp(
                         navController = navController,
+                        pendingWatchItemId = pendingWatchItemId,
+                        onConsumeWatchLink = { pendingWatchItemId.value = null },
                     )
                 }
             }
@@ -83,9 +95,18 @@ class MainActivity : ComponentActivity() {
         handleDeepLink(intent)
     }
 
-    /** WalletConnect return leg: `haven://connect?wc_ev=…`. */
+    /**
+     * Incoming links, by kind:
+     * - a watch link (dapp share link or `haven://watch`) stages its item id for
+     *   `HavenApp` to route to the viewer once an identity is active;
+     * - the WalletConnect return leg (`haven://connect?wc_ev=…`) goes to AppKit.
+     */
     private fun handleDeepLink(intent: Intent?) {
         val dataString = intent?.dataString ?: return
+        watchItemIdFromUrl(dataString)?.let { id ->
+            pendingWatchItemId.value = id
+            return
+        }
         if (!dataString.contains("wc_ev") && !dataString.contains("wc:")) return
         try {
             AppKit.handleDeepLink(dataString) { error ->

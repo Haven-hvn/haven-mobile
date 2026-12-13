@@ -73,6 +73,29 @@
                     android:host="connect"
                     android:scheme="haven" />
             </intent-filter>
+
+            <!--
+              Content links land in the viewer, where the reader's gate access
+              lives, instead of stranding the tap in a browser: the dapp share
+              links this app mints (`/watch?v=<entityKey>`, see MediaItem.shareUrl)
+              and the app's own `haven://watch` spelling. autoVerify stays false
+              (no assetlinks.json under our control on the dapp origin), so
+              Android offers the app in its link chooser rather than claiming
+              the URL outright. MainActivity parses the id (core-domain's
+              watchItemIdFromUrl) and HavenApp routes once an identity is active.
+            -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="haven-dapp.pinme.dev"
+                    android:pathPrefix="/watch"
+                    android:scheme="https" />
+                <data
+                    android:host="watch"
+                    android:scheme="haven" />
+            </intent-filter>
         </activity>
 
         <!--

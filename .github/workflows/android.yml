@@ -87,13 +87,28 @@ jobs:
           ./gradlew :uniswap-sdk:publishToMavenLocal :uniswap-sdk-flow:publishToMavenLocal -x test
           ls -R ~/.m2/repository/studio/zaha/uniswap
 
+      # APK identity: versionCode is the workflow run number (monotonic across
+      # main and tag runs alike); versionName follows the release tag scheme
+      # (v0.1.N-<sha> -> 0.1.N) and is a dev label off-tag. Passed to both APK
+      # builds below so the universal and x86_64 artifacts agree.
+      - name: Determine APK version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v0.1.* ]]; then
+            N=$(echo "${GITHUB_REF_NAME}" | sed -E 's/^v0\.1\.([0-9]+).*/\1/')
+            echo "name=0.1.${N}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=0.1.0-dev.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
       - name: Run unit tests
         working-directory: haven-mobile/mobile-app
         run: ./gradlew testDebugUnitTest --continue
 
       - name: Build debug APK
         working-directory: haven-mobile/mobile-app
-        run: ./gradlew :app:assembleDebug
+        run: ./gradlew :app:assembleDebug -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }}
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -115,7 +130,7 @@ jobs:
       # the APK output, so every step above has already taken the universal APK.
       - name: Build the x86_64 APK
         working-directory: haven-mobile/mobile-app
-        run: ./gradlew :app:assembleDebug -Pabi=x86_64 --stacktrace
+        run: ./gradlew :app:assembleDebug -Pabi=x86_64 -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }} --stacktrace
 
       - name: Upload the x86_64 APK artifact
         uses: actions/upload-artifact@v4

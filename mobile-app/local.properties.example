@@ -47,11 +47,10 @@ evm.rpc.optimism=
 evm.rpc.sepolia=
 
 # ── Notes ────────────────────────────────────────────────────────────────────────────────────
-# The two sibling Kotlin projects are consumed as Gradle composite builds, not artifacts, and are
-# resolved by path in settings.gradle.kts:
-#
-#   ../../foc-local-first-android/foc-cache   -> :foc-cache          (content cache, PDP, hedged fetch)
-#   ../../ic-kotlin                           -> dev.ic.kotlin:*     (Candid + agent transport)
-#
-# Both paths are relative to `mobile-app/`, so they must sit next to the repository that contains
-# it. Nothing in local.properties can override that.
+# The foc content cache and the IC transport are consumed as published Maven artifacts
+# (io.github.haven-hvn:foc-cache, io.github.haven-hvn:ic-kotlin), so a fresh clone needs no sibling
+# checkouts for them. The one mavenLocal prerequisite is the Uniswap v4 SDK used by the trade
+# surface: publish Haven-hvn/launch-kotlin-sdk to your local Maven repository first
+# (`./gradlew :uniswap-sdk:publishToMavenLocal :uniswap-sdk-flow:publishToMavenLocal` there).
+# CI does this automatically. The vetkeys native library likewise builds in CI; locally it is
+# produced by mobile-app/tools/build-vetkeys-android.sh (needs Rust + the Android NDK).

@@ -314,7 +314,7 @@ fun FavouriteButton(
     IconButton(
         onClick = onToggle,
         modifier = modifier
-            .size(40.dp)
+            .size(48.dp)
             .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large),
     ) {
         Icon(
@@ -338,7 +338,7 @@ fun ShareButton(
     IconButton(
         onClick = onClick,
         modifier = modifier
-            .size(40.dp)
+            .size(48.dp)
             .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large),
     ) {
         Icon(
@@ -364,7 +364,7 @@ fun UnlockButton(
     IconButton(
         onClick = onClick,
         modifier = modifier
-            .size(40.dp)
+            .size(48.dp)
             .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large),
     ) {
         Icon(

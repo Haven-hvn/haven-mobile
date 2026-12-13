@@ -967,7 +967,7 @@ private fun RailIconButton(
     IconButton(
         onClick = onClick,
         modifier = Modifier
-            .size(40.dp)
+            .size(48.dp)
             .background(Color.Black.copy(alpha = 0.32f), MaterialTheme.shapes.large)
             .semantics { this.contentDescription = contentDescription },
     ) {
