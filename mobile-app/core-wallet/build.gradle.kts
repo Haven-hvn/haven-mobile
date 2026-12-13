@@ -36,5 +36,5 @@ dependencies {
     implementation("com.reown:appkit")
     implementation("com.jakewharton.timber:timber:5.0.1")
 
-    testImplementation("org.json:json:20231013")
+    testImplementation("org.json:json:20260814")
 }

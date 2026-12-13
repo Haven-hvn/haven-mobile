@@ -47,6 +47,6 @@ dependencies {
     implementation("com.google.dagger:hilt-android:2.61")
     ksp("com.google.dagger:hilt-compiler:2.61")
     // Real org.json on the JVM test classpath: android.jar stubs throw RuntimeException("Stub!").
-    testImplementation("org.json:json:20231013")
+    testImplementation("org.json:json:20260814")
     testImplementation(libs.kotlinx.coroutines)
 }

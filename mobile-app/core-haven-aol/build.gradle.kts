@@ -65,5 +65,5 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines)
     testImplementation(libs.kotlinx.datetime)
     // Real org.json on the JVM test classpath: android.jar stubs throw RuntimeException("Stub!").
-    testImplementation("org.json:json:20231013")
+    testImplementation("org.json:json:20260814")
 }
