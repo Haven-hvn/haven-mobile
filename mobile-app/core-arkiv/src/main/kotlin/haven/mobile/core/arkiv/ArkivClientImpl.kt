@@ -382,13 +382,23 @@ class ArkivClientImpl @Inject constructor(
         }
     }
 
+    /**
+     * `BigInteger.longValueExact()` is API 31+; this is its minSdk-26 equivalent
+     * (throws [ArithmeticException] on overflow, same contract). bitLength <= 63
+     * fits a signed long exactly: positives up to 2^63-1, negatives down to -2^63.
+     */
+    private fun BigInteger.toLongExactCompat(): Long {
+        if (bitLength() > 63) throw ArithmeticException("BigInteger overflow: $this")
+        return toLong()
+    }
+
     /** Block heights and `i32` values: a JSON number, `0x` quantity, or decimal string. */
     private fun decodeRpcInt(value: Any?): Long? = when (value) {
         is Number -> value.toLong()
         is String -> {
             val clean = value.trim()
             runCatching {
-                if (clean.startsWith("0x", ignoreCase = true)) clean.substring(2).toBigInteger(16).longValueExact()
+                if (clean.startsWith("0x", ignoreCase = true)) clean.substring(2).toBigInteger(16).toLongExactCompat()
                 else clean.toLong()
             }.getOrNull()
         }
@@ -410,7 +420,7 @@ class ArkivClientImpl @Inject constructor(
             else -> null
         } ?: return null
         return try {
-            big.longValueExact()
+            big.toLongExactCompat()
         } catch (_: ArithmeticException) {
             big.toDouble()
         }

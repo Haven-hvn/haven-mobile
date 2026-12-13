@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application>
         <!--
@@ -12,10 +13,14 @@
           the app module's manifest; the type below has to agree with them or startForeground throws
           on API 34+.
         -->
+        <!-- exported must stay true (MediaSessionService contract: system/Auto/
+             media-button clients are external processes lint can't permission-gate).
+             tools:ignore records that judgement at the declaration. -->
         <service
             android:name=".HavenPlaybackService"
             android:exported="true"
-            android:foregroundServiceType="mediaPlayback">
+            android:foregroundServiceType="mediaPlayback"
+            tools:ignore="ExportedService">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>

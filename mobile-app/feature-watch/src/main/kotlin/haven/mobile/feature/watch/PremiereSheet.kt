@@ -162,8 +162,8 @@ private fun String.isAddressShaped(): Boolean {
 fun PremiereScreen(
     media: MediaItem,
     pump: PremiereGate,
-    onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
     /** Connected wallet; when null the sheet keeps share/copy and no trade panel renders. */
     wallet: haven.mobile.core.wallet.WalletSession? = null,
     walletAddress: String? = null,

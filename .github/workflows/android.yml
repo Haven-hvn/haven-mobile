@@ -106,10 +106,9 @@ jobs:
         working-directory: haven-mobile/mobile-app
         run: ./gradlew testDebugUnitTest --continue
 
-      # Discovery mode while the first cleanup lands: report is uploaded either
-      # way; flips to a hard gate once the tree is lint-clean.
+      # Hard gate on lint errors (NewApi & friends); warnings stay visible in
+      # the uploaded report. First run caught a real API-28 crash in Settings.
       - name: Android Lint
-        continue-on-error: true
         working-directory: haven-mobile/mobile-app
         run: ./gradlew lintDebug --continue
 

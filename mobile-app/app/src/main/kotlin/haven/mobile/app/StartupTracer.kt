@@ -1,5 +1,6 @@
 package haven.mobile.app
 
+import android.annotation.SuppressLint
 import android.content.Context
 import java.io.File
 import java.text.SimpleDateFormat
@@ -10,6 +11,10 @@ object StartupTracer {
     private const val FILE = "haven_startup.log"
     private const val MAX = 40000
 
+    // Deliberately android.util.Log, not Timber: this runs before Timber is
+    // planted on the earliest startup paths, and the file below is the channel
+    // that matters — logcat is a bonus.
+    @SuppressLint("LogNotTimber")
     fun log(ctx: Context?, step: String, extra: String? = null) {
         val msg = buildString {
             append(SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date()))

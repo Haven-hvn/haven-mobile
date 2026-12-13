@@ -888,13 +888,13 @@ private fun FeedMetaOverlay(
 @Composable
 private fun FeedRail(
     item: MediaItem,
+    modifier: Modifier = Modifier,
     onToggleFavourite: () -> Unit,
     onShare: () -> Unit,
     onComments: () -> Unit,
     onDetails: () -> Unit,
     onToggleFilters: () -> Unit = {},
     filtersHighlighted: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier.padding(end = HavenSpacing.sm, bottom = HavenSpacing.lg),

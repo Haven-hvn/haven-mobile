@@ -1,5 +1,6 @@
 package haven.mobile.app
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import android.widget.ScrollView
@@ -14,7 +15,13 @@ import android.util.TypedValue
 /**
  * Shown directly from the uncaught handler when the app dies before MainActivity can draw.
  * No Hilt, no Compose, no Reown — just a TextView so the trace is visible without adb.
+ *
+ * Literal strings are deliberate (lint SetTextI18n suppressed): this is a
+ * developer-facing diagnostics surface for a crashed process, in English by
+ * design — localizing it buys nothing and resources are one more thing that
+ * can be broken when this needs to render.
  */
+@SuppressLint("SetTextI18n")
 class CrashActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

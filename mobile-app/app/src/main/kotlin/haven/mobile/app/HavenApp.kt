@@ -151,7 +151,10 @@ fun HavenApp(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        // Literal permission string: the Manifest field is API 33+
+                        // (lint InlinedApi), and pending only fires under the
+                        // policy's SDK>=33 gate — see NotificationPermissionPolicy.
+                        notificationPermissionLauncher.launch("android.permission.POST_NOTIFICATIONS")
                     },
                 ) {
                     Text("Allow notifications")

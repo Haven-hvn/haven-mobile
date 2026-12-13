@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import android.content.Context
+import androidx.core.content.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import haven.mobile.core.wallet.WalletSession
 import javax.inject.Inject
@@ -51,7 +52,7 @@ class NowPlayingViewModel @Inject constructor(
                     Context.MODE_PRIVATE,
                 )
                 val granted = appContext.packageManager.checkPermission(
-                    android.Manifest.permission.POST_NOTIFICATIONS,
+                    POST_NOTIFICATIONS_PERMISSION,
                     appContext.packageName,
                 ) == android.content.pm.PackageManager.PERMISSION_GRANTED
                 if (
@@ -74,9 +75,7 @@ class NowPlayingViewModel @Inject constructor(
      */
     fun onNotificationPermissionOutcome() {
         appContext.getSharedPreferences(NOTIFICATION_PERMISSION_PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(NOTIFICATION_PERMISSION_ASKED_KEY, true)
-            .apply()
+            .edit { putBoolean(NOTIFICATION_PERMISSION_ASKED_KEY, true) }
         _notificationPermissionPending.value = false
     }
 

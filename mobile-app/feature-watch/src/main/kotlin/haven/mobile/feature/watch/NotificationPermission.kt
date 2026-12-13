@@ -25,6 +25,13 @@ object NotificationPermissionPolicy {
         sdkInt >= FIRST_SDK_WITH_PERMISSION && !granted && !askedBefore
 }
 
+/**
+ * `POST_NOTIFICATIONS` as a plain string. The `Manifest.permission` field is API 33
+ * (lint InlinedApi); the literal is safe to reference on any API level — and the
+ * policy only ever requests it on 33+ — while the field reference is what lint flags.
+ */
+internal const val POST_NOTIFICATIONS_PERMISSION = "android.permission.POST_NOTIFICATIONS"
+
 /** SharedPreferences file for the one-time ask (device-global, not per-wallet). */
 internal const val NOTIFICATION_PERMISSION_PREFS = "haven_notification_permission"
 

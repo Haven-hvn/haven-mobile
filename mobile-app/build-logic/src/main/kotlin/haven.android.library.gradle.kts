@@ -33,6 +33,13 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    lint {
+        // UseTomlInstead (68 hits): migrating every inline version to the catalog
+        // is its own mechanical pass, not a lint fix. The gate that matters is
+        // errors (NewApi etc.) — warnings stay visible in the CI report.
+        disable.add("UseTomlInstead")
+    }
 }
 
 dependencies {

@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,16 +62,16 @@ fun TradePanel(
     }
     var isBuy by remember { mutableStateOf(true) }
     var amountText by remember(tokenAddress, chain, initialBuyEth) { mutableStateOf(initialBuyEth ?: "") }
-    var slippageBps by remember { mutableStateOf(HavenTrade.DEFAULT_SLIPPAGE_BPS) }
+    var slippageBps by remember { mutableIntStateOf(HavenTrade.DEFAULT_SLIPPAGE_BPS) }
 
-    var tokenDecimals by remember(tokenAddress, chain) { mutableStateOf(18) }
+    var tokenDecimals by remember(tokenAddress, chain) { mutableIntStateOf(18) }
     var tokenSymbol by remember(tokenAddress, chain) { mutableStateOf("tokens") }
     var spendBalance by remember(tokenAddress, chain, isBuy) { mutableStateOf<java.math.BigInteger?>(null) }
     var quote by remember(tokenAddress, chain, isBuy, slippageBps) { mutableStateOf<HavenTrade.TradeQuote?>(null) }
     var quoting by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    var balanceTick by remember { mutableStateOf(0) }
+    var balanceTick by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(tokenAddress, chain) {
