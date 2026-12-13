@@ -42,17 +42,30 @@ android {
         buildConfigField("String", "HAVEN_AOL_IC_HOST", "\"${localProps.getProperty("haven.aol.icHost", "https://ic0.app")}\"")
     }
 
+    // Real release signing activates only when CI provides a keystore via env
+    // (HAVEN_KEYSTORE_PATH + passwords/alias — see RELEASING.md "Signing").
+    // Absent that, the debug fallback below keeps every build installable.
+    // Owner action is adding CI secrets; no code change needed then.
+    val releaseKeystorePath = System.getenv("HAVEN_KEYSTORE_PATH")
+    val useRealKeystore = !releaseKeystorePath.isNullOrBlank() && file(releaseKeystorePath).exists()
+
     buildTypes {
         release {
-            // R8-minified + resource-shrunk. CI builds the x86_64 release APK and
-            // startup-smoke boots it, so entry-point shrink breaks fail the build.
-            // Debug-signed for now: a real signing keystore is an owner-held secret
-            // (CI secrets), and debug signing keeps the artifact installable in the
-            // meantime. The shipped GitHub-release asset is still the universal
-            // debug APK until the minified build has green cycles + a device pass.
+            // R8-minified + resource-shrunk. startup-smoke boots the minified
+            // x86_64 twin, so entry-point shrink breaks fail CI. This variant is
+            // the primary GitHub-release asset (debug APK attached as fallback).
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (useRealKeystore) {
+                signingConfigs.create("releaseKeystore").apply {
+                    storeFile = file(releaseKeystorePath)
+                    storePassword = System.getenv("HAVEN_KEYSTORE_PASSWORD")
+                    keyAlias = System.getenv("HAVEN_KEY_ALIAS")
+                    keyPassword = System.getenv("HAVEN_KEY_PASSWORD")
+                }
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
