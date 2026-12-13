@@ -6,13 +6,17 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -58,10 +63,19 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    /** Optional quieter second action under the primary (e.g. "Browse shelf"). */
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
+    // Centred when the content fits, scrollable from the top when it does not
+    // (landscape, large fonts): a plain centred non-scrolling column would
+    // push the action button off-screen with no way to reach it.
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     Column(
-        modifier = modifier
-            .fillMaxSize()
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = maxHeight)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = HavenSpacing.xl, vertical = HavenSpacing.xxl),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -103,12 +117,23 @@ fun EmptyState(
                 Text(actionLabel)
             }
         }
+        if (secondaryActionLabel != null && onSecondaryAction != null) {
+            Spacer(Modifier.height(HavenSpacing.sm))
+            OutlinedButton(
+                onClick = onSecondaryAction,
+                modifier = Modifier.height(HavenSpacing.touchTarget),
+            ) {
+                Text(secondaryActionLabel)
+            }
+        }
+    }
     }
 }
 
 /**
- * Something failed. Shows the stable error code alongside the message — the codes are the
- * shared vocabulary between this screen, the Settings error log and a support conversation.
+ * Something failed. [code]/[details] exist for support-grade surfaces; reader-facing
+ * screens should omit them (codes live in Profile diagnostics — see REFACTOR_PLAN
+ * phase 6, "no leaked internals") and pass a human sentence as [message] instead.
  */
 @Composable
 fun ErrorState(
@@ -126,9 +151,12 @@ fun ErrorState(
     onSecondary: (() -> Unit)? = null,
     secondaryLabel: String? = null,
 ) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     Column(
-        modifier = modifier
-            .fillMaxSize()
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = maxHeight)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = HavenSpacing.xl, vertical = HavenSpacing.xxl),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -184,6 +212,7 @@ fun ErrorState(
                 }
             }
         }
+    }
     }
 }
 

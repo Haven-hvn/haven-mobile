@@ -1398,8 +1398,18 @@ internal fun Throwable.isOutOfCycles(): Boolean {
 
 /** Map a pipeline throwable onto a stable code the Settings event log can also show. */
 internal fun Throwable.toFailure(fallbackMessage: String): ContentState.Failed = when (this) {
-    is HavenError -> ContentState.Failed(code = code, message = message.ifBlank { fallbackMessage })
-    else -> ContentState.Failed(code = "INTERNAL", message = message ?: fallbackMessage)
+    is HavenError -> ContentState.Failed(
+        code = code,
+        message = message.ifBlank { fallbackMessage }
+            .ifBlank { "This item couldn't be opened. Please try again." },
+    )
+    // Unknown throwables deliberately do not leak their raw message (paths,
+    // URLs, library internals) onto the reader's error screen; the raw cause
+    // is already in the diagnostics log via logStage at the call sites.
+    else -> ContentState.Failed(
+        code = "INTERNAL",
+        message = fallbackMessage.ifBlank { "This item couldn't be opened. Please try again." },
+    )
 }
 
 /**

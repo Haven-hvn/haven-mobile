@@ -282,8 +282,6 @@ fun WatchScreen(
                             title = "Not unlocked yet",
                             message = "This premiere opens when its gate token's market cap " +
                                 "reaches ${content.required} ETH (now ${content.actual} ETH).",
-                            code = "MARKET_CAP_NOT_REACHED",
-                            details = null,
                             onRetry = { viewModel.retry(media) },
                         )
 
@@ -298,7 +296,6 @@ fun WatchScreen(
                                 }
                                 UnavailableAutoReturn(
                                     message = content.message,
-                                    code = content.code,
                                     onRetry = { viewModel.retry(media) },
                                     onReturnNow = {
                                         returnUnavailableToLibrary(navController, returnNotice)
@@ -328,8 +325,6 @@ fun WatchScreen(
                                 } else ErrorState(
                                     title = "Couldn't open this",
                                     message = content.message,
-                                    code = content.code,
-                                    details = diagnostics.joinToString("\n").takeIf { it.isNotEmpty() },
                                     onRetry = { viewModel.retry(media) },
                                     onSecondary = if (content.code == "WALLET_NOT_CONNECTED") {
                                         ({ viewModel.reconnectWallet(media) })
@@ -884,9 +879,7 @@ internal fun DocumentViewer(
     if (opened == null) {
         ErrorState(
             title = "Couldn't open this document",
-            message = document.exceptionOrNull()?.message
-                ?: "The file is not a readable PDF.",
-            code = "DOCUMENT_RENDER_FAILED",
+            message = "This document couldn't be opened as a PDF. It may be corrupt, or not a PDF at all.",
         )
         return
     }
@@ -1000,7 +993,7 @@ internal fun FileViewer(
                 }
                 "Saved to device"
             } else {
-                result.exceptionOrNull()?.message ?: "Save failed"
+                "Couldn't save this file. Try again, or choose a different location."
             }
         }
     }
@@ -1335,7 +1328,6 @@ private fun returnUnavailableToLibrary(
 @Composable
 private fun UnavailableAutoReturn(
     message: String,
-    code: String,
     onRetry: () -> Unit,
     onReturnNow: () -> Unit,
 ) {
@@ -1372,12 +1364,6 @@ private fun UnavailableAutoReturn(
         )
         Spacer(Modifier.height(HavenSpacing.md))
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(HavenSpacing.md))
-        Text(
-            text = code,
-            style = HavenTheme.text.monoSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(HavenSpacing.xl))
         Button(
             onClick = onReturnNow,

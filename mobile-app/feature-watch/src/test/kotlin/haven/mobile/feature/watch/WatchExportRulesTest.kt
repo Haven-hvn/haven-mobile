@@ -53,10 +53,16 @@ class WatchExportRulesTest {
     }
 
     @Test
-    fun `unknown throwables are reported as internal with their message`() {
-        val failure = IllegalStateException("player exploded").toFailure("fallback")
+    fun `unknown throwables are reported as internal with the caller's fallback, not their raw message`() {
+        val failure = IllegalStateException("player exploded at /data/user/0/secret").toFailure("fallback")
         assertEquals("INTERNAL", failure.code)
-        assertEquals("player exploded", failure.message)
+        assertEquals("fallback", failure.message)
+    }
+
+    @Test
+    fun `blank fallback yields the generic sentence, never raw text or blank`() {
+        val failure = IllegalStateException("player exploded").toFailure("")
+        assertEquals("This item couldn't be opened. Please try again.", failure.message)
     }
 
     @Test

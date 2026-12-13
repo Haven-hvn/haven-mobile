@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 sealed interface OnboardingUiState {
@@ -54,6 +55,14 @@ sealed interface UnlockStepState {
 
     val settled: Boolean get() = this is Ready || this is Skipped || this is None
 }
+
+/**
+ * Cap on the post-connect holdings check. Library re-runs the same refresh on
+ * entry and signs at settle time, so this check is purely an optimisation to
+ * make the first video play without a prompt — it must never be able to
+ * strand a just-connected user on the gate behind a slow network.
+ */
+internal const val UNLOCK_CHECK_TIMEOUT_MS: Long = 20_000L
 
 @HiltViewModel
 class OnboardingViewModel @Inject constructor(
@@ -135,7 +144,19 @@ class OnboardingViewModel @Inject constructor(
             // Refresh first so the verdict is this connect's balances, not a
             // stale mirror from a previous session. A failed refresh leaves
             // Library's settle-time auto-sign as the fallback: None, not blocked.
-            mediaRepository.refreshAccessible()
+            val refreshed = withTimeoutOrNull(UNLOCK_CHECK_TIMEOUT_MS) {
+                mediaRepository.refreshAccessible()
+            }
+            if (refreshed == null) {
+                // Too slow: settle unblocked (Library's settle-time sign is the
+                // fallback) instead of holding the user on the gate. Only
+                // overwrite a still-Checking state — a user who tapped
+                // "Continue to Library" has already settled as Skipped.
+                if (_unlockStep.value is UnlockStepState.Checking) {
+                    _unlockStep.value = UnlockStepState.None
+                }
+                return@launch
+            }
             val accessible = runCatching { mediaRepository.observeAccessible().first() }
                 .getOrDefault(emptyList())
             val candidates = accessible.filter { item ->
@@ -150,6 +171,7 @@ class OnboardingViewModel @Inject constructor(
             // One bucket only — the newest candidate's epoch. decryptAll turns
             // a bucket into exactly one signature; other epochs sign later at
             // Library settle, one prompt each, as today.
+            if (_unlockStep.value is UnlockStepState.Skipped) return@launch
             val newest = uncached.first()
             pendingUnlockItems = uncached.filter { epochBucketKey(it) == epochBucketKey(newest) }
             _unlockStep.value = UnlockStepState.NeedsUnlock(pendingUnlockItems.size)
