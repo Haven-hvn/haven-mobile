@@ -231,7 +231,7 @@ fun LibraryScreen(
         }
 
                 readyState?.refreshError?.let { message ->
-                    RefreshErrorBanner(message = message, onDismiss = { viewModel.dismissRefreshError() })
+                    RefreshErrorBanner(message = message, onDismiss = { viewModel.dismissRefreshError() }, onRetry = { viewModel.refresh(userInitiated = true) })
                 }
 
                 if (headerExpanded) {
@@ -302,6 +302,14 @@ fun LibraryScreen(
                         icon = Icons.Default.LibraryAddCheck,
                         title = "No wallet connected",
                         body = "Connect a wallet to load the content it has access to.",
+                        actionLabel = if (identityState.active != null) "Reconnect wallet" else "Connect wallet",
+                        onAction = {
+                            if (identityState.active != null) {
+                                identityViewModel.reconnect()
+                            } else {
+                                navController.navigate("onboarding") { launchSingleTop = true }
+                            }
+                        },
                     )
                 }
             } else {
@@ -309,6 +317,14 @@ fun LibraryScreen(
                     icon = Icons.Default.LibraryAddCheck,
                     title = "No wallet connected",
                     body = "Connect a wallet to load the content it has access to.",
+                    actionLabel = if (identityState.active != null) "Reconnect wallet" else "Connect wallet",
+                    onAction = {
+                        if (identityState.active != null) {
+                            identityViewModel.reconnect()
+                        } else {
+                            navController.navigate("onboarding") { launchSingleTop = true }
+                        }
+                    },
                     modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
                 )
             }
@@ -450,9 +466,11 @@ fun LibraryScreen(
                                 icon = Icons.Default.LibraryAddCheck,
                                 title = "Nothing published yet",
                                 body = "The feed is the whole public catalogue, newest first. " +
-                                    "Nothing has been published to it yet — pull to refresh.",
-                                actionLabel = "Browse shelf",
-                                onAction = { viewModel.openShelf() },
+                                    "Nothing is in it yet. Refresh to check again, or browse the shelf.",
+                                actionLabel = "Refresh",
+                                onAction = { viewModel.refresh(userInitiated = true) },
+                                secondaryActionLabel = "Browse shelf",
+                                onSecondaryAction = { viewModel.openShelf() },
                                 modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
                             )
 
@@ -795,6 +813,8 @@ internal fun UnavailableNotice(
 internal fun RefreshErrorBanner(
     message: String,
     onDismiss: () -> Unit,
+    /** Retry affordance: the banner names the recovery path, so it offers it. */
+    onRetry: (() -> Unit)? = null,
 ) {
     Surface(
         modifier = Modifier
@@ -815,12 +835,14 @@ internal fun RefreshErrorBanner(
                 )
                 Text(
                     text = message,
-                    style = HavenTheme.text.monoSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
-                    maxLines = 2,
                 )
             }
             Spacer(Modifier.width(HavenSpacing.sm))
+            if (onRetry != null) {
+                TextButton(onClick = onRetry) { Text("Retry") }
+            }
             IconButton(onClick = onDismiss, modifier = Modifier.size(HavenSpacing.touchTarget)) {
                 Icon(
                     imageVector = Icons.Default.Close,

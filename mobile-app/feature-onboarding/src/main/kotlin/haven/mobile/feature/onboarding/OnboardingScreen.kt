@@ -45,7 +45,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import haven.mobile.core.design.HavenSpacing
@@ -90,7 +90,6 @@ fun OnboardingScreen(
     val uiState by viewModel.uiState.collectAsState()
     val xmtpStep by viewModel.xmtpStep.collectAsState()
     val unlockStep by viewModel.unlockStep.collectAsState()
-    val diagnostics by viewModel.diagnostics.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
 
     // Navigate only once connected AND both optional steps are settled
@@ -106,7 +105,11 @@ fun OnboardingScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = HavenSpacing.xl),
-        verticalArrangement = Arrangement.Center,
+        // Top, not Center: in a scrollable column a Center arrangement can clip
+        // the top (hero/title) off-screen on small devices or large fonts,
+        // where the content only becomes reachable by scrolling up to a
+        // position that does not exist.
+        verticalArrangement = Arrangement.Top,
     ) {
         Spacer(Modifier.height(HavenSpacing.xxxl))
 
@@ -133,77 +136,39 @@ fun OnboardingScreen(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Spacer(Modifier.height(HavenSpacing.xl))
-
-        Assurance(
-            icon = Icons.Default.Fingerprint,
-            title = "A signature, not a payment",
-            body = "OpenFileBot asks your wallet to sign a message proving the address is yours. It costs " +
-                "nothing and moves nothing — like signing your name rather than writing a cheque.",
-        )
-        Assurance(
-            icon = Icons.Default.EnhancedEncryption,
-            title = "Only your device can open it",
-            body = "Content is decrypted here, on this phone. OpenFileBot has no server holding your key " +
-                "and no account holding your library.",
-        )
-        Assurance(
-            icon = Icons.Default.CloudOff,
-            title = "Works without a signal",
-            body = "Anything you have opened stays playable offline until you clear it.",
-        )
-
-        Spacer(Modifier.height(HavenSpacing.lg))
-
-        // The web's "what you are never asked for" list, which is the most effective thing on that
-        // page: every item is an absence a reader has learned to expect from an app like this.
-        Text(
-            text = "What OpenFileBot never asks for",
-            style = HavenTheme.text.overline,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(HavenSpacing.sm))
-        NEVER_ASKED_FOR.forEach { item ->
-            Row(
-                modifier = Modifier.padding(vertical = HavenSpacing.xxs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "—",
-                    style = HavenTheme.text.mono,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.width(HavenSpacing.sm))
-                Text(
-                    text = item,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        if (identityState.identities.isNotEmpty()) {
+            Spacer(Modifier.height(HavenSpacing.lg))
+            Text(
+                text = "Your identities on this device",
+                style = HavenTheme.text.overline,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(HavenSpacing.sm))
+            identityState.identities.forEach { identity ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { identityViewModel.switchTo(identity.address) }
+                        .padding(vertical = HavenSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IdentityAvatar(identity)
+                    Spacer(Modifier.width(HavenSpacing.md))
+                    Column {
+                        Text(
+                            text = identity.displayLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Tap to continue — nothing is cleared",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
-
-        Spacer(Modifier.height(HavenSpacing.lg))
-
-        Explain(
-            question = "What is a wallet, and do I need one?",
-            body = "A wallet is an app that holds a key and signs messages with it. That is all OpenFileBot " +
-                "needs it for — it never asks a wallet to spend anything. If you do not have one, the " +
-                "connect button lists the ones it works with and where to get them.",
-        )
-        Spacer(Modifier.height(HavenSpacing.sm))
-        Explain(
-            question = "Why does a community need me to hold something?",
-            body = "It is how membership works without anyone keeping a list of members. What you hold " +
-                "lives in your wallet, anyone can verify it, and no company can revoke it. Pass it on " +
-                "and you stop being a member, automatically.",
-        )
-
-        Spacer(Modifier.height(HavenSpacing.lg))
-        HorizontalDivider(
-            thickness = HavenSpacing.hairline,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
-        Spacer(Modifier.height(HavenSpacing.xl))
 
         // Status first, then the control — the control keeps the same position in every state so
         // a failed attempt does not move the button out from under the user's thumb.
@@ -222,17 +187,26 @@ fun OnboardingScreen(
                 MonoIdentifier(value = state.address, head = 10, tail = 8)
                 Spacer(Modifier.height(HavenSpacing.md))
                 when (val unlock = unlockStep) {
-                    UnlockStepState.Checking -> Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(vertical = HavenSpacing.sm),
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(HavenSpacing.md))
-                        Text(
-                            text = "Checking what your wallet already unlocks\u2026",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    UnlockStepState.Checking -> Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(vertical = HavenSpacing.sm),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(HavenSpacing.md))
+                            Text(
+                                text = "Checking what your wallet already unlocks\u2026",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        // Escape hatch: this check must never trap a
+                        // just-connected user on the gate. Library asks at
+                        // first open if skipped (or if the check times out).
+                        TextButton(onClick = { viewModel.skipUnlock() }) {
+                            Text("Continue anyway \u2014 unlock when a video opens")
+                        }
+                        Spacer(Modifier.height(HavenSpacing.md))
                     }
                     is UnlockStepState.NeedsUnlock, is UnlockStepState.Error -> Column {
                         Text(
@@ -328,6 +302,13 @@ fun OnboardingScreen(
                     }
                     Spacer(Modifier.height(HavenSpacing.md))
                 }
+                if (xmtpStep is XmtpStepState.Unknown) {
+                    // Stored-inbox check still running: it gates navigation
+                    // (see the settled check above) but must not be a trap.
+                    TextButton(onClick = { viewModel.skipXmtp() }) {
+                        Text("Skip for now \u2014 join later from the Agent tab")
+                    }
+                }
                 TextButton(onClick = { viewModel.disconnect() }) {
                     Text("Use a different wallet")
                 }
@@ -357,18 +338,15 @@ fun OnboardingScreen(
                     )
                 }
             } else {
-                OutlinedButton(
+                // Filled primary: this is the one action the gate exists for,
+                // and it should read as such at arm's length.
+                Button(
                     onClick = { viewModel.connect() },
                     enabled = uiState !is OnboardingUiState.Connecting,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .height(56.dp),
                     shape = RoundedCornerShape(30.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
                 ) {
                     Text(
                         text = if (uiState is OnboardingUiState.Connecting) "Connecting…" else "Connect wallet",
@@ -386,65 +364,77 @@ fun OnboardingScreen(
             }
         }
 
-        if (identityState.identities.isNotEmpty()) {
-            Spacer(Modifier.height(HavenSpacing.lg))
-            Text(
-                text = "Your identities on this device",
-                style = HavenTheme.text.overline,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(HavenSpacing.sm))
-            identityState.identities.forEach { identity ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { identityViewModel.switchTo(identity.address) }
-                        .padding(vertical = HavenSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IdentityAvatar(identity)
-                    Spacer(Modifier.width(HavenSpacing.md))
-                    Column {
-                        Text(
-                            text = identity.displayLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "Tap to continue — nothing is cleared",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+        Spacer(Modifier.height(HavenSpacing.lg))
+        HorizontalDivider(
+            thickness = HavenSpacing.hairline,
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+        Spacer(Modifier.height(HavenSpacing.xl))
+
+        Spacer(Modifier.height(HavenSpacing.xl))
+
+        Assurance(
+            icon = Icons.Default.Fingerprint,
+            title = "A signature, not a payment",
+            body = "OpenFileBot asks your wallet to sign a message proving the address is yours. It costs " +
+                "nothing and moves nothing — like signing your name rather than writing a cheque.",
+        )
+        Assurance(
+            icon = Icons.Default.EnhancedEncryption,
+            title = "Only your device can open it",
+            body = "Content is decrypted here, on this phone. OpenFileBot has no server holding your key " +
+                "and no account holding your library.",
+        )
+        Assurance(
+            icon = Icons.Default.CloudOff,
+            title = "Works without a signal",
+            body = "Anything you have opened stays playable offline until you clear it.",
+        )
+
+        Spacer(Modifier.height(HavenSpacing.lg))
+
+        // The web's "what you are never asked for" list, which is the most effective thing on that
+        // page: every item is an absence a reader has learned to expect from an app like this.
+        Text(
+            text = "What OpenFileBot never asks for",
+            style = HavenTheme.text.overline,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(HavenSpacing.sm))
+        NEVER_ASKED_FOR.forEach { item ->
+            Row(
+                modifier = Modifier.padding(vertical = HavenSpacing.xxs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "—",
+                    style = HavenTheme.text.mono,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(HavenSpacing.sm))
+                Text(
+                    text = item,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
-        if (uiState !is OnboardingUiState.Connected && diagnostics.isNotEmpty()) {
-            Spacer(Modifier.height(HavenSpacing.lg))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape = MaterialTheme.shapes.medium)
-                    .padding(HavenSpacing.md),
-            ) {
-                Column {
-                    Text(
-                        text = "Wallet diagnostics",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(HavenSpacing.xs))
-                    diagnostics.forEach { line ->
-                        Text(
-                            text = line,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                            color = if (line.startsWith("✗")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
+        Spacer(Modifier.height(HavenSpacing.lg))
+
+        Explain(
+            question = "What is a wallet, and do I need one?",
+            body = "A wallet is an app that holds a key and signs messages with it. That is all OpenFileBot " +
+                "needs it for — it never asks a wallet to spend anything. If you do not have one, the " +
+                "connect button lists the ones it works with and where to get them.",
+        )
+        Spacer(Modifier.height(HavenSpacing.sm))
+        Explain(
+            question = "Why does a community need me to hold something?",
+            body = "It is how membership works without anyone keeping a list of members. What you hold " +
+                "lives in your wallet, anyone can verify it, and no company can revoke it. Pass it on " +
+                "and you stop being a member, automatically.",
+        )
 
         Spacer(Modifier.height(HavenSpacing.xxxl))
     }
@@ -518,7 +508,7 @@ private fun OpenFileBotMark(modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     val ink = MaterialTheme.colorScheme.onSurface
     val halo = Color(0xFF53537D)
-    Canvas(modifier = modifier.size(150.dp)) {
+    Canvas(modifier = modifier.size(112.dp)) {
         val unit = size.width / 150f
         val headLeft = 27f * unit
         val headTop = 45f * unit

@@ -427,7 +427,7 @@ class LibraryViewModel(
             refreshing.value = false
             result.exceptionOrNull()?.let { throwable ->
                 // Soft failure: whatever is already mirrored stays on screen.
-                refreshError.value = throwable.message ?: "Refresh failed"
+                refreshError.value = friendlyRefreshError(throwable)
             }
         }
     }
@@ -738,6 +738,32 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
                 .thenBy { it.id },
         )
         .toList()
+}
+
+/**
+ * A refresh failure is not a failed screen (the mirror is still valid), and the
+ * reader-facing banner must not show raw exception text — endpoints, socket
+ * messages and stack-flavoured strings tell the user nothing they can act on.
+ * Map the cause chain to a short human sentence + the obvious next step;
+ * the raw cause stays in logs/diagnostics, not on the feed.
+ */
+internal fun friendlyRefreshError(throwable: Throwable): String {
+    val haystack = generateSequence(throwable) { it.cause }
+        .joinToString(" ") { listOfNotNull(it.javaClass.simpleName, it.message).joinToString(":") }
+        .lowercase()
+    return when {
+        "429" in haystack || "ratelimit" in haystack || "rate limit" in haystack ||
+            "too many requests" in haystack || "busy right now" in haystack ->
+            "The library index is busy right now. Your saved library is still here \u2014 pull to refresh in a moment."
+        "timeout" in haystack || "timed out" in haystack ->
+            "Checking timed out. You\u2019re still seeing what\u2019s saved on this device \u2014 pull to refresh when you have a better connection."
+        "unknownhost" in haystack || "unable to resolve" in haystack ||
+            "connect" in haystack || "socket" in haystack || "network" in haystack ||
+            "offline" in haystack || "unreachable" in haystack ->
+            "No connection just now. You\u2019re still seeing what\u2019s saved on this device \u2014 pull to refresh when you have signal."
+        else ->
+            "Couldn\u2019t check for new items just now. What\u2019s already on this device is still here \u2014 pull to refresh to try again."
+    }
 }
 
 internal fun countByCategory(items: List<MediaItem>): Map<LibraryCategory, Int> =

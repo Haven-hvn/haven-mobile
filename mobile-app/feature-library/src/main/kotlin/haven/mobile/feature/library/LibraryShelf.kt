@@ -232,7 +232,7 @@ internal fun LibraryShelfContent(
         }
 
         state.refreshError?.let { err ->
-            RefreshErrorBanner(message = err, onDismiss = onDismissRefreshError)
+            RefreshErrorBanner(message = err, onDismiss = onDismissRefreshError, onRetry = onRefresh)
         }
 
         BatchPackBanner(
@@ -284,7 +284,7 @@ internal fun LibraryShelfContent(
                     icon = Icons.Default.LibraryAddCheck,
                     title = "Nothing published yet",
                     body = "The archive is the whole public catalogue, newest first. " +
-                        "Nothing has been published to it yet \u2014 pull to refresh.",
+                        "Nothing has been published to it yet. Refresh to check again.",
                     actionLabel = "Refresh",
                     onAction = onRefresh,
                 )
