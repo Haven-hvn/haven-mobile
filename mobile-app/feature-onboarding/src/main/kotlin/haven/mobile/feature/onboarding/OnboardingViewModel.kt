@@ -101,6 +101,13 @@ class OnboardingViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             walletSession.address.collect { address ->
+                // One collector owns every address-driven transition (UI state,
+                // XMTP step, unlock check) so the three can never disagree
+                // about which wallet this screen is showing.
+                _uiState.update {
+                    if (address != null) OnboardingUiState.Connected(address)
+                    else OnboardingUiState.Idle
+                }
                 if (address == null) {
                     _xmtpStep.value = XmtpStepState.Unknown
                     _unlockStep.value = UnlockStepState.Unknown
@@ -204,24 +211,6 @@ class OnboardingViewModel @Inject constructor(
                 XmtpStepState.Ready
             } else {
                 XmtpStepState.Error("The room signature didn't complete. You can skip this and join later from the Agent tab.")
-            }
-        }
-    }
-
-    init {
-        observeWallet()
-    }
-
-    private fun observeWallet() {
-        viewModelScope.launch {
-            walletSession.address.collect { address ->
-                _uiState.update {
-                    if (address != null) {
-                        OnboardingUiState.Connected(address)
-                    } else {
-                        OnboardingUiState.Idle
-                    }
-                }
             }
         }
     }
