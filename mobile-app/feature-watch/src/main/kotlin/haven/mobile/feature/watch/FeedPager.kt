@@ -1286,8 +1286,14 @@ private fun FeedAudioStage(
 private fun FeedImageStage(item: MediaItem, file: File) {
     // Window width, not screen width: identical fullscreen, correct in split-screen.
     val targetWidthPx = LocalWindowInfo.current.containerSize.width
-    val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath, targetWidthPx) {
-        value = withContext(Dispatchers.Default) { decodeDownsampled(file, targetWidthPx) }
+    // Completed-but-null decode is a failure, not "still loading" (same pattern
+    // as WatchScreen's ImageViewer/PdfPage): spin only while actually decoding.
+    var decodeFailed by remember(file.absolutePath, targetWidthPx) { mutableStateOf(false) }
+    var retryTick by remember(file.absolutePath, targetWidthPx) { mutableIntStateOf(0) }
+    val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath, targetWidthPx, retryTick) {
+        val decoded = withContext(Dispatchers.Default) { decodeDownsampled(file, targetWidthPx) }
+        decodeFailed = decoded == null
+        value = decoded
     }
     Box(
         modifier = Modifier
@@ -1296,7 +1302,23 @@ private fun FeedImageStage(item: MediaItem, file: File) {
         contentAlignment = Alignment.Center,
     ) {
         val decoded = bitmap
-        if (decoded == null) {
+        if (decoded == null && decodeFailed) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "Couldn't display this image",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = {
+                        decodeFailed = false
+                        retryTick++
+                    },
+                ) {
+                    Text("Try again")
+                }
+            }
+        } else if (decoded == null) {
             CircularProgressIndicator(modifier = Modifier.size(20.dp))
         } else {
             Image(
@@ -1318,7 +1340,8 @@ private fun FeedDocumentStage(file: File) {
         (windowWidthPx - with(density) { (HavenSpacing.gutter * 2).roundToPx() })
             .coerceAtLeast(320)
     }
-    val document = remember(file.absolutePath) { PdfDocument.open(file) }
+    var openTick by remember(file.absolutePath) { mutableIntStateOf(0) }
+    val document = remember(file.absolutePath, openTick) { PdfDocument.open(file) }
     DisposableEffect(document) {
         onDispose { document.getOrNull()?.close() }
     }
@@ -1330,19 +1353,58 @@ private fun FeedDocumentStage(file: File) {
         contentAlignment = Alignment.TopCenter,
     ) {
         if (opened == null) {
+            // open() is synchronous: null here is a determinate failure, not a
+            // wait - say so and offer the re-open instead of spinning forever.
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Couldn't open this document",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { openTick++ }) {
+                        Text("Try again")
+                    }
+                }
             }
         } else {
+            var renderFailed by remember(file.absolutePath, pageWidthPx) { mutableStateOf(false) }
+            var renderTick by remember(file.absolutePath, pageWidthPx) { mutableIntStateOf(0) }
             val page by produceState<Bitmap?>(
                 initialValue = null,
                 file.absolutePath,
                 pageWidthPx,
+                renderTick,
             ) {
-                value = withContext(Dispatchers.Default) { opened.renderPage(0, pageWidthPx) }
+                val rendered = withContext(Dispatchers.Default) { opened.renderPage(0, pageWidthPx) }
+                renderFailed = rendered == null
+                value = rendered
             }
             val rendered = page
-            if (rendered == null) {
+            if (rendered == null && renderFailed) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f / 1.414f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Couldn't preview this document",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = {
+                                renderFailed = false
+                                renderTick++
+                            },
+                        ) {
+                            Text("Try again")
+                        }
+                    }
+                }
+            } else if (rendered == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

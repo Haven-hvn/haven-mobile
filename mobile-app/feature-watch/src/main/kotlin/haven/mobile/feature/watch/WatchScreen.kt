@@ -790,8 +790,15 @@ private fun ImageViewer(
     // Window width, not screen width: identical fullscreen, correct in split-screen.
     val targetWidthPx = LocalWindowInfo.current.containerSize.width
 
-    val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath, targetWidthPx) {
-        value = withContext(Dispatchers.Default) { decodeDownsampled(file, targetWidthPx) }
+    // decodeDownsampled returns null for both "not done" and "failed" - without
+    // a separate flag a corrupt/unsupported image spins forever. Same pattern
+    // as PdfPage: only a completed-but-null attempt counts as failed.
+    var decodeFailed by remember(file.absolutePath, targetWidthPx) { mutableStateOf(false) }
+    var retryTick by remember(file.absolutePath, targetWidthPx) { mutableIntStateOf(0) }
+    val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath, targetWidthPx, retryTick) {
+        val decoded = withContext(Dispatchers.Default) { decodeDownsampled(file, targetWidthPx) }
+        decodeFailed = decoded == null
+        value = decoded
     }
 
     Column(
@@ -807,7 +814,30 @@ private fun ImageViewer(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             val decoded = bitmap
-            if (decoded == null) {
+            if (decoded == null && decodeFailed) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(4f / 3f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Couldn't display this image",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = {
+                                decodeFailed = false
+                                retryTick++
+                            },
+                        ) {
+                            Text("Try again")
+                        }
+                    }
+                }
+            } else if (decoded == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1123,7 +1153,8 @@ internal fun FileViewer(
         if (!exportable) {
             Spacer(Modifier.height(HavenSpacing.md))
             Text(
-                text = "Export is blocked: this item's content check did not hold (FR-FILE-4).",
+                text = "This file can't be saved to your device — its content check didn't pass " +
+                    "in OpenFileBot, so it stays protected inside the app.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -1133,7 +1164,7 @@ internal fun FileViewer(
             Spacer(Modifier.height(HavenSpacing.md))
             Text(
                 text = message,
-                style = HavenTheme.text.monoSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
