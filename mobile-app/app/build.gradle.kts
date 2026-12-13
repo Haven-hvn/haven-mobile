@@ -29,7 +29,7 @@ android {
     defaultConfig {
         applicationId = "haven.mobile"
         minSdk = 26
-        targetSdk = 34
+        // targetSdk comes from the haven.android.application convention (36).
         // CI passes `-PversionCode=<run_number>` and a tag-derived `-PversionName`
         // (see .github/workflows/android.yml) so release APKs carry their release
         // identity instead of a hard-coded 1 / 0.1.0; local builds keep the defaults.

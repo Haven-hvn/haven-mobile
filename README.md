@@ -40,7 +40,7 @@ backed up off it.
 ## Build
 
 Requirements: JDK 17 and the Android SDK (compileSdk 37; minSdk 26,
-targetSdk 34).
+targetSdk 36).
 
 ```bash
 cp mobile-app/local.properties.example mobile-app/local.properties
