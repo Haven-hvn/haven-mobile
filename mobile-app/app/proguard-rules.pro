@@ -1,9 +1,11 @@
 # Haven Mobile — R8/ProGuard rules
 #
-# `isMinifyEnabled` is false for now, but this file is referenced by the release build type in
-# both app/build.gradle.kts and the haven.android.application convention plugin, so it has to
-# exist or the release variant fails to configure. The rules below are what shrinking will need
-# the day it is switched on, written now while the reasons are fresh.
+# Minification is ON for the release build type (debug builds stay unminified for
+# stack-trace fidelity). The rules below were written while the reasons were fresh;
+# the CI startup-smoke job boots the minified x86_64 release APK, which is the
+# regression gate for the entry-point paths. Reflection-heavy library surfaces the
+# smoke cannot reach (live wallet signing, XMTP inbox sync) are kept broad on
+# purpose — shrink the app's own code and resources, not their contracts.
 
 # ── Kotlin / coroutines ──────────────────────────────────────────────────────────────────────
 -dontwarn kotlinx.coroutines.**
@@ -19,9 +21,10 @@
 }
 
 # ── Room ─────────────────────────────────────────────────────────────────────────────────────
-# Entities and DAOs are referenced by generated code and by name in queries.
--keep class haven.mobile.core.cache.mirror.MediaMirrorEntity { *; }
--keep interface haven.mobile.core.cache.mirror.MediaDao { *; }
+# Entities and DAOs are referenced by generated code and by name in queries. The whole mirror
+# package is kept: Room resolves HavenMirrorDatabase_Impl reflectively from the database class
+# name at builder time, and a renamed/absent impl is a startup crash R8 cannot see.
+-keep class haven.mobile.core.cache.mirror.** { *; }
 -dontwarn androidx.room.paging.**
 
 # ── Hilt / Dagger ────────────────────────────────────────────────────────────────────────────
@@ -43,6 +46,16 @@
 -keepclassmembers class * {
     @com.squareup.moshi.Json <fields>;
 }
+
+# ── XMTP / WalletConnect legacy packages ───────────────────────────────────────────────────
+# XMTP's client crosses JNI into MLS and builds protobuf payloads by reflection; WalletConnect's
+# pre-Reown package name still appears in relay code paths. Broad keeps: these are library
+# surfaces the emulator smoke cannot fully exercise (no wallet, no live inbox), so shrinking
+# decides nothing here — the app's own code and resources are the shrink target.
+-keep class org.xmtp.** { *; }
+-dontwarn org.xmtp.**
+-keep class com.walletconnect.** { *; }
+-dontwarn com.walletconnect.**
 
 # ── ic-kotlin (Candid / agent transport) ─────────────────────────────────────────────────────
 # Candid encode/decode walks sealed-class hierarchies; keep the value model intact.

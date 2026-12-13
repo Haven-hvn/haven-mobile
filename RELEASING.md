@@ -41,7 +41,7 @@ The `android` workflow uploads two artifacts:
 |Name|What|
 |-|-|
 |`app-debug`|Universal debug APK: every ABI in one file. This is the one attached to the release.|
-|`app-debug-x86_64`|x86_64-only debug APK, for an Android emulator or a ChromeOS device. Same code, only the packaged ABI differs.|
+|`app-release-x86_64`|x86_64-only **release** APK (R8-minified, debug-signed pending a real keystore), for an Android emulator or a ChromeOS device. `startup-smoke` boots this artifact, so it is the shrink-regression gate; the universal asset flips to a minified release build once this has green cycles plus a device spot-check of wallet/XMTP flows.|
 
 The x86_64 artifact is built with `./gradlew :app:assembleDebug -Pabi=x86_64`
 (`-Pabi=arm64-v8a,x86_64` builds one APK per ABI); without `-Pabi` the APK

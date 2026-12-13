@@ -43,7 +43,15 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8-minified + resource-shrunk. CI builds the x86_64 release APK and
+            // startup-smoke boots it, so entry-point shrink breaks fail the build.
+            // Debug-signed for now: a real signing keystore is an owner-held secret
+            // (CI secrets), and debug signing keeps the artifact installable in the
+            // meantime. The shipped GitHub-release asset is still the universal
+            // debug APK until the minified build has green cycles + a device pass.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -139,18 +139,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${GITHUB_REF_NAME}" haven-mobile/mobile-app/app/build/outputs/apk/debug/app-debug.apk --clobber --repo Haven-hvn/haven-mobile
 
-      # The x86_64 APK for an emulator or a ChromeOS device. Same build, only the
-      # packaged ABI differs. It runs last: enabling splits replaces, not adds,
-      # the APK output, so every step above has already taken the universal APK.
-      - name: Build the x86_64 APK
+      # The x86_64 RELEASE (R8-minified) APK: this is the artifact startup-smoke
+      # boots, so a shrink break fails CI instead of shipping. The universal
+      # release asset stays the debug APK until the minified build has green
+      # cycles plus a device spot-check of wallet/XMTP paths.
+      # It runs last: enabling splits replaces, not adds, the APK output, so
+      # every step above has already taken the universal APK.
+      - name: Build the x86_64 release APK
         working-directory: haven-mobile/mobile-app
-        run: ./gradlew :app:assembleDebug -Pabi=x86_64 -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }} --stacktrace
+        run: ./gradlew :app:assembleRelease -Pabi=x86_64 -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }} --stacktrace
 
-      - name: Upload the x86_64 APK artifact
+      - name: Upload the x86_64 release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug-x86_64
-          path: haven-mobile/mobile-app/app/build/outputs/apk/debug/app-x86_64-debug.apk
+          name: app-release-x86_64
+          path: haven-mobile/mobile-app/app/build/outputs/apk/release/app-x86_64-release.apk
           if-no-files-found: error
 
   # The build job proves the APK compiles and its unit tests pass; it never runs
@@ -166,10 +169,10 @@ jobs:
     needs: build
 
     steps:
-      - name: Download the x86_64 APK
+      - name: Download the x86_64 release APK
         uses: actions/download-artifact@v4
         with:
-          name: app-debug-x86_64
+          name: app-release-x86_64
           path: apk
 
       - name: Enable KVM
@@ -198,7 +201,7 @@ jobs:
           script: |
             ls -R apk
             adb devices
-            adb install -t apk/app-x86_64-debug.apk
+            adb install -t apk/app-x86_64-release.apk
             adb shell dumpsys package haven.mobile | grep -q "android.permission.POST_NOTIFICATIONS" || { echo "::error::startup-smoke: POST_NOTIFICATIONS not declared in manifest"; exit 1; }
             adb logcat -c
             adb shell am start -W -n haven.mobile/haven.mobile.app.LauncherActivity
