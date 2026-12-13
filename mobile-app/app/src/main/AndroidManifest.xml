@@ -84,6 +84,11 @@
               the URL outright. MainActivity parses the id (core-domain's
               watchItemIdFromUrl) and HavenApp routes once an identity is active.
             -->
+            <!-- Two filters, not one with two <data> elements: data attributes
+                 merge across elements (scheme × host × path), so a shared
+                 /watch pathPrefix would make haven://watch/<id> unresolvable
+                 (path /<id> never starts with /watch). CI's startup-smoke
+                 fires both shapes to keep this honest. -->
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -92,6 +97,12 @@
                     android:host="haven-dapp.pinme.dev"
                     android:pathPrefix="/watch"
                     android:scheme="https" />
+            </intent-filter>
+
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:host="watch"
                     android:scheme="haven" />
