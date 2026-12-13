@@ -162,7 +162,9 @@ jobs:
   # devices), so boot the x86_64 APK on an emulator and assert the process comes
   # up in MainActivity with no crash file and no fatal log — then fire both
   # watch-link shapes at it pre-connect, which must stage harmlessly behind the
-  # onboarding gate rather than navigate or crash.
+  # onboarding gate rather than navigate or crash. Finally assert the onboarding
+  # trust copy in the semantics tree, survive a landscape rotation, and survive
+  # airplane mode toggling (the app's core promise is offline-first).
   startup-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -218,6 +220,20 @@ jobs:
             adb shell pidof haven.mobile > /dev/null || { echo "::error::startup-smoke: process died after watch deep links"; exit 1; }
             adb shell "test ! -f /sdcard/Android/data/haven.mobile/files/haven_crash.log" || { echo "::error::startup-smoke: haven_crash.log exists after watch deep links"; exit 1; }
             adb logcat -d | grep -q "Process: haven.mobile" && { echo "::error::startup-smoke: fatal exception for haven.mobile after watch deep links"; exit 1; } || true
+            adb shell uiautomator dump /sdcard/window_dump.xml > /dev/null
+            adb exec-out cat /sdcard/window_dump.xml | grep -q "A signature, not a payment" || { echo "::error::startup-smoke: onboarding trust copy missing from semantics tree"; exit 1; }
+            adb exec-out cat /sdcard/window_dump.xml | grep -q "Works without a signal" || { echo "::error::startup-smoke: onboarding offline copy missing from semantics tree"; exit 1; }
+            adb shell settings put system accelerometer_rotation 0
+            adb shell settings put system user_rotation 1
+            sleep 5
+            adb shell pidof haven.mobile > /dev/null || { echo "::error::startup-smoke: process died on rotation to landscape"; exit 1; }
+            adb shell settings put system user_rotation 0
+            adb shell cmd connectivity airplane-mode enable
+            sleep 3
+            adb shell pidof haven.mobile > /dev/null || { echo "::error::startup-smoke: process died when connectivity dropped (airplane mode)"; exit 1; }
+            adb shell cmd connectivity airplane-mode disable
+            sleep 3
+            adb shell pidof haven.mobile > /dev/null || { echo "::error::startup-smoke: process died after airplane mode off"; exit 1; }
             adb exec-out screencap -p > startup.png
             echo "startup-smoke: OK"
 
