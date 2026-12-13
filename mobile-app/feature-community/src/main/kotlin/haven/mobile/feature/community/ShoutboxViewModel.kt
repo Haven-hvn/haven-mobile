@@ -55,6 +55,5 @@ class ShoutboxViewModel @Inject constructor(
 
     override fun onCleared() {
         stopScope.launch { repository.disconnect() }
-        super.onCleared()
     }
 }

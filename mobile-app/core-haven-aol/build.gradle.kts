@@ -32,6 +32,13 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    // This module applies com.android.library directly (not the convention
+    // plugin), so the UseTomlInstead disable from haven.android.library is
+    // repeated here — see build-logic for the rationale.
+    lint {
+        disable.add("UseTomlInstead")
+    }
 }
 
 android {

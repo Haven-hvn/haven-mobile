@@ -333,7 +333,6 @@ class WatchViewModel @Inject constructor(
         if (feedPreparationManager.onStreamVerified === streamVerifiedHandler) {
             feedPreparationManager.onStreamVerified = null
         }
-        super.onCleared()
     }
 
     /**
