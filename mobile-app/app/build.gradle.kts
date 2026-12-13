@@ -116,7 +116,7 @@ dependencies {
     implementation(project(":feature-launches"))
     implementation(project(":feature-settings"))
     implementation(project(":feature-identity"))
-    implementation(platform("com.reown:android-bom:1.6.14"))
+    implementation(platform("com.reown:android-bom:1.6.18"))
     implementation("com.reown:android-core")
     implementation("com.reown:appkit")
     implementation("com.jakewharton.timber:timber:5.0.1")
@@ -130,11 +130,10 @@ dependencies {
     // compose convention plugin adds this for feature modules; :app uses the application convention,
     // so it needs the dependency explicitly.
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("com.google.accompanist:accompanist-navigation-material:0.32.0")
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.navigation)
     implementation(libs.hilt.navigation)
-    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.appcompat:appcompat:1.8.0")
     implementation(libs.androidx.lifecycle.runtime)
     implementation(libs.androidx.work.runtime)
     implementation("com.google.dagger:hilt-android:2.61")
