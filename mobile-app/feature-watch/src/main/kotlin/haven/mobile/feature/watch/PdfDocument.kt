@@ -1,5 +1,6 @@
 package haven.mobile.feature.watch
 
+import androidx.core.graphics.createBitmap
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
@@ -39,7 +40,7 @@ internal class PdfDocument private constructor(
                 val height = (page.height * scale).toInt().coerceAtLeast(1)
                 // RGB_565 halves the bitmap footprint versus ARGB_8888 and documents have no alpha.
                 // On a low-end device this is the difference between scrolling and thrashing.
-                val bitmap = Bitmap.createBitmap(targetWidthPx, height, Bitmap.Config.RGB_565)
+                val bitmap = createBitmap(targetWidthPx, height, Bitmap.Config.RGB_565)
                 bitmap.eraseColor(Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 bitmap

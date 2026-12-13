@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
@@ -1117,9 +1118,7 @@ internal fun FileViewer(
             confirmLabel = "Save anyway",
             onConfirm = {
                 context.getSharedPreferences(FILE_PREFS, android.content.Context.MODE_PRIVATE)
-                    .edit()
-                    .putBoolean(KEY_WARNING_SEEN, true)
-                    .apply()
+                    .edit { putBoolean(KEY_WARNING_SEEN, true) }
                 showWarning = false
                 createDocument.launch(media.filenameHint ?: media.title)
             },
@@ -1676,9 +1675,7 @@ internal fun SignatureDisclosure(
                 onClick = {
                     if (firstTime) {
                         context.getSharedPreferences(SIGN_PREFS, android.content.Context.MODE_PRIVATE)
-                            .edit()
-                            .putBoolean(KEY_SIGN_DISCLOSURE_SEEN, true)
-                            .apply()
+                            .edit { putBoolean(KEY_SIGN_DISCLOSURE_SEEN, true) }
                         firstTime = false
                     }
                     onUnlock()

@@ -1,6 +1,7 @@
 package haven.mobile.core.wallet
 
 import android.content.Context
+import androidx.core.net.toUri
 import com.reown.android.CoreClient
 import com.reown.appkit.client.AppKit
 import com.reown.appkit.client.Modal
@@ -116,7 +117,7 @@ class WalletSessionImpl @Inject constructor(
     private fun openInWallet(uri: String) {
         try {
             context.startActivity(
-                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
+                android.content.Intent(android.content.Intent.ACTION_VIEW, uri.toUri())
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             )
             diag("CONNECT: handed pairing uri to installed wallets")

@@ -2,6 +2,7 @@ package haven.mobile.feature.watch
 
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
@@ -28,7 +29,7 @@ object FeeStreamRegistry {
 
     private val sessions = ConcurrentHashMap<String, StreamingSession>()
 
-    fun uriFor(pieceCid: String): Uri = Uri.parse("$SCHEME://stream/$pieceCid")
+    fun uriFor(pieceCid: String): Uri = "$SCHEME://stream/$pieceCid".toUri()
 
     /** Publishes [session], closing any superseded session for the same piece. */
     fun register(session: StreamingSession): Uri {
