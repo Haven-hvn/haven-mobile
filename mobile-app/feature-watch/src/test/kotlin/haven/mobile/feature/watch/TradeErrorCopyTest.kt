@@ -38,6 +38,16 @@ class TradeErrorCopyTest {
     }
 
     @Test
+    fun `an empty quote admits both causes and names both next steps`() {
+        val copy = quoteFailureMessage("Base")
+        assertTrue(copy.contains("Base"), copy)
+        assertTrue(copy.contains("Check your connection"), copy)
+        assertTrue(copy.contains("enable that network in Settings"), copy)
+        // Never asserts "no pool" as fact: a dead RPC looks identical client-side.
+        assertFalse(copy.contains("No Uniswap v4 pool"), copy)
+    }
+
+    @Test
     fun `unknown failures never leak rpc text`() {
         val copy = friendlyTradeError(RuntimeException("HTTP 503 https://rpc.internal/swap?key=abc123 execution reverted"))
         assertFalse(copy.contains("https"), copy)

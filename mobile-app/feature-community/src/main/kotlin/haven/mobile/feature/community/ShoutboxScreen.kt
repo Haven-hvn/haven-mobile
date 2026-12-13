@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -159,6 +160,20 @@ fun ShoutboxScreen(
                             vertical = HavenSpacing.sm,
                         ),
                     )
+                    if (status is ShoutboxStatus.WaitingForGroup) {
+                        // The lobby has no deadline of its own: without an escape, a
+                        // relay that never answers is an infinite wait on a disabled
+                        // composer. Retry is signature-free (inbox already exists).
+                        Text(
+                            text = "This usually takes a few seconds. If the room doesn't answer, retry joining.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = HavenSpacing.gutter),
+                        )
+                        TextButton(onClick = { viewModel.retry() }) {
+                            Text("Retry joining")
+                        }
+                    }
                 }
 
                 LazyColumn(

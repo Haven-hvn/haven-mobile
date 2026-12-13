@@ -34,6 +34,15 @@ class CrashActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(32, 48, 32, 16)
         }
+        // Plain-language first line: this screen is what a reader sees cold after a
+        // crash, before any trace. The trace below stays for whoever helps them.
+        val guidance = TextView(this).apply {
+            text = "OpenFileBot hit a problem while starting. Tap “Clear & retry” to try again — " +
+                "your library and settings are stored on this device. If it keeps happening, " +
+                "share this log with whoever maintains your build."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(32, 0, 32, 12)
+        }
         val combined = buildString {
             append(crashText.take(12000))
             if (startupText != null) {
@@ -60,21 +69,8 @@ class CrashActivity : AppCompatActivity() {
                 startActivity(Intent.createChooser(send, "Share crash log"))
             }
         }
-        val dismiss = Button(this).apply {
-            text = "Close"
-            setOnClickListener {
-                try {
-                    getExternalFilesDir(null)?.resolve("haven_crash.log")?.delete()
-                    filesDir.resolve("haven_crash.log").delete()
-                    StartupTracer.clear(this@CrashActivity)
-                } catch (_: Exception) {}
-                val intent = Intent(this@CrashActivity, LauncherActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                }
-                startActivity(intent)
-                finishAffinity()
-            }
-        }
+        // ("Close" used to sit here doing exactly what Clear & retry does — one
+        // honest restart action is clearer than two identical buttons.)
         val clear = Button(this).apply {
             text = "Clear & retry"
             setOnClickListener {
@@ -96,11 +92,11 @@ class CrashActivity : AppCompatActivity() {
             setPadding(32, 16, 32, 32)
             addView(share)
             addView(clear)
-            addView(dismiss)
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(title)
+            addView(guidance)
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(buttons)
         }

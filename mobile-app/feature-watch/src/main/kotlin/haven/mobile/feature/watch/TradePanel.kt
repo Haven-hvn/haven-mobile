@@ -94,10 +94,18 @@ fun TradePanel(
         quote = null
         status = null
         val a = HavenTrade.parseAmount(amountText, if (isBuy) 18 else tokenDecimals)
-            ?: return@LaunchedEffect
+            ?: run {
+                // An invalid/empty amount must also clear a stale quoting flag from
+                // the previous effect, or the panel sticks on "Quoting…" forever.
+                quoting = false
+                return@LaunchedEffect
+            }
         quoting = true
-        quote = HavenTrade.quote(chain, tokenAddress, isBuy, a, slippageBps)
-        quoting = false
+        try {
+            quote = HavenTrade.quote(chain, tokenAddress, isBuy, a, slippageBps)
+        } finally {
+            quoting = false
+        }
     }
 
     val selectable = TradingChains.selectableChains(enabledChains)
@@ -183,7 +191,7 @@ fun TradePanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             amount != null -> Text(
-                text = "No Uniswap v4 pool for this token on ${chain.label} yet. If it trades elsewhere, enable that network in Settings — trading follows your enabled networks.",
+                text = quoteFailureMessage(chain.label),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -263,6 +271,17 @@ fun TradePanel(
         }
     }
 }
+
+/**
+ * A quote that comes back empty means one of two things the client cannot tell
+ * apart today — no pool on this network, or the network/RPC never answered.
+ * The honest copy names both and gives the next step for each, instead of
+ * telling an offline reader their token simply has no pool. Pure/tested.
+ */
+internal fun quoteFailureMessage(chainLabel: String): String =
+    "Couldn't get a quote on $chainLabel just now. Check your connection and try again — " +
+        "or this token may not have a pool on $chainLabel yet. If it trades elsewhere, " +
+        "enable that network in Settings; trading follows your enabled networks."
 
 /**
  * Swap failures arrive as RPC/connector text (URLs, revert reasons, JSON-RPC codes).

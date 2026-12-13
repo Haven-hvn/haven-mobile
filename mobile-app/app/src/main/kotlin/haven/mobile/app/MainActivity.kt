@@ -69,7 +69,11 @@ class MainActivity : ComponentActivity() {
                 val f = getExternalFilesDir(null)?.resolve("haven_crash.log") ?: filesDir.resolve("haven_crash.log")
                 f.writeText(crashText)
             } catch (_: Exception) {}
-            val tv = android.widget.TextView(this).apply { text = crashText; setTextIsSelectable(true); setPadding(32,32,32,32) }
+            val tv = android.widget.TextView(this).apply {
+                text = "OpenFileBot hit a problem starting its screens. Please restart the app — " +
+                    "if it keeps happening, share this log with whoever maintains your build.\n\n$crashText"
+                setTextIsSelectable(true); setPadding(32,32,32,32)
+            }
             setContentView(tv)
         }
         try { StartupTracer.log(this, "MainActivity.onCreate end") } catch (_: Exception) {}
@@ -131,8 +135,13 @@ class MainActivity : ComponentActivity() {
             val text = crashLog.readText().take(4000)
             crashLog.delete()
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("OpenFileBot — previous crash")
-                .setMessage(text)
+                .setTitle("OpenFileBot recovered from a crash")
+                // First thing back after a crash: reassurance, not a 4000-char trace.
+                // The full log still rides along on Share for whoever debugs it.
+                .setMessage(
+                    "OpenFileBot closed unexpectedly last time. Your library and settings are " +
+                        "stored on this device and are unaffected — tap Continue to carry on.",
+                )
                 .setPositiveButton("Share") { _, _ ->
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -140,7 +149,7 @@ class MainActivity : ComponentActivity() {
                     }
                     startActivity(Intent.createChooser(intent, "Share crash log"))
                 }
-                .setNegativeButton("Dismiss", null)
+                .setNegativeButton("Continue", null)
                 .show()
         } catch (e: Throwable) {
             try { StartupTracer.log(this, "maybeShowCrashDialog Throwable", e.stackTraceToString().take(600)) } catch (_: Exception) {}
