@@ -172,51 +172,28 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          # NOTE: the emulator runner executes this script line-by-line under
+          # separate `sh -c` invocations, so every step below is one self-contained
+          # line — no cross-line variables, functions or loops. Activity names are
+          # fully qualified: relative names resolve against the manifest namespace
+          # (haven.mobile.app), not the applicationId (haven.mobile).
           script: |
-            set -u
             ls -R apk
             adb devices
             adb install -t apk/app-x86_64-debug.apk
             adb logcat -c
-            adb shell am start -W -n haven.mobile/.LauncherActivity
+            adb shell am start -W -n haven.mobile/haven.mobile.app.LauncherActivity
             sleep 15
-
-            fail() { echo "::error::startup-smoke: $1"; exit 1; }
-
-            # Process alive and MainActivity focused (LauncherActivity forwards
-            # and finishes; onboarding renders inside MainActivity).
-            adb shell pidof haven.mobile > /dev/null || fail "process haven.mobile is not running after launch"
-            for i in $(seq 1 12); do
-              focus=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 mCurrentFocus || true)
-              echo "focus[$i]: $focus"
-              echo "$focus" | grep -q "haven.mobile/.MainActivity" && break
-              sleep 5
-              [ "$i" = "12" ] && fail "MainActivity never gained focus (last: $focus)"
-            done
-
-            # No crash from EarlyCrashHandler, and no fatal for our process.
-            adb shell "test ! -f /sdcard/Android/data/haven.mobile/files/haven_crash.log" \
-              || fail "haven_crash.log exists after startup"
-            if adb logcat -d | grep -q "Process: haven.mobile"; then
-              adb logcat -d | grep -B2 -A25 "FATAL EXCEPTION" | head -n 60
-              fail "fatal exception for haven.mobile in logcat"
-            fi
-
-            # Both watch-link shapes, pre-connect: staged behind onboarding,
-            # process must survive with MainActivity still up and no crash.
-            HEX64=$(printf 'ab%.0s' $(seq 1 32))
-            adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE \
-              -d "https://haven-dapp.pinme.dev/watch?v=0x${HEX64}" > /dev/null
-            adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE \
-              -d "haven://watch/0x${HEX64}" > /dev/null
+            adb shell pidof haven.mobile > /dev/null || { echo "::error::startup-smoke: process haven.mobile is not running after launch"; exit 1; }
+            for i in $(seq 1 12); do focus=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 mCurrentFocus || true); echo "focus[$i]: $focus"; echo "$focus" | grep -q "haven.mobile.app.MainActivity" && break; sleep 5; [ "$i" = "12" ] && { echo "::error::startup-smoke: MainActivity never gained focus (last: $focus)"; exit 1; }; done
+            adb shell "test ! -f /sdcard/Android/data/haven.mobile/files/haven_crash.log" || { echo "::error::startup-smoke: haven_crash.log exists after startup"; exit 1; }
+            adb logcat -d | grep -q "Process: haven.mobile" && { adb logcat -d | grep -B2 -A25 "FATAL EXCEPTION" | head -n 60; echo "::error::startup-smoke: fatal exception for haven.mobile in logcat"; exit 1; } || true
+            adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://haven-dapp.pinme.dev/watch?v=0x$(printf 'ab%.0s' $(seq 1 32))" > /dev/null
+            adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "haven://watch/0x$(printf 'ab%.0s' $(seq 1 32))" > /dev/null
             sleep 8
-            adb shell pidof haven.mobile > /dev/null || fail "process died after watch deep links"
-            adb shell "test ! -f /sdcard/Android/data/haven.mobile/files/haven_crash.log" \
-              || fail "haven_crash.log exists after watch deep links"
-            if adb logcat -d | grep -q "Process: haven.mobile"; then
-              fail "fatal exception for haven.mobile after watch deep links"
-            fi
-
+            adb shell pidof haven.mobile > /dev/null || { echo "::error::startup-smoke: process died after watch deep links"; exit 1; }
+            adb shell "test ! -f /sdcard/Android/data/haven.mobile/files/haven_crash.log" || { echo "::error::startup-smoke: haven_crash.log exists after watch deep links"; exit 1; }
+            adb logcat -d | grep -q "Process: haven.mobile" && { echo "::error::startup-smoke: fatal exception for haven.mobile after watch deep links"; exit 1; } || true
             adb exec-out screencap -p > startup.png
             echo "startup-smoke: OK"
 
