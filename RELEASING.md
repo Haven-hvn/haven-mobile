@@ -6,7 +6,10 @@ the APK and uploads it. Order matters — follow it exactly.
 ## Steps
 
 1. Land the change on `main` and wait for the `android` run to go fully green
-   (`build`, `firebase-test-lab`, `startup-logcat`, `verify-release`).
+   (`build` and `startup-smoke`). `startup-smoke` boots the x86_64 APK on an
+   emulator and asserts MainActivity comes up crash-free (and that watch deep
+   links stage harmlessly pre-connect), so a tag should never point at an APK
+   that dies on launch.
 2. Tag the commit — **signed, before anything else**:
    ```bash
    SHA=$(git rev-parse --short HEAD)

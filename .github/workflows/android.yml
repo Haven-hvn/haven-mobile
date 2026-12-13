@@ -138,3 +138,92 @@ jobs:
           name: app-debug-x86_64
           path: haven-mobile/mobile-app/app/build/outputs/apk/debug/app-x86_64-debug.apk
           if-no-files-found: error
+
+  # The build job proves the APK compiles and its unit tests pass; it never runs
+  # the app. Cold-start crashes are this codebase's recurring wound (EarlyCrash-
+  # Handler, CrashActivity and StartupTracer all exist because they happened on
+  # devices), so boot the x86_64 APK on an emulator and assert the process comes
+  # up in MainActivity with no crash file and no fatal log — then fire both
+  # watch-link shapes at it pre-connect, which must stage harmlessly behind the
+  # onboarding gate rather than navigate or crash.
+  startup-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: build
+
+    steps:
+      - name: Download the x86_64 APK
+        uses: actions/download-artifact@v4
+        with:
+          name: app-debug-x86_64
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot emulator and smoke-test startup
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            set -u
+            ls -R apk
+            adb devices
+            adb install -t apk/app-x86_64-debug.apk
+            adb logcat -c
+            adb shell am start -W -n haven.mobile/.LauncherActivity
+            sleep 15
+
+            fail() { echo "::error::startup-smoke: $1"; exit 1; }
+
+            # Process alive and MainActivity focused (LauncherActivity forwards
+            # and finishes; onboarding renders inside MainActivity).
+            adb shell pidof haven.mobile > /dev/null || fail "process haven.mobile is not running after launch"
+            for i in $(seq 1 12); do
+              focus=$(adb shell dumpsys window windows 2>/dev/null | grep -m1 mCurrentFocus || true)
+              echo "focus[$i]: $focus"
+              echo "$focus" | grep -q "haven.mobile/.MainActivity" && break
+              sleep 5
+              [ "$i" = "12" ] && fail "MainActivity never gained focus (last: $focus)"
+            done
+
+            # No crash from EarlyCrashHandler, and no fatal for our process.
+            adb shell "test ! -f /sdcard/Android/data/haven.mobile/files/haven_crash.log" \
+              || fail "haven_crash.log exists after startup"
+            if adb logcat -d | grep -q "Process: haven.mobile"; then
+              adb logcat -d | grep -B2 -A25 "FATAL EXCEPTION" | head -n 60
+              fail "fatal exception for haven.mobile in logcat"
+            fi
+
+            # Both watch-link shapes, pre-connect: staged behind onboarding,
+            # process must survive with MainActivity still up and no crash.
+            HEX64=$(printf 'ab%.0s' $(seq 1 32))
+            adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE \
+              -d "https://haven-dapp.pinme.dev/watch?v=0x${HEX64}" > /dev/null
+            adb shell am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE \
+              -d "haven://watch/0x${HEX64}" > /dev/null
+            sleep 8
+            adb shell pidof haven.mobile > /dev/null || fail "process died after watch deep links"
+            adb shell "test ! -f /sdcard/Android/data/haven.mobile/files/haven_crash.log" \
+              || fail "haven_crash.log exists after watch deep links"
+            if adb logcat -d | grep -q "Process: haven.mobile"; then
+              fail "fatal exception for haven.mobile after watch deep links"
+            fi
+
+            adb exec-out screencap -p > startup.png
+            echo "startup-smoke: OK"
+
+      - name: Upload startup screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startup-smoke-screenshot
+          path: startup.png
+          if-no-files-found: ignore
