@@ -84,11 +84,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -1264,11 +1264,8 @@ private fun FeedAudioStage(
 /** Image page: the staged photo downsampled to the screen, full-bleed. */
 @Composable
 private fun FeedImageStage(item: MediaItem, file: File) {
-    val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val targetWidthPx = remember(configuration.screenWidthDp) {
-        with(density) { configuration.screenWidthDp.dp.roundToPx() }
-    }
+    // Window width, not screen width: identical fullscreen, correct in split-screen.
+    val targetWidthPx = LocalWindowInfo.current.containerSize.width
     val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath, targetWidthPx) {
         value = withContext(Dispatchers.Default) { decodeDownsampled(file, targetWidthPx) }
     }
@@ -1296,9 +1293,9 @@ private fun FeedImageStage(item: MediaItem, file: File) {
 @Composable
 private fun FeedDocumentStage(file: File) {
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val pageWidthPx = remember(configuration.screenWidthDp) {
-        with(density) { (configuration.screenWidthDp.dp - HavenSpacing.gutter * 2).roundToPx() }
+    val windowWidthPx = LocalWindowInfo.current.containerSize.width
+    val pageWidthPx = remember(windowWidthPx, density) {
+        (windowWidthPx - with(density) { (HavenSpacing.gutter * 2).roundToPx() })
             .coerceAtLeast(320)
     }
     val document = remember(file.absolutePath) { PdfDocument.open(file) }

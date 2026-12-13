@@ -65,9 +65,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -777,11 +777,8 @@ private fun ImageViewer(
     onShare: (() -> Unit)? = null,
     onLaunchToken: (() -> Unit)? = null,
 ) {
-    val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val targetWidthPx = remember(configuration.screenWidthDp) {
-        with(density) { configuration.screenWidthDp.dp.roundToPx() }
-    }
+    // Window width, not screen width: identical fullscreen, correct in split-screen.
+    val targetWidthPx = LocalWindowInfo.current.containerSize.width
 
     val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath, targetWidthPx) {
         value = withContext(Dispatchers.Default) { decodeDownsampled(file, targetWidthPx) }
@@ -871,9 +868,9 @@ internal fun DocumentViewer(
     onLaunchToken: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val pageWidthPx = remember(configuration.screenWidthDp) {
-        with(density) { (configuration.screenWidthDp.dp - HavenSpacing.gutter * 2).roundToPx() }
+    val windowWidthPx = LocalWindowInfo.current.containerSize.width
+    val pageWidthPx = remember(windowWidthPx, density) {
+        (windowWidthPx - with(density) { (HavenSpacing.gutter * 2).roundToPx() })
             .coerceAtLeast(MIN_PAGE_WIDTH_PX)
     }
 
@@ -1746,11 +1743,10 @@ private fun DismissableViewer(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
     val thresholdPx = remember(density) { with(density) { COLLAPSE_SWIPE_DISTANCE.toPx() } }
-    val exitDistancePx = remember(density, configuration) {
-        with(density) { configuration.screenHeightDp.dp.toPx() }
-    }
+    // Full window height to dismiss: the drag distance that clears this viewer.
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    val exitDistancePx = remember(windowHeightPx) { windowHeightPx.toFloat() }
     val dismissOffset = remember { Animatable(0f) }
     val dismissDrag = rememberDraggableState { delta ->
         val current = dismissOffset.value
