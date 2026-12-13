@@ -106,6 +106,21 @@ jobs:
         working-directory: haven-mobile/mobile-app
         run: ./gradlew testDebugUnitTest --continue
 
+      # Discovery mode while the first cleanup lands: report is uploaded either
+      # way; flips to a hard gate once the tree is lint-clean.
+      - name: Android Lint
+        continue-on-error: true
+        working-directory: haven-mobile/mobile-app
+        run: ./gradlew lintDebug --continue
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: haven-mobile/mobile-app/**/build/reports/lint-results-debug.xml
+          if-no-files-found: ignore
+
       - name: Build debug APK
         working-directory: haven-mobile/mobile-app
         run: ./gradlew :app:assembleDebug -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }}
