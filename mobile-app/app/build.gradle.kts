@@ -25,6 +25,7 @@ val localProps = Properties().apply {
 android {
     namespace = "haven.mobile.app"
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "haven.mobile"

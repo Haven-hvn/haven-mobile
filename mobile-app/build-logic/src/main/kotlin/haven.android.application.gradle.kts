@@ -4,6 +4,7 @@ plugins {
 
 android {
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         minSdk = 26
