@@ -62,6 +62,7 @@ import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.design.component.EmptyState
 import haven.mobile.core.design.component.ErrorState
 import haven.mobile.core.design.component.HavenSearchField
+import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.LibrarySkeleton
 import haven.mobile.core.domain.FEED_LAUNCH_QUERY_KEY
 import haven.mobile.core.domain.havenChain
@@ -75,6 +76,17 @@ import haven.mobile.feature.identity.IdentityViewModel
 import haven.mobile.feature.watch.FeedPager
 import haven.mobile.feature.watch.TradePanel
 import kotlinx.coroutines.delay
+
+/**
+ * The disconnected empty state's body. A failed reconnect must be visible here —
+ * this screen is where the Reconnect action lives, so swallowing the identity
+ * message would leave a tap that appears to do nothing. Pure, so the copy is tested.
+ */
+internal fun disconnectedBody(identityMessage: String?): String {
+    val base = "Connect a wallet to load the content it has access to."
+    val detail = identityMessage?.trim().orEmpty()
+    return if (detail.isEmpty()) base else "$base $detail"
+}
 
 /**
  * The feed.
@@ -301,7 +313,7 @@ fun LibraryScreen(
                     EmptyState(
                         icon = Icons.Default.LibraryAddCheck,
                         title = "No wallet connected",
-                        body = "Connect a wallet to load the content it has access to.",
+                        body = disconnectedBody(identityState.message),
                         actionLabel = if (identityState.active != null) "Reconnect wallet" else "Connect wallet",
                         onAction = {
                             if (identityState.active != null) {
@@ -316,7 +328,7 @@ fun LibraryScreen(
                 EmptyState(
                     icon = Icons.Default.LibraryAddCheck,
                     title = "No wallet connected",
-                    body = "Connect a wallet to load the content it has access to.",
+                    body = disconnectedBody(identityState.message),
                     actionLabel = if (identityState.active != null) "Reconnect wallet" else "Connect wallet",
                     onAction = {
                         if (identityState.active != null) {

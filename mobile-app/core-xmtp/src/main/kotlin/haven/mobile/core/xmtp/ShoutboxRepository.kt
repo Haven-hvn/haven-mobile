@@ -49,6 +49,13 @@ data class ShoutboxUiState(
      * before it is requested — never fired cold on tab entry.
      */
     val identityReady: Boolean = false,
+    /**
+     * Why the last send failed, while still in the room. A failed send must never
+     * look like a sent message (and must not kick the reader out of the room the
+     * way [ShoutboxStatus.Error] does) — the screen shows this above the composer
+     * and keeps the draft, so tapping send again retries the same text.
+     */
+    val sendError: String? = null,
 )
 
 /**
@@ -79,6 +86,10 @@ interface ShoutboxRepository {
     /** Ends the session: presence offline, streams cancelled, socket closed. */
     suspend fun disconnect()
 
-    /** Sends [text] to the room group. No-op when not joined. */
-    suspend fun send(text: String)
+    /**
+     * Sends [text] to the room group. Returns false when the message did not go
+     * out (not joined, or the send itself failed); [ShoutboxUiState.sendError]
+     * then says why in a sentence the reader can act on.
+     */
+    suspend fun send(text: String): Boolean
 }

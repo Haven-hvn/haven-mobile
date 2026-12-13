@@ -79,7 +79,7 @@ class LaunchesViewModel @Inject constructor(
                 },
                 onFailure = { throwable ->
                     Timber.w(throwable, "listLaunches failed")
-                    val message = throwable.message ?: "Could not load launches"
+                    val message = friendlyLaunchesError(throwable)
                     if (stages.value == null) fatalError.value = message
                     else refreshError.value = message
                 },
@@ -128,4 +128,27 @@ internal fun filterLaunches(items: List<LaunchStage>, query: String): List<Launc
             .thenBy { it.seriesId }
             .thenBy { it.stageIndex },
     )
+}
+
+/**
+ * A launches failure must not hand the reader a socket message or an endpoint. Map the
+ * cause chain to a short sentence + the obvious next step (pull to refresh / retry);
+ * the raw cause is already in Timber.
+ */
+internal fun friendlyLaunchesError(throwable: Throwable): String {
+    val haystack = generateSequence(throwable) { it.cause }
+        .joinToString(" ") { listOfNotNull(it.javaClass.simpleName, it.message).joinToString(":") }
+        .lowercase()
+    return when {
+        "429" in haystack || "ratelimit" in haystack || "rate limit" in haystack ||
+            "too many requests" in haystack || "busy right now" in haystack ->
+            "Launches are busy right now. Pull to refresh in a moment."
+        "timeout" in haystack || "timed out" in haystack ->
+            "Checking launches timed out. Pull to refresh when you have a better connection."
+        "unknownhost" in haystack || "unable to resolve" in haystack ||
+            "socket" in haystack || "network" in haystack || "offline" in haystack ||
+            "unreachable" in haystack || "no connection" in haystack ->
+            "No connection just now. Pull to refresh when you have signal."
+        else -> "Couldn't load launches just now. Pull to refresh to try again."
+    }
 }

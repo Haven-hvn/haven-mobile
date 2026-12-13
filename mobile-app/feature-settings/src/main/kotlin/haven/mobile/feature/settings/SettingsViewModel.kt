@@ -334,14 +334,16 @@ class SettingsViewModel @Inject constructor(
         val address = walletSession.address.value ?: return
         viewModelScope.launch {
             working.value = true
-            runCatching {
+            val cleared = runCatching {
                 havenCache.clearFor(address)
                 unlockedStore.clearFor(address)
-            }.onFailure { record("CLEAR_CACHE_FAILED ${it.message}") }
+            }.isSuccess
+            if (!cleared) record("CLEAR_CACHE_FAILED")
             working.value = false
             refreshUsage()
-            message.value = "Cached content cleared"
-            record("cache cleared for wallet")
+            // Never claim success on failure: the reader must know the cache is still there.
+            message.value = if (cleared) "Cached content cleared" else "Couldn't clear cached content. Try again."
+            if (cleared) record("cache cleared for wallet")
         }
     }
 

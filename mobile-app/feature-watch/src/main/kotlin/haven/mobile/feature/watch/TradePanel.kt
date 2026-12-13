@@ -232,7 +232,7 @@ fun TradePanel(
                             onTraded()
                         }
                     } catch (e: Exception) {
-                        status = "Failed: ${e.message ?: "wallet rejected"}"
+                        status = friendlyTradeError(e)
                     }
                     busy = false
                 }
@@ -261,5 +261,31 @@ fun TradePanel(
         ) {
             Text("Reset")
         }
+    }
+}
+
+/**
+ * Swap failures arrive as RPC/connector text (URLs, revert reasons, JSON-RPC codes).
+ * The reader gets a sentence that says whether money moved and what to do next; the
+ * raw cause stays in logs. Pure so the copy is unit-tested.
+ */
+internal fun friendlyTradeError(throwable: Throwable): String {
+    val haystack = generateSequence(throwable) { it.cause }
+        .joinToString(" ") { listOfNotNull(it.javaClass.simpleName, it.message).joinToString(":") }
+        .lowercase()
+    return when {
+        "4001" in haystack || "rejected" in haystack || "denied" in haystack ||
+            "cancel" in haystack || "user rejected" in haystack ->
+            "Cancelled in your wallet - nothing was spent."
+        "insufficient" in haystack || "allowance" in haystack ||
+            "balance" in haystack && "too low" in haystack ->
+            "Not enough balance for this swap. Check the amount and try again."
+        "timeout" in haystack || "timed out" in haystack || "unable to resolve" in haystack ||
+            "unknownhost" in haystack || "socket" in haystack || "network" in haystack ||
+            "no connection" in haystack ->
+            "Couldn't reach the network. Check your connection and try again."
+        "slippage" in haystack || "price moved" in haystack ->
+            "The price moved before the swap landed. Try again - nothing was spent beyond the wallet prompt you approved."
+        else -> "The swap couldn't go through. Check your balance and connection, then try again."
     }
 }

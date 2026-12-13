@@ -42,8 +42,13 @@ class ShoutboxViewModel @Inject constructor(
         }
     }
 
-    fun send(text: String) {
-        viewModelScope.launch { repository.send(text) }
+    /**
+     * Sends [text]; [onResult] reports whether it went out, so the composer only
+     * clears a draft that actually sent. A failed send keeps the text for a retry
+     * and surfaces as the repository's sendError line above the composer.
+     */
+    fun send(text: String, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch { onResult(repository.send(text)) }
     }
 
     fun retry() {

@@ -119,14 +119,29 @@ class ShoutboxRepositoryImpl @Inject constructor(
         sessionJob?.cancel()
         sessionJob = null
         teardownRoom()
-        _state.update { it.copy(status = ShoutboxStatus.Idle, messages = emptyList()) }
+        _state.update { it.copy(status = ShoutboxStatus.Idle, messages = emptyList(), sendError = null) }
     }
 
-    override suspend fun send(text: String) {
+    override suspend fun send(text: String): Boolean {
         val clean = text.trim()
-        if (clean.isEmpty()) return
-        val group = attachedGroup ?: return
-        val id = runCatching { group.send(clean) }.getOrNull() ?: return
+        if (clean.isEmpty()) return false
+        val group = attachedGroup ?: run {
+            _state.update {
+                it.copy(sendError = "You're not in the room yet. Join, then send again.")
+            }
+            return false
+        }
+        val id = try {
+            group.send(clean)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _state.update {
+                it.copy(sendError = "Couldn't send that message. Check your connection and try again.")
+            }
+            return false
+        }
+        _state.update { it.copy(sendError = null) }
         upsertMessage(
             ShoutboxMessage(
                 id = id,
@@ -137,6 +152,7 @@ class ShoutboxRepositoryImpl @Inject constructor(
                 isMine = true,
             ),
         )
+        return true
     }
 
     private suspend fun runSession() {

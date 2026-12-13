@@ -306,7 +306,7 @@ class WatchViewModel @Inject constructor(
             }.onFailure {
                 content.value = ContentState.Failed(
                     code = "WALLET_NOT_CONNECTED",
-                    message = "Couldn't reconnect the wallet: ${it.message ?: "no response"}. Open Identity to try again.",
+                    message = "Couldn't reconnect the wallet. Open Identity to check the connection, then try again.",
                 )
             }
         }

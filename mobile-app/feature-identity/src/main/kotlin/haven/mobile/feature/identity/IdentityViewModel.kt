@@ -52,7 +52,7 @@ class IdentityViewModel @Inject constructor(
     fun switchTo(address: String) {
         viewModelScope.launch {
             walletSession.switchTo(address)
-                .onFailure { message.value = it.message ?: "Couldn't switch identity" }
+                .onFailure { message.value = friendlyIdentityError(it, "Couldn't switch identity") }
         }
     }
 
@@ -61,7 +61,7 @@ class IdentityViewModel @Inject constructor(
             working.value = true
             val result = walletSession.connectNewIdentity()
             working.value = false
-            result.onFailure { message.value = it.message ?: "Couldn't connect that wallet" }
+            result.onFailure { message.value = friendlyIdentityError(it, "Couldn't connect that wallet") }
         }
     }
 
@@ -71,14 +71,14 @@ class IdentityViewModel @Inject constructor(
             working.value = true
             val result = walletSession.reconnect()
             working.value = false
-            result.onFailure { message.value = it.message ?: "Couldn't reconnect" }
+            result.onFailure { message.value = friendlyIdentityError(it, "Couldn't reconnect") }
         }
     }
 
     fun rename(address: String, label: String) {
         viewModelScope.launch {
             walletSession.renameIdentity(address, label)
-                .onFailure { message.value = it.message ?: "Couldn't rename identity" }
+                .onFailure { message.value = friendlyIdentityError(it, "Couldn't rename identity") }
         }
     }
 
@@ -98,5 +98,31 @@ class IdentityViewModel @Inject constructor(
 
     fun consumeMessage() {
         message.value = null
+    }
+}
+
+/**
+ * Wallet plumbing failures arrive as JSON-RPC codes and connector text. The reader gets
+ * a sentence and a next step; the raw cause stays in diagnostics. The caller's [fallback]
+ * (switch / connect / reconnect / rename) covers anything unrecognised.
+ */
+internal fun friendlyIdentityError(throwable: Throwable, fallback: String): String {
+    val haystack = generateSequence(throwable) { it.cause }
+        .joinToString(" ") { listOfNotNull(it.javaClass.simpleName, it.message).joinToString(":") }
+        .lowercase()
+    return when {
+        "4001" in haystack || "rejected" in haystack || "denied" in haystack ||
+            "cancel" in haystack ->
+            "The wallet request was cancelled. Nothing changed - try again when you're ready."
+        "appkitnotinitialized" in haystack || "projectid" in haystack ||
+            "not initialized" in haystack || "not initialised" in haystack ->
+            "Wallet connections aren't available in this build of OpenFileBot."
+        "noaddressreturned" in haystack || "no address" in haystack ||
+            "didn't return an address" in haystack ->
+            "That wallet didn't return an address. Try another wallet."
+        "timeout" in haystack || "timed out" in haystack || "unable to resolve" in haystack ||
+            "socket" in haystack || "network" in haystack || "no connection" in haystack ->
+            "Couldn't reach the wallet. Check your connection and try again."
+        else -> fallback
     }
 }

@@ -16,7 +16,6 @@ import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.MimeSniffer
 import haven.mobile.core.domain.artworkFileFor
-import haven.mobile.core.domain.error.HavenError
 import haven.mobile.core.domain.gateKeyAcquisition
 import haven.mobile.core.haven.aol.HavenAol
 import haven.mobile.core.haven.aol.hasSessionKey
@@ -119,12 +118,12 @@ class OfflinePackEngine @Inject constructor(
                     total = eligible.size,
                 ),
             )
-            walletSession.reconnect().onFailure { err ->
+            walletSession.reconnect().onFailure { _ ->
                 return@withContext BatchPackState.Finished(
                     intent = plan.intent,
                     succeeded = 0,
                     failed = eligible.size,
-                    firstError = "Reconnect your wallet to unlock gated items (${err.message ?: "not connected"}).",
+                    firstError = "Reconnect your wallet to unlock gated items, then try the pack again.",
                 )
             }
         }
@@ -151,7 +150,7 @@ class OfflinePackEngine @Inject constructor(
                     keyById[item.id] = key
                     if (cid != null) aesKeyCache.putSuspend(walletPieceKey(walletAddress, cid), key)
                 } else {
-                    failedErrors[item.id] = local.exceptionOrNull()?.message ?: "Could not derive item key."
+                    failedErrors[item.id] = friendlyPackError(local.exceptionOrNull(), item.title)
                 }
                 continue
             }
@@ -220,7 +219,7 @@ class OfflinePackEngine @Inject constructor(
                             aesKeyCache.putSuspend(walletPieceKey(walletAddress, cid), key)
                         }
                     } else {
-                        failedErrors[item.id] = result.exceptionOrNull()?.message ?: "Could not unlock \u201c${item.title}\u201d."
+                        failedErrors[item.id] = friendlyPackError(result.exceptionOrNull(), item.title)
                     }
                 }
             }
@@ -300,11 +299,7 @@ class OfflinePackEngine @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val msg = when (e) {
-                    is HavenError -> e.message
-                    else -> e.message ?: "Download failed for \u201c${item.title}\u201d."
-                }
-                failedErrors[item.id] = msg
+                failedErrors[item.id] = friendlyPackError(e, item.title)
             }
         }
 
@@ -365,5 +360,29 @@ class OfflinePackEngine @Inject constructor(
                 }
             }
         }
+    }
+}
+
+/**
+ * Pack failures land in the shelf's first-error line, so they must read as a sentence
+ * about this item, never as the underlying crypto/canister/socket text. The raw cause
+ * stays in logs/diagnostics.
+ */
+internal fun friendlyPackError(throwable: Throwable?, title: String): String {
+    if (throwable == null) return "Couldn't unlock \u201c$title\u201d."
+    val haystack = generateSequence(throwable) { it.cause }
+        .joinToString(" ") { listOfNotNull(it.javaClass.simpleName, it.message).joinToString(":") }
+        .lowercase()
+    return when {
+        "timeout" in haystack || "timed out" in haystack || "unable to resolve" in haystack ||
+            "unknownhost" in haystack || "socket" in haystack || "network" in haystack ||
+            "offline" in haystack || "unreachable" in haystack || "no connection" in haystack ->
+            "Couldn't reach the network to save \u201c$title\u201d. Try again when you have signal."
+        "sign" in haystack || "wallet" in haystack || "4001" in haystack ||
+            "rejected" in haystack || "denied" in haystack ->
+            "The wallet didn't approve unlocking \u201c$title\u201d."
+        "quota" in haystack || "no space" in haystack || "storage" in haystack ->
+            "Not enough storage to save \u201c$title\u201d. Free up space, then try the pack again."
+        else -> "Couldn't save \u201c$title\u201d just now. Try the pack again."
     }
 }

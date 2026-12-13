@@ -219,6 +219,19 @@ fun ShoutboxScreen(
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                // A failed send stays in the room as one line above the composer;
+                // the draft is kept, so sending again retries the same text.
+                state.sendError?.let { sendError ->
+                    Text(
+                        text = sendError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(
+                            horizontal = HavenSpacing.gutter,
+                            vertical = HavenSpacing.sm,
+                        ),
+                    )
+                }
                 Row(
                     modifier = Modifier.padding(HavenSpacing.gutter),
                     verticalAlignment = Alignment.CenterVertically,
@@ -233,8 +246,7 @@ fun ShoutboxScreen(
                         keyboardActions = KeyboardActions(
                             onSend = {
                                 if (draft.isNotBlank() && joined) {
-                                    viewModel.send(draft)
-                                    draft = ""
+                                    viewModel.send(draft) { sent -> if (sent) draft = "" }
                                 }
                             },
                         ),
@@ -243,8 +255,7 @@ fun ShoutboxScreen(
                     Spacer(Modifier.width(HavenSpacing.sm))
                     IconButton(
                         onClick = {
-                            viewModel.send(draft)
-                            draft = ""
+                            viewModel.send(draft) { sent -> if (sent) draft = "" }
                         },
                         enabled = joined && draft.isNotBlank(),
                     ) {

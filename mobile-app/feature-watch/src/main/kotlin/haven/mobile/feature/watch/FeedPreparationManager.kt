@@ -44,6 +44,26 @@ sealed interface FeedPrepState {
     data class Failed(val message: String) : FeedPrepState
 }
 
+/**
+ * Warm-ahead failures must not publish spool/cache/socket text as the item's failure
+ * message. Map to a sentence + the retry the settled page already offers; the raw
+ * cause stays in logs/diagnostics. Pure so the copy is unit-tested.
+ */
+internal fun friendlyFeedPrepError(throwable: Throwable): String {
+    val haystack = generateSequence(throwable) { it.cause }
+        .joinToString(" ") { listOfNotNull(it.javaClass.simpleName, it.message).joinToString(":") }
+        .lowercase()
+    return when {
+        "timeout" in haystack || "timed out" in haystack || "unable to resolve" in haystack ||
+            "unknownhost" in haystack || "socket" in haystack || "network" in haystack ||
+            "offline" in haystack || "unreachable" in haystack || "no connection" in haystack ->
+            "Couldn't load this item - check your connection and tap Try again."
+        "quota" in haystack || "no space" in haystack ->
+            "Not enough storage for this item. Free up space in Settings, then tap Try again."
+        else -> "This item couldn't be prepared. Tap Try again."
+    }
+}
+
 /** A warmed, playable preparation for one item: a staged file or a live stream session. */
 sealed interface FeedPrepared {
     data class FileReady(val file: File) : FeedPrepared
@@ -233,7 +253,7 @@ class FeedPreparationManager @Inject constructor(
             // The spool wraps cancellation into a plain failure: an evicted warm
             // must stay cancelled (and unresurrected in the state map), not Failed.
             currentCoroutineContext().ensureActive()
-            publish(media.id, FeedPrepState.Failed(e.message ?: "Preparation failed"))
+            publish(media.id, FeedPrepState.Failed(friendlyFeedPrepError(e)))
             return null
         }
         currentCoroutineContext().ensureActive()

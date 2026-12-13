@@ -281,7 +281,9 @@ class LibraryViewModel(
                 address == null -> flowOf(MirrorState.Disconnected)
                 else -> mediaRepository.observeFeed()
                     .catch { throwable ->
-                        fatalError.value = throwable.message ?: "Could not read the local library"
+                        // Local mirror read failed: never the raw cause (paths/SQLite text).
+                        fatalError.value =
+                            "Couldn't read your saved library. Restart OpenFileBot - if this keeps happening, reconnect your wallet."
                         emit(emptyList())
                     }
                     .map { MirrorState.Ready(it) }
