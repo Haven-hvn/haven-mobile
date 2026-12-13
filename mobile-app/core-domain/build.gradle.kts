@@ -14,16 +14,23 @@ android {
 // generated R/BuildConfig classes are excluded so the denominator is our code.
 tasks.register<JacocoReport>("jacocoTestReport") {
     dependsOn("testDebugUnitTest")
+    // AGP 9.5's class-output layout differs from the classic tmp/javac paths —
+    // the first pilot run produced an empty report (exec session, zero classes).
+    // Sweep every debug-variant class tree instead; test classes live under
+    // debugUnitTest paths, which the **/debug/ segment does not match.
     classDirectories.setFrom(
-        fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
-            exclude("**/R.class", "**/R\$*.class", "**/BuildConfig.class")
-        },
-        fileTree(layout.buildDirectory.dir("intermediates/javac/debug/classes")) {
+        fileTree(layout.buildDirectory) {
+            include("**/debug/**/*.class")
             exclude(
                 "**/R.class", "**/R\$*.class", "**/BuildConfig.class",
+                "**/test/**", "**/androidTest/**",
             )
         },
     )
+    doFirst {
+        val classFiles = classDirectories.files.count { it.extension == "class" }
+        println("jacocoTestReport: $classFiles class files in classDirectories")
+    }
     sourceDirectories.setFrom(files("src/main/kotlin", "src/main/java"))
     executionData.setFrom(fileTree(layout.buildDirectory.dir("jacoco")) { include("**/*.exec") })
     reports {
