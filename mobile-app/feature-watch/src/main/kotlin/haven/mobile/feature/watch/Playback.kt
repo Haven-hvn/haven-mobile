@@ -41,6 +41,22 @@ import kotlin.coroutines.resumeWithException
  * failure rendered as a silent black screen. [WatchViewModel] collects this
  * and converts the open item to a retryable Failed state.
  */
+/**
+ * Media3 player errors arrive as platform text (codec names, source URLs,
+ * stable code names). The reader gets a sentence and a next step; the raw
+ * code name is for logs/diagnostics, not for the error screen.
+ */
+internal fun playerErrorMessage(errorCodeName: String?): String {
+    val name = errorCodeName.orEmpty()
+    return when {
+        "DECODER" in name || "PARSING" in name || "FORMAT" in name ->
+            "This device couldn't play this file's format. Try again, or open it on another device."
+        "NETWORK" in name || "_IO_" in name ->
+            "The connection dropped while playing. Try again when you have signal."
+        else -> "The player hit a problem with this item. Tap Try again."
+    }
+}
+
 object PlaybackErrorBus {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
@@ -97,9 +113,7 @@ internal fun rememberPlaybackController(
         if (controller != null) {
             controller.addListener(object : Player.Listener {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                    PlaybackErrorBus.report(
-                        error.message ?: "Playback failed (${error.errorCodeName}). Tap Try again.",
-                    )
+                    PlaybackErrorBus.report(playerErrorMessage(error.errorCodeName))
                 }
             })
             // The service owns the player, so re-expanding the viewer reconnects to the same
