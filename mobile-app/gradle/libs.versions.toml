@@ -17,9 +17,7 @@ coroutines = "1.11.0"
 uniswapSdk = "1.0.0"
     datetime = "0.8.0"
     serialization = "1.13.0"
-benchmark = "1.3.0"
 xmtp = "4.2.3"
-tracing = "1.2.0"
 
 [libraries]
 uniswap-sdk = { module = "studio.zaha.uniswap:uniswap-sdk", version.ref = "uniswapSdk" }
@@ -53,8 +51,6 @@ androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref =
 androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version = "2.12.0" }
-androidx-benchmark-macro = { module = "androidx.benchmark:benchmark-macro", version.ref = "benchmark" }
-androidx-tracing = { module = "androidx.tracing:tracing", version.ref = "tracing" }
 androidx-pdf-renderer = { module = "androidx.pdf:pdf-renderer", version = "1.0.0" }
 hilt = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }

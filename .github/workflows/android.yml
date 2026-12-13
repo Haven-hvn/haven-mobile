@@ -141,6 +141,21 @@ jobs:
           path: haven-mobile/mobile-app/**/build/reports/lint-results-debug.xml
           if-no-files-found: ignore
 
+      # Coverage measurement pilot (core-domain; spec §6 floor is 80%): report-only,
+      # non-blocking until the numbers are known and the wiring is proven.
+      - name: JaCoCo coverage (core-domain pilot)
+        continue-on-error: true
+        working-directory: haven-mobile/mobile-app
+        run: ./gradlew :core-domain:jacocoTestReport --continue
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-core-domain
+          path: haven-mobile/mobile-app/core-domain/build/reports/jacoco/**/*
+          if-no-files-found: ignore
+
       - name: Build debug APK
         working-directory: haven-mobile/mobile-app
         run: ./gradlew :app:assembleDebug -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }}

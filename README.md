@@ -49,8 +49,8 @@ cp mobile-app/local.properties.example mobile-app/local.properties
 
 cd mobile-app
 ./gradlew testDebugUnitTest   # unit tests
-./gradlew :app:assembleDebug  # universal APK
-./gradlew :app:assembleDebug -Pabi=x86_64   # single-ABI APK
+./gradlew :app:assembleDebug  # universal APK (debug)
+./gradlew :app:assembleRelease -Pabi=arm64-v8a   # single-ABI release APK (R8-minified)
 ```
 
 Two prerequisites CI handles automatically:
@@ -102,7 +102,8 @@ against `haven-dapp`'s entity parser — wins.
 ## Releases
 
 Signed tag `v0.1.N-<shortsha>` first, GitHub release immediately after, then
-the `android` workflow builds and uploads the universal and x86_64 APKs.
+the `android` workflow builds and uploads the release APKs (universal +
+arm64 + the debug fallback).
 Full ritual, including why the order matters: [`RELEASING.md`](RELEASING.md).
 CI stamps `versionCode` (workflow run number) and `versionName` (from the
 tag, `0.1.N`) into the APKs; Settings shows the installed build's real
