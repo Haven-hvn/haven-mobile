@@ -143,9 +143,12 @@ internal data class Filters(
     val followedOwners: Set<String> = emptySet(),
 )
 
+// @Inject lives on the primary constructor (which keeps its test-friendly
+// default for the pack engine): a secondary @Inject constructor over the same
+// parameters is a platform declaration clash — nullable params erase identically.
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class LibraryViewModel(
+class LibraryViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     /** Exposed so the trade sheet can execute swaps through the connected wallet. */
     val walletSession: WalletSession,
@@ -156,27 +159,6 @@ class LibraryViewModel(
     private val settingsRepository: SettingsRepository,
     private val offlinePackEngine: OfflinePackEngine? = null,
 ) : ViewModel() {
-
-    @Inject
-    constructor(
-        mediaRepository: MediaRepository,
-        walletSession: WalletSession,
-        hiddenItems: HiddenItemsStore,
-        favouritesStore: FavouritesStore,
-        followStore: FollowStore,
-        seenStore: SeenStore,
-        settingsRepository: SettingsRepository,
-        offlinePackEngine: OfflinePackEngine,
-    ) : this(
-        mediaRepository = mediaRepository,
-        walletSession = walletSession,
-        hiddenItems = hiddenItems,
-        favouritesStore = favouritesStore,
-        followStore = followStore,
-        seenStore = seenStore,
-        settingsRepository = settingsRepository,
-        offlinePackEngine = offlinePackEngine as OfflinePackEngine?,
-    )
 
     private val query = MutableStateFlow("")
     private val category = MutableStateFlow(LibraryCategory.ALL)
