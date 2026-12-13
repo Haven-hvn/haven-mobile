@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Media3 keeps audio playing while the screen is off. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Playback notification (lockscreen/shade controls). Runtime-requested once,
+         at first playback, with an in-app rationale — see NotificationPermissionPolicy. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- Video and PDF viewers need a real screen; phones and tablets only. -->

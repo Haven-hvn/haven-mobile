@@ -185,6 +185,7 @@ jobs:
             ls -R apk
             adb devices
             adb install -t apk/app-x86_64-debug.apk
+            adb shell dumpsys package haven.mobile | grep -q "android.permission.POST_NOTIFICATIONS" || { echo "::error::startup-smoke: POST_NOTIFICATIONS not declared in manifest"; exit 1; }
             adb logcat -c
             adb shell am start -W -n haven.mobile/haven.mobile.app.LauncherActivity
             sleep 15

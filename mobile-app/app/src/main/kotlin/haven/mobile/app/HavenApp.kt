@@ -24,7 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavDestination
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -120,6 +125,45 @@ fun HavenApp(
     // hides on the viewer itself, where the full player is already visible.
     val playerViewModel: NowPlayingViewModel = hiltViewModel()
     val nowPlayingTrack by playerViewModel.track.collectAsState()
+
+    // The one-time notification-permission ask, owed when playback first stages
+    // (see NotificationPermissionPolicy in feature-watch). The rationale leads;
+    // the system prompt follows only on Allow. Every exit path records the ask
+    // as spent, so the reader is interrupted at most once per install.
+    val notificationPermissionPending by playerViewModel.notificationPermissionPending.collectAsState()
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        playerViewModel.onNotificationPermissionOutcome()
+    }
+    if (notificationPermissionPending) {
+        AlertDialog(
+            onDismissRequest = { playerViewModel.onNotificationPermissionOutcome() },
+            title = { Text("Playback controls") },
+            text = {
+                Text(
+                    "Haven can only show its playback notification — play, pause and skip " +
+                        "from the lock screen and notification shade — if Android lets it " +
+                        "post notifications. That is all this permission is used for; the " +
+                        "app sends nothing else.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                ) {
+                    Text("Allow notifications")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { playerViewModel.onNotificationPermissionOutcome() }) {
+                    Text("Not now")
+                }
+            },
+        )
+    }
 
     HavenScreen(
         bottomBar = {
