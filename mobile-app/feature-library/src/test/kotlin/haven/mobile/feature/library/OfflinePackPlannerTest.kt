@@ -261,6 +261,7 @@ class OfflinePackPlannerTest {
             PieceRef(
                 pieceCid = it,
                 size = sizeBytes ?: 0L,
+                providerServiceUrls = emptyList(),
                 chain = FocChain.CALIBRATION,
             )
         },

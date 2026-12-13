@@ -234,6 +234,7 @@ class LibraryShelfSelectionTest {
             pieceRef = PieceRef(
                 pieceCid = "bafk-$id",
                 size = 4_096L,
+                providerServiceUrls = emptyList(),
                 chain = FocChain.CALIBRATION,
             ),
             filecoinCid = null,
