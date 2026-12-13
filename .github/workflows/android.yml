@@ -105,7 +105,7 @@ jobs:
         working-directory: launch-kotlin-sdk
         run: |
           echo "org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8" >> gradle.properties
-          ./gradlew :uniswap-sdk:publishToMavenLocal :uniswap-sdk-flow:publishToMavenLocal -x test
+          ./gradlew :uniswap-sdk:publishToMavenLocal :uniswap-sdk-flow:publishToMavenLocal -x test --no-daemon --console=plain
           ls -R ~/.m2/repository/studio/zaha/uniswap
 
       # APK identity: versionCode is the workflow run number (monotonic across
@@ -125,13 +125,13 @@ jobs:
 
       - name: Run unit tests
         working-directory: haven-mobile/mobile-app
-        run: ./gradlew testDebugUnitTest --continue
+        run: ./gradlew testDebugUnitTest --continue --no-daemon --console=plain
 
       # Hard gate on lint errors (NewApi & friends); warnings stay visible in
       # the uploaded report. First run caught a real API-28 crash in Settings.
       - name: Android Lint
         working-directory: haven-mobile/mobile-app
-        run: ./gradlew lintDebug --continue
+        run: ./gradlew lintDebug --continue --no-daemon --console=plain
 
       - name: Upload lint report
         if: always()
@@ -146,7 +146,7 @@ jobs:
       - name: JaCoCo coverage (core-domain pilot)
         continue-on-error: true
         working-directory: haven-mobile/mobile-app
-        run: ./gradlew :core-domain:jacocoTestReport --continue
+        run: ./gradlew :core-domain:jacocoTestReport --continue --no-daemon --console=plain
 
       - name: Upload coverage report
         if: always()
@@ -157,8 +157,9 @@ jobs:
           if-no-files-found: ignore
 
       - name: Build debug APK
+        timeout-minutes: 20
         working-directory: haven-mobile/mobile-app
-        run: ./gradlew :app:assembleDebug -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }}
+        run: ./gradlew :app:assembleDebug -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }} --no-daemon --console=plain
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -171,10 +172,11 @@ jobs:
       # boots; this universal twin is the primary GitHub-release asset (debug stays
       # attached alongside it as a fallback while minified builds accumulate cycles).
       - name: Build universal release APK
+        timeout-minutes: 20
         working-directory: haven-mobile/mobile-app
         # Stage immediately: later -Pabi invocations wipe apk/release outputs.
         run: |
-          ./gradlew :app:assembleRelease -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }}
+          ./gradlew :app:assembleRelease -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }} --no-daemon --console=plain
           mkdir -p "$GITHUB_WORKSPACE/release-apks" && cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/release-apks/app-release.apk"
 
       - name: Upload release APK artifact
@@ -188,9 +190,10 @@ jobs:
       # size most phones should download. Built before the x86_64 step below
       # (splits replace, not add, the release output per invocation).
       - name: Build arm64 release APK
+        timeout-minutes: 20
         working-directory: haven-mobile/mobile-app
         run: |
-          ./gradlew :app:assembleRelease -Pabi=arm64-v8a -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }}
+          ./gradlew :app:assembleRelease -Pabi=arm64-v8a -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }} --no-daemon --console=plain
           mkdir -p "$GITHUB_WORKSPACE/release-apks" && cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/release-apks/app-arm64-v8a-release.apk"
 
       - name: Upload arm64 release APK artifact
@@ -215,8 +218,9 @@ jobs:
       # It runs last: enabling splits replaces, not adds, the APK output, so
       # every step above has already taken the universal APK.
       - name: Build the x86_64 release APK
+        timeout-minutes: 20
         working-directory: haven-mobile/mobile-app
-        run: ./gradlew :app:assembleRelease -Pabi=x86_64 -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }} --stacktrace
+        run: ./gradlew :app:assembleRelease -Pabi=x86_64 -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.name }} --stacktrace --no-daemon --console=plain
 
       - name: Upload the x86_64 release APK artifact
         uses: actions/upload-artifact@v4
