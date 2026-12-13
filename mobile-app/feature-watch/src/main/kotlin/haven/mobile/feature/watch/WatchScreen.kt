@@ -49,11 +49,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -935,8 +937,16 @@ private fun PdfPage(
     widthPx: Int,
     totalPages: Int,
 ) {
-    val page by produceState<Bitmap?>(initialValue = null, index, widthPx) {
-        value = withContext(Dispatchers.Default) { document.renderPage(index, widthPx) }
+    // renderPage returns null for both "not ready" and "failed" - without a
+    // separate flag a failed page spins forever, indistinguishable from a slow
+    // render. renderFailed is set only when an attempt completes with null,
+    // and retryTick re-runs the producer.
+    var renderFailed by remember(index, widthPx) { mutableStateOf(false) }
+    var retryTick by remember(index, widthPx) { mutableIntStateOf(0) }
+    val page by produceState<Bitmap?>(initialValue = null, index, widthPx, retryTick) {
+        val rendered = withContext(Dispatchers.Default) { document.renderPage(index, widthPx) }
+        renderFailed = rendered == null
+        value = rendered
     }
 
     Surface(
@@ -945,7 +955,30 @@ private fun PdfPage(
         modifier = Modifier.fillMaxWidth(),
     ) {
         val rendered = page
-        if (rendered == null) {
+        if (rendered == null && renderFailed) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(PAGE_PLACEHOLDER_ASPECT),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Couldn't render page ${index + 1}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = {
+                            renderFailed = false
+                            retryTick++
+                        },
+                    ) {
+                        Text("Try again")
+                    }
+                }
+            }
+        } else if (rendered == null) {
             // Placeholder keeps the scroll position stable while the page is rasterising.
             Box(
                 modifier = Modifier

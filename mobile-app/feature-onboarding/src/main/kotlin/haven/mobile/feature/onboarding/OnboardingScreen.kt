@@ -246,17 +246,25 @@ fun OnboardingScreen(
                         }
                         Spacer(Modifier.height(HavenSpacing.md))
                     }
-                    UnlockStepState.Unlocking -> Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(vertical = HavenSpacing.sm),
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(HavenSpacing.md))
-                        Text(
-                            text = "Unlocking your epoch\u2026",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    UnlockStepState.Unlocking -> Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(vertical = HavenSpacing.sm),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(HavenSpacing.md))
+                            Text(
+                                text = "Unlocking your epoch\u2026",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        // Same escape as the Checking state above: waiting on a
+                        // wallet signature must never trap a just-connected reader.
+                        TextButton(onClick = { viewModel.skipUnlock() }) {
+                            Text("Skip for now \u2014 Library will ask when a video opens")
+                        }
+                        Spacer(Modifier.height(HavenSpacing.md))
                     }
                     else -> Unit
                 }

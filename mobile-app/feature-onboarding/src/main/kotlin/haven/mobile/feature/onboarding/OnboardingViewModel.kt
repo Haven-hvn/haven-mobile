@@ -138,7 +138,14 @@ class OnboardingViewModel @Inject constructor(
         if (_xmtpStep.value !is XmtpStepState.Ready) _xmtpStep.value = XmtpStepState.Skipped
     }
 
+    /** In-flight epoch unlock, so skipping it stops the wait instead of stranding the reader. */
+    private var unlockJob: Job? = null
+
     fun skipUnlock() {
+        // Cancel the wait too: skipping the screen while the job runs on would
+        // leave the wallet prompt to ambush the reader later in Library.
+        unlockJob?.cancel()
+        unlockJob = null
         if (!_unlockStep.value.settled) _unlockStep.value = UnlockStepState.Skipped
     }
 
@@ -193,7 +200,7 @@ class OnboardingViewModel @Inject constructor(
     fun unlockLibrary() {
         val items = pendingUnlockItems
         if (items.isEmpty() || _unlockStep.value is UnlockStepState.Unlocking) return
-        viewModelScope.launch {
+        unlockJob = viewModelScope.launch {
             _unlockStep.value = UnlockStepState.Unlocking
             val results = havenAol.decryptAll(items, walletSession)
             _unlockStep.value = if (results.any { it.isSuccess }) {
