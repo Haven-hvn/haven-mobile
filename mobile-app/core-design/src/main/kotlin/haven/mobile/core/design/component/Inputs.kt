@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import haven.mobile.core.design.HavenSpacing
@@ -168,7 +169,13 @@ fun SettingSwitchRow(
     modifier: Modifier = Modifier,
     supporting: String? = null,
 ) {
-    SettingRow(title = title, supporting = supporting, modifier = modifier) {
+    // One merged node: TalkBack hears "Title, supporting, On, switch" in a
+    // single stop instead of an unlabelled switch detached from its label.
+    SettingRow(
+        title = title,
+        supporting = supporting,
+        modifier = modifier.semantics(mergeDescendants = true) {},
+    ) {
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
@@ -182,7 +189,11 @@ fun SettingChoiceRow(
     modifier: Modifier = Modifier,
     supporting: String? = null,
 ) {
-    SettingRow(title = title, supporting = supporting, modifier = modifier) {
+    SettingRow(
+        title = title,
+        supporting = supporting,
+        modifier = modifier.semantics(mergeDescendants = true) {},
+    ) {
         RadioButton(selected = selected, onClick = onSelect)
     }
 }
@@ -205,7 +216,11 @@ fun SettingSliderRow(
     steps: Int = 0,
     supporting: String? = null,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
