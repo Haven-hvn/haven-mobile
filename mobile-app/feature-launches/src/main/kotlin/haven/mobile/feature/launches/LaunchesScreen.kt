@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -185,6 +186,9 @@ private fun LaunchRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen)
+            // One merged stop (title, stage line, token/creator): without it
+            // TalkBack visits each text separately and never surfaces the row tap.
+            .semantics(mergeDescendants = true) {}
             .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {

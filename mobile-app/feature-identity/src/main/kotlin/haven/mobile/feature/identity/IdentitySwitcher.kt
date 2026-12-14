@@ -34,6 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,6 +116,15 @@ fun IdentityRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(enabled = !isActive, onClick = onSwitch)
+            // Name the row tap itself (children stay their own stops: the
+            // edit/delete buttons must not merge into the switch action).
+            .semantics {
+                contentDescription = if (isActive) {
+                    "${identity.displayLabel}, active identity"
+                } else {
+                    "Switch to ${identity.displayLabel}"
+                }
+            }
             .padding(vertical = HavenSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
