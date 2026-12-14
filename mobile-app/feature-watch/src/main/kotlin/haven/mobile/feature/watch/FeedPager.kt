@@ -73,6 +73,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -180,6 +181,9 @@ fun FeedPager(
     val diagnostics by viewModel.diagnostics.collectAsState()
     val shuffleMode by viewModel.shuffleMode.collectAsState()
     val playQueue by viewModel.playQueue.collectAsState()
+    // Feed-wide sound choice: autoplay is with sound by decision, but a mute
+    // must stick across pages - per-stage state blasted the next video on swipe.
+    var feedMuted by rememberSaveable { mutableStateOf(false) }
     val walletAddress by viewModel.walletSession.address.collectAsState()
     val enabledChains by viewModel.enabledChains.collectAsState()
     val resumeCursor by viewModel.resumeCursor.collectAsState()
@@ -360,6 +364,8 @@ fun FeedPager(
                 onToggleChrome = onToggleChrome,
                 onShowChrome = onShowChrome,
                 onHideChrome = onHideChrome,
+                muted = feedMuted,
+                onMutedChange = { feedMuted = it },
             )
         }
         }
@@ -418,6 +424,8 @@ private fun FeedPage(
     filtersHighlighted: Boolean = false,
     onOpenShelf: (() -> Unit)? = null,
     followedOwners: Set<String> = emptySet(),
+    muted: Boolean = false,
+    onMutedChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     // The floating sections bar is Material's 80dp NavigationBar PLUS the system
@@ -479,6 +487,8 @@ private fun FeedPage(
                         onShowChrome = onShowChrome,
                         onHideChrome = onHideChrome,
                         bottomClearance = if (chromeVisible) navClearance else 0.dp,
+                        muted = muted,
+                        onMutedChange = onMutedChange,
                     )
                     MediaKind.AUDIO -> FeedAudioStage(
                         item = ready.item,
@@ -509,6 +519,8 @@ private fun FeedPage(
                         onShowChrome = onShowChrome,
                         onHideChrome = onHideChrome,
                         bottomClearance = if (chromeVisible) navClearance else 0.dp,
+                        muted = muted,
+                        onMutedChange = onMutedChange,
                     )
                 }
                 else -> Unit // poster + state affordance below
@@ -1011,6 +1023,8 @@ private fun FeedVideoStage(
     onShowChrome: () -> Unit = {},
     onHideChrome: () -> Unit = {},
     bottomClearance: Dp = 0.dp,
+    muted: Boolean = false,
+    onMutedChange: (Boolean) -> Unit = {},
 ) {
     val controller by if (streamUri != null) {
         rememberPlaybackController(streamUri = streamUri)
@@ -1024,9 +1038,9 @@ private fun FeedVideoStage(
 
     val progress = rememberPlaybackProgress(controller)
     val isPlaying = rememberIsPlaying(controller)
-    // Autoplay is with sound by decision; this pill is the in-page way back off it.
-    // Scoped to the settled stage: swiping away and back starts sounded again.
-    var muted by remember { mutableStateOf(false) }
+    // Autoplay is with sound by decision; this pill is the in-page way back off
+    // it. The choice is hoisted to the feed (feedMuted): muting one video and
+    // swiping must not blast the next one - the pill's promise is persistence.
     LaunchedEffect(controller, muted) {
         controller?.setVolume(if (muted) 0f else 1f)
     }
@@ -1100,7 +1114,7 @@ private fun FeedVideoStage(
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.45f), CircleShape)
                     .clickable {
-                        muted = !muted
+                        onMutedChange(!muted)
                         onShowChrome()
                     }
                     .semantics { this.contentDescription = if (muted) "Unmute" else "Mute" }

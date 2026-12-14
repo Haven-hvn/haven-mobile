@@ -355,7 +355,9 @@ private fun WaveformSeekBar(
                                 scrubFraction = (offset.x / widthPx).coerceIn(0f, 1f)
                             },
                             onDragEnd = {
-                                onSeek(seekFractionToMs(scrubFraction, duration))
+                                // Same guard as the tap path: with no known duration
+                                // (still connecting) a scrub must not seek to 0.
+                                if (duration > 0L) onSeek(seekFractionToMs(scrubFraction, duration))
                                 scrubbing = false
                             },
                             onDragCancel = { scrubbing = false },
