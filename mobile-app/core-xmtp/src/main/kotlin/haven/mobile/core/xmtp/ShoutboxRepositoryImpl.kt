@@ -139,7 +139,7 @@ class ShoutboxRepositoryImpl @Inject constructor(
         sessionJob?.cancel()
         sessionJob = null
         teardownRoom()
-        _state.update { it.copy(status = ShoutboxStatus.Idle, messages = emptyList(), sendError = null) }
+        _state.update { it.copy(status = ShoutboxStatus.Idle, messages = emptyList(), sendError = null, memberCount = null) }
     }
 
     override suspend fun send(text: String): Boolean {
@@ -256,7 +256,7 @@ class ShoutboxRepositoryImpl @Inject constructor(
         attachedGroup = null
         attachedGroupId = null
         _state.update {
-            it.copy(status = ShoutboxStatus.WaitingForGroup, roomUrl = url, messages = emptyList())
+            it.copy(status = ShoutboxStatus.WaitingForGroup, roomUrl = url, messages = emptyList(), memberCount = null)
         }
 
         val gunClient = GunClient(ShoutboxProtocol.DEFAULT_GUN_RELAY, scope)
@@ -532,6 +532,7 @@ class ShoutboxRepositoryImpl @Inject constructor(
 
     private suspend fun refreshMembers(group: Group) {
         val members = runCatching { group.members() }.getOrNull() ?: return
+        _state.update { it.copy(memberCount = members.size) }
         synchronized(lock) {
             for (member in members) {
                 val address = member.identities

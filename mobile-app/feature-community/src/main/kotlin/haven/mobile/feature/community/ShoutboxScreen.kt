@@ -108,7 +108,11 @@ fun ShoutboxScreen(
         HavenTopBar(
             title = "OpenFileBot agent",
             // Human subtitle: the raw room URL is a settings-grade detail, not a header.
-            subtitle = "Ask for files — replies judged by what you hold",
+            // Presence leads once known - an empty-seeming room with no count
+            // reads as broken rather than merely quiet.
+            subtitle = state.memberCount?.takeIf { it > 0 }?.let { count ->
+                "$count in the room · replies judged by what you hold"
+            } ?: "Ask for files — replies judged by what you hold",
         )
 
         val status = state.status

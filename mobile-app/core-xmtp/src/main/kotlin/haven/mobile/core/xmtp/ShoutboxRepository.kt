@@ -56,6 +56,12 @@ data class ShoutboxUiState(
      * and keeps the draft, so tapping send again retries the same text.
      */
     val sendError: String? = null,
+    /**
+     * Members in the attached group, once known. Presence answers "is anyone
+     * here / is the agent seated" before the reader invests in asking - an
+     * empty-seeming room with no count reads as broken, not empty.
+     */
+    val memberCount: Int? = null,
 )
 
 /**
