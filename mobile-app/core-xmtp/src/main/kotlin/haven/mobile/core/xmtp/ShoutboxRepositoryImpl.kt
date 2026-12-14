@@ -76,6 +76,26 @@ class ShoutboxRepositoryImpl @Inject constructor(
     private var joinJob: Job? = null
     private var fallbackJob: Job? = null
 
+    private fun skipPrefs() = context.getSharedPreferences("haven_xmtp", Context.MODE_PRIVATE)
+
+    private fun connectedWalletLower(): String? =
+        walletSession.address.value?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+
+    override fun hasSkippedIdentity(): Boolean {
+        val address = connectedWalletLower() ?: return false
+        return runCatching { skipPrefs().getBoolean("skip_identity/$address", false) }.getOrDefault(false)
+    }
+
+    override fun markIdentitySkipped() {
+        val address = connectedWalletLower() ?: return
+        runCatching { skipPrefs().edit().putBoolean("skip_identity/$address", true).apply() }
+    }
+
+    override fun clearIdentitySkipped() {
+        val address = connectedWalletLower() ?: return
+        runCatching { skipPrefs().edit().remove("skip_identity/$address").apply() }
+    }
+
     override suspend fun hasStoredIdentity(): Boolean {
         val address = walletSession.address.value?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
             ?: return false

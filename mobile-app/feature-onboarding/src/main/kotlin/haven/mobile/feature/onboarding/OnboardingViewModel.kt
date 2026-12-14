@@ -120,10 +120,13 @@ class OnboardingViewModel @Inject constructor(
                 } else if (_xmtpStep.value != XmtpStepState.Ready &&
                     _xmtpStep.value != XmtpStepState.Skipped
                 ) {
-                    _xmtpStep.value = if (shoutboxRepository.hasStoredIdentity()) {
-                        XmtpStepState.Ready
-                    } else {
-                        XmtpStepState.NeedsJoin
+                    _xmtpStep.value = when {
+                        shoutboxRepository.hasStoredIdentity() -> XmtpStepState.Ready
+                        // A previous skip sticks: settled immediately, so a
+                        // returning user who never wants XMTP lands in Library
+                        // on this very pass instead of being re-offered the step.
+                        shoutboxRepository.hasSkippedIdentity() -> XmtpStepState.Skipped
+                        else -> XmtpStepState.NeedsJoin
                     }
                 }
                 if (address != null && unlockCheckedFor != address.lowercase()) {
@@ -135,7 +138,12 @@ class OnboardingViewModel @Inject constructor(
     }
 
     fun skipXmtp() {
-        if (_xmtpStep.value !is XmtpStepState.Ready) _xmtpStep.value = XmtpStepState.Skipped
+        if (_xmtpStep.value !is XmtpStepState.Ready) {
+            // Persisted, not just in-memory: without this the step came back
+            // on every launch for users who had already declined it.
+            shoutboxRepository.markIdentitySkipped()
+            _xmtpStep.value = XmtpStepState.Skipped
+        }
     }
 
     /** In-flight epoch unlock, so skipping it stops the wait instead of stranding the reader. */
@@ -159,6 +167,28 @@ class OnboardingViewModel @Inject constructor(
     private fun checkLibraryUnlock(address: String) {
         viewModelScope.launch {
             _unlockStep.value = UnlockStepState.Checking
+            // Fast path (the returning-user case): onboarding's whole job is
+            // getting the reader decrypt-ready, and that state persists on
+            // device. If the local mirror already shows accessible items and
+            // every sealed bucket already has its epoch key cached, the reader
+            // can decrypt today — settle None immediately and auto-advance to
+            // Library instead of holding them on the gate behind a network
+            // refresh. Only a genuinely uncached bucket (or an empty mirror,
+            // e.g. first connect) falls through to the refresh below.
+            val local = runCatching { mediaRepository.observeAccessible().first() }
+                .getOrDefault(emptyList())
+            if (local.isNotEmpty()) {
+                val localCandidates = local.filter { item ->
+                    (item.kind == MediaKind.VIDEO || item.kind == MediaKind.AUDIO) &&
+                        item.isEncrypted && !item.feedLocked && epochBucketKey(item) != null
+                }
+                if (localCandidates.all { havenAol.hasCachedKey(it) }) {
+                    if (_unlockStep.value is UnlockStepState.Checking) {
+                        _unlockStep.value = UnlockStepState.None
+                    }
+                    return@launch
+                }
+            }
             // Refresh first so the verdict is this connect's balances, not a
             // stale mirror from a previous session. A failed refresh leaves
             // Library's settle-time auto-sign as the fallback: None, not blocked.
@@ -219,6 +249,7 @@ class OnboardingViewModel @Inject constructor(
         viewModelScope.launch {
             _xmtpStep.value = XmtpStepState.Joining
             _xmtpStep.value = if (shoutboxRepository.ensureIdentity()) {
+                shoutboxRepository.clearIdentitySkipped()
                 XmtpStepState.Ready
             } else {
                 XmtpStepState.Error("The room signature didn't complete. You can skip this and join later from the Agent tab.")

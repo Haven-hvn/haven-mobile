@@ -73,6 +73,21 @@ interface ShoutboxRepository {
     suspend fun hasStoredIdentity(): Boolean
 
     /**
+     * True when the connected wallet previously chose "skip for now" on the
+     * onboarding XMTP step. Persisted per wallet so the skip sticks across
+     * launches — most users never join the room, and re-offering the step on
+     * every cold start is friction with no upside. Synchronous (a plain
+     * preferences read) so onboarding settles immediately instead of lingering.
+     */
+    fun hasSkippedIdentity(): Boolean = false
+
+    /** Records the skip for the connected wallet; no wallet, no write. */
+    fun markIdentitySkipped() = Unit
+
+    /** Clears a recorded skip (the user joined after all). */
+    fun clearIdentitySkipped() = Unit
+
+    /**
      * Creates (first time only, one wallet signature) or restores this wallet's
      * XMTP identity WITHOUT joining the room. This is the onboarding step:
      * explained up front, skippable, and never repeated — later connects use
