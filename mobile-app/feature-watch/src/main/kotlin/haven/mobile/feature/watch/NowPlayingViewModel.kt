@@ -112,7 +112,7 @@ class NowPlayingViewModel @Inject constructor(
                     val waitMs = deadline - System.currentTimeMillis()
                     if (waitMs > 0) delay(waitMs)
                     if (playbackSession.sleepDeadlineMs.value == deadline) {
-                        pauseServicePlayback(appContext)
+                        fadeOutAndPauseServicePlayback(appContext)
                         playbackSession.setSleepDeadline(null)
                     }
                 }

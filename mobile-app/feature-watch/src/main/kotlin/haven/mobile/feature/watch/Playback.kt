@@ -282,19 +282,27 @@ suspend fun stopServicePlayback(context: Context) {
 }
 
 /**
- * Pauses the service player without stopping it or clearing the queue - the
- * sleep timer's expiry action. Unlike [stopServicePlayback] (identity switch:
- * the queue belongs to the previous wallet), resume after a sleep pause is a
- * plain play on the intact queue. Best-effort like its sibling.
+ * Fades the service player down and pauses it - the sleep timer's expiry
+ * action. Unlike [stopServicePlayback] (identity switch: the queue belongs
+ * to the previous wallet), resume after a sleep pause is a plain play on the
+ * intact queue. Volume is restored before releasing so a morning resume
+ * starts at normal level even if the fade was cut short. Best-effort like
+ * its siblings.
  */
 @OptIn(UnstableApi::class)
-suspend fun pauseServicePlayback(context: Context) {
+suspend fun fadeOutAndPauseServicePlayback(context: Context, fadeMs: Long = 10_000L) {
     runCatching {
         val token = SessionToken(context, ComponentName(context, HavenPlaybackService::class.java))
         val controller = MediaController.Builder(context, token).buildAsync().await()
         try {
+            val steps = 10
+            for (step in 1..steps) {
+                controller.setVolume(1f - step.toFloat() / steps)
+                delay(fadeMs / steps)
+            }
             controller.pause()
         } finally {
+            runCatching { controller.setVolume(1f) }
             controller.release()
         }
     }
