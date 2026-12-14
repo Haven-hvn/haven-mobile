@@ -56,8 +56,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.ProgressRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
@@ -334,7 +336,22 @@ private fun WaveformSeekBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(WAVEFORM_HEIGHT)
-                .semantics { contentDescription = "Seek" },
+                // A bare "Seek" label gives assistive tech nothing to act on:
+                // advertise the % position and accept scrub adjustments, so
+                // TalkBack users can move through the track like sighted ones
+                // drag the waveform.
+                .semantics {
+                    contentDescription = "Seek"
+                    progressRangeInfo = ProgressRangeInfo(played, 0f..1f)
+                    setProgress { target ->
+                        if (duration > 0L) {
+                            onSeek(seekFractionToMs(target, duration))
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                },
         ) {
             val widthPx = constraints.maxWidth.toFloat()
             val onSeekAt: (Float) -> Unit = { x ->
