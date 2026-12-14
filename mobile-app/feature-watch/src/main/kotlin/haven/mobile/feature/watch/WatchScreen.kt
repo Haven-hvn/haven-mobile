@@ -148,6 +148,7 @@ fun WatchScreen(
     val shuffleMode by viewModel.shuffleMode.collectAsState()
     val shuffleNotice by viewModel.shuffleNotice.collectAsState()
     val sleepDeadlineMs by viewModel.sleepDeadlineMs.collectAsState()
+    val playbackSpeed by viewModel.playbackSpeed.collectAsState()
     val playQueue by viewModel.playQueue.collectAsState()
 
     LaunchedEffect(itemId) { viewModel.open(itemId) }
@@ -284,6 +285,10 @@ fun WatchScreen(
                                 onConsumeShuffleNotice = { viewModel.consumeShuffleNotice() },
                                 sleepDeadlineMs = sleepDeadlineMs,
                                 onSleepTimerMinutes = { viewModel.onSleepTimerMinutes(it) },
+                                playbackSpeed = playbackSpeed,
+                                onCyclePlaybackSpeed = {
+                                    viewModel.onPlaybackSpeed(nextPlaybackSpeed(playbackSpeed))
+                                },
                                 onToggleAlbumShuffle = { viewModel.toggleAlbumShuffle() },
                                 onGlobalShuffle = { viewModel.startGlobalShuffle() },
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
@@ -298,6 +303,10 @@ fun WatchScreen(
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                                 onShare = { shareMedia(watchContext, media) },
                                 onLaunchToken = { navController.openAgentLaunch(media) },
+                                playbackSpeed = playbackSpeed,
+                                onCyclePlaybackSpeed = {
+                                    viewModel.onPlaybackSpeed(nextPlaybackSpeed(playbackSpeed))
+                                },
                             )
                         }
 
@@ -366,6 +375,10 @@ fun WatchScreen(
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
                                 onShare = { shareMedia(watchContext, media) },
                                 onLaunchToken = { navController.openAgentLaunch(media) },
+                                playbackSpeed = playbackSpeed,
+                                onCyclePlaybackSpeed = {
+                                    viewModel.onPlaybackSpeed(nextPlaybackSpeed(playbackSpeed))
+                                },
                             )
                             MediaKind.AUDIO -> AudioViewer(
                                 media = media,
@@ -379,6 +392,10 @@ fun WatchScreen(
                                 onConsumeShuffleNotice = { viewModel.consumeShuffleNotice() },
                                 sleepDeadlineMs = sleepDeadlineMs,
                                 onSleepTimerMinutes = { viewModel.onSleepTimerMinutes(it) },
+                                playbackSpeed = playbackSpeed,
+                                onCyclePlaybackSpeed = {
+                                    viewModel.onPlaybackSpeed(nextPlaybackSpeed(playbackSpeed))
+                                },
                                 onToggleAlbumShuffle = { viewModel.toggleAlbumShuffle() },
                                 onGlobalShuffle = { viewModel.startGlobalShuffle() },
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
@@ -538,11 +555,16 @@ private fun PlayerViewer(
     onToggleFavourite: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onLaunchToken: (() -> Unit)? = null,
+    playbackSpeed: Float = 1f,
+    onCyclePlaybackSpeed: () -> Unit = {},
 ) {
     val controller by if (streamUri != null) {
-        rememberPlaybackController(streamUri = streamUri)
+        rememberPlaybackController(streamUri = streamUri, playbackSpeed = playbackSpeed)
     } else {
-        rememberPlaybackController(file = checkNotNull(file) { "PlayerViewer needs a file or a stream URI" })
+        rememberPlaybackController(
+            file = checkNotNull(file) { "PlayerViewer needs a file or a stream URI" },
+            playbackSpeed = playbackSpeed,
+        )
     }
 
     // Video floats over whatever the user opens next; audio does not need a window, it just keeps
@@ -588,6 +610,21 @@ private fun PlayerViewer(
                 )
             }
         }
+        // Speed chip: the stock controller has no speed control, and long-form
+        // video is where 1.25x/1.5x earns its keep.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = HavenSpacing.gutter),
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            TextButton(onClick = onCyclePlaybackSpeed) {
+                Text(
+                    text = "Speed: ${formatPlaybackSpeed(playbackSpeed)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
         MediaMeta(
             media = media,
             walletAddress = walletAddress,
@@ -622,6 +659,8 @@ private fun AudioViewer(
     onConsumeShuffleNotice: () -> Unit = {},
     sleepDeadlineMs: Long? = null,
     onSleepTimerMinutes: (Int) -> Unit = {},
+    playbackSpeed: Float = 1f,
+    onCyclePlaybackSpeed: () -> Unit = {},
     onToggleAlbumShuffle: () -> Unit = {},
     onGlobalShuffle: () -> Unit = {},
     onToggleFavourite: (() -> Unit)? = null,
@@ -629,7 +668,12 @@ private fun AudioViewer(
     onLaunchToken: (() -> Unit)? = null,
 ) {
     val useQueue = playQueue.isNotEmpty()
-    val controller by rememberPlaybackController(file = file, queue = playQueue, streamUri = streamUri)
+    val controller by rememberPlaybackController(
+        file = file,
+        queue = playQueue,
+        streamUri = streamUri,
+        playbackSpeed = playbackSpeed,
+    )
 
     // Reconnecting to the service must never restart the album. `ensurePlayQueue` compares the
     // player's *actual* timeline to the desired queue: on a cold start it differs and the clipped
@@ -678,6 +722,8 @@ private fun AudioViewer(
             },
             sleepDeadlineMs = sleepDeadlineMs,
             onSleepTimerMinutes = onSleepTimerMinutes,
+            playbackSpeed = playbackSpeed,
+            onCyclePlaybackSpeed = onCyclePlaybackSpeed,
         )
 
         // Controls and the track list lead. Provenance/diagnostics are reference material, so they

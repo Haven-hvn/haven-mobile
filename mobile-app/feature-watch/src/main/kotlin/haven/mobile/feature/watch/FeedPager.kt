@@ -182,6 +182,7 @@ fun FeedPager(
     val diagnostics by viewModel.diagnostics.collectAsState()
     val shuffleMode by viewModel.shuffleMode.collectAsState()
     val sleepDeadlineMs by viewModel.sleepDeadlineMs.collectAsState()
+    val playbackSpeed by viewModel.playbackSpeed.collectAsState()
     val playQueue by viewModel.playQueue.collectAsState()
     // Feed-wide sound choice: autoplay is with sound by decision, but a mute
     // must stick across pages - per-stage state blasted the next video on swipe.
@@ -370,6 +371,8 @@ fun FeedPager(
                 onMutedChange = { feedMuted = it },
                 sleepDeadlineMs = sleepDeadlineMs,
                 onSleepTimerMinutes = { viewModel.onSleepTimerMinutes(it) },
+                playbackSpeed = playbackSpeed,
+                onCyclePlaybackSpeed = { viewModel.onPlaybackSpeed(nextPlaybackSpeed(playbackSpeed)) },
             )
         }
         }
@@ -432,6 +435,8 @@ private fun FeedPage(
     onMutedChange: (Boolean) -> Unit = {},
     sleepDeadlineMs: Long? = null,
     onSleepTimerMinutes: (Int) -> Unit = {},
+    playbackSpeed: Float = 1f,
+    onCyclePlaybackSpeed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // The floating sections bar is Material's 80dp NavigationBar PLUS the system
@@ -495,6 +500,8 @@ private fun FeedPage(
                         bottomClearance = if (chromeVisible) navClearance else 0.dp,
                         muted = muted,
                         onMutedChange = onMutedChange,
+                        playbackSpeed = playbackSpeed,
+                        onCyclePlaybackSpeed = onCyclePlaybackSpeed,
                     )
                     MediaKind.AUDIO -> FeedAudioStage(
                         item = ready.item,
@@ -506,6 +513,8 @@ private fun FeedPage(
                         onHideChrome = onHideChrome,
                         sleepDeadlineMs = sleepDeadlineMs,
                         onSleepTimerMinutes = onSleepTimerMinutes,
+                        playbackSpeed = playbackSpeed,
+                        onCyclePlaybackSpeed = onCyclePlaybackSpeed,
                     )
                     MediaKind.IMAGE -> FeedImageStage(item = ready.item, file = content.file)
                     MediaKind.DOCUMENT -> FeedDocumentStage(file = content.file)
@@ -522,6 +531,8 @@ private fun FeedPage(
                         onHideChrome = onHideChrome,
                         sleepDeadlineMs = sleepDeadlineMs,
                         onSleepTimerMinutes = onSleepTimerMinutes,
+                        playbackSpeed = playbackSpeed,
+                        onCyclePlaybackSpeed = onCyclePlaybackSpeed,
                     )
                     else -> FeedVideoStage(
                         streamUri = content.uri,
@@ -531,6 +542,8 @@ private fun FeedPage(
                         bottomClearance = if (chromeVisible) navClearance else 0.dp,
                         muted = muted,
                         onMutedChange = onMutedChange,
+                        playbackSpeed = playbackSpeed,
+                        onCyclePlaybackSpeed = onCyclePlaybackSpeed,
                     )
                 }
                 else -> Unit // poster + state affordance below
@@ -1044,11 +1057,16 @@ private fun FeedVideoStage(
     bottomClearance: Dp = 0.dp,
     muted: Boolean = false,
     onMutedChange: (Boolean) -> Unit = {},
+    playbackSpeed: Float = 1f,
+    onCyclePlaybackSpeed: () -> Unit = {},
 ) {
     val controller by if (streamUri != null) {
-        rememberPlaybackController(streamUri = streamUri)
+        rememberPlaybackController(streamUri = streamUri, playbackSpeed = playbackSpeed)
     } else {
-        rememberPlaybackController(file = checkNotNull(file) { "FeedVideoStage needs a file or a stream URI" })
+        rememberPlaybackController(
+            file = checkNotNull(file) { "FeedVideoStage needs a file or a stream URI" },
+            playbackSpeed = playbackSpeed,
+        )
     }
     EnablePictureInPicture(player = controller, enabled = true)
     // A revisit reconnects to the service player already holding this item; resuming is
@@ -1153,6 +1171,30 @@ private fun FeedVideoStage(
                     color = Color.White,
                 )
             }
+            // Speed pill under the sound pill: tap cycles playback speed.
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = HavenSpacing.md, top = 68.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                    .clickable {
+                        onCyclePlaybackSpeed()
+                        onShowChrome()
+                    }
+                    .semantics {
+                        this.contentDescription =
+                            "Playback speed ${formatPlaybackSpeed(playbackSpeed)}"
+                    }
+                    .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Speed ${formatPlaybackSpeed(playbackSpeed)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                )
+            }
         }
 
         if (player != null && !isPlaying) {
@@ -1234,8 +1276,15 @@ private fun FeedAudioStage(
     onHideChrome: () -> Unit = {},
     sleepDeadlineMs: Long? = null,
     onSleepTimerMinutes: (Int) -> Unit = {},
+    playbackSpeed: Float = 1f,
+    onCyclePlaybackSpeed: () -> Unit = {},
 ) {
-    val controller by rememberPlaybackController(file = file, queue = playQueue, streamUri = streamUri)
+    val controller by rememberPlaybackController(
+        file = file,
+        queue = playQueue,
+        streamUri = streamUri,
+        playbackSpeed = playbackSpeed,
+    )
     LaunchedEffect(controller, playQueue) {
         val c = controller ?: return@LaunchedEffect
         if (playQueue.isNotEmpty()) ensurePlayQueue(c, playQueue)
@@ -1286,6 +1335,8 @@ private fun FeedAudioStage(
             modifier = Modifier.fillMaxSize(),
             sleepDeadlineMs = sleepDeadlineMs,
             onSleepTimerMinutes = onSleepTimerMinutes,
+            playbackSpeed = playbackSpeed,
+            onCyclePlaybackSpeed = onCyclePlaybackSpeed,
         )
         chapters.getOrNull(currentChapter)?.let { chapter ->
             Surface(

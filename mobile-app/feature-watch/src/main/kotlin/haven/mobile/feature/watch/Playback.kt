@@ -89,12 +89,13 @@ internal fun rememberPlaybackController(
     file: File? = null,
     queue: List<QueueTrack> = emptyList(),
     streamUri: android.net.Uri? = null,
+    playbackSpeed: Float = 1f,
 ): State<MediaController?> {
     val context = LocalContext.current
     val itemUri = streamUri ?: android.net.Uri.fromFile(checkNotNull(file) { "file or streamUri required" })
     val identity = itemUri.toString()
 
-    return produceState<MediaController?>(initialValue = null, identity) {
+    val controllerState = produceState<MediaController?>(initialValue = null, identity) {
         val token = SessionToken(context, ComponentName(context, HavenPlaybackService::class.java))
         // Retry the service connection instead of swallowing the first failure
         // to a permanent null (infinite spinner): service starts can race.
@@ -139,6 +140,14 @@ internal fun rememberPlaybackController(
             controller?.release()
         }
     }
+
+    // Speed is player-global in the service: applying it here (once per
+    // surface that passes the session value) keeps every viewer in step,
+    // including changes made from another screen while reconnected.
+    LaunchedEffect(controllerState.value, playbackSpeed) {
+        controllerState.value?.setPlaybackSpeed(playbackSpeed)
+    }
+    return controllerState
 }
 
 /** Clipped media items for a chapter queue: Media3 handles track ends and next/previous. */

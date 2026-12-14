@@ -75,6 +75,31 @@ class PlaybackSessionTest {
     }
 
     @Test
+    fun `speed survives clear but cycles through presets`() {
+        val session = PlaybackSession()
+        session.setPlaybackSpeed(1.5f)
+        session.clear()
+        // A listening preference, not session data: identity switches keep it.
+        assertEquals(1.5f, session.playbackSpeed.value)
+
+        assertEquals(1f, nextPlaybackSpeed(0.75f))
+        assertEquals(1.25f, nextPlaybackSpeed(1f))
+        assertEquals(1.5f, nextPlaybackSpeed(1.25f))
+        assertEquals(2f, nextPlaybackSpeed(1.5f))
+        assertEquals(0.75f, nextPlaybackSpeed(2f))
+        assertEquals(1.25f, nextPlaybackSpeed(9f))
+    }
+
+    @Test
+    fun `speed labels stay compact`() {
+        assertEquals("0.75×", formatPlaybackSpeed(0.75f))
+        assertEquals("1×", formatPlaybackSpeed(1f))
+        assertEquals("1.25×", formatPlaybackSpeed(1.25f))
+        assertEquals("1.5×", formatPlaybackSpeed(1.5f))
+        assertEquals("2×", formatPlaybackSpeed(2f))
+    }
+
+    @Test
     fun `preset for a ticking countdown rounds up to its preset`() {
         assertEquals(0, sleepPresetForRemaining(0))
         assertEquals(15, sleepPresetForRemaining(14))

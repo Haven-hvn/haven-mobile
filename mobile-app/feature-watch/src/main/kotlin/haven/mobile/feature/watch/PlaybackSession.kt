@@ -41,6 +41,18 @@ class PlaybackSession @Inject constructor() {
         _state.value = State(itemId = itemId, shuffleMode = shuffleMode, playQueue = queue)
     }
 
+    /**
+     * Playback speed multiplier (1f = normal). A listening preference, not
+     * session data: [clear] deliberately does not reset it, and the service
+     * player keeps it across reconnects until a surface re-applies it.
+     */
+    private val _playbackSpeed = MutableStateFlow(1f)
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
+    fun setPlaybackSpeed(speed: Float) {
+        _playbackSpeed.value = speed
+    }
+
     private val _sleepDeadlineMs = MutableStateFlow<Long?>(null)
 
     /** Epoch-ms when the sleep timer pauses playback, or null when off. */
@@ -85,3 +97,23 @@ internal fun sleepRemainingMinutes(deadlineMs: Long, nowMs: Long): Int =
  */
 internal fun sleepPresetForRemaining(remainingMinutes: Int): Int =
     SLEEP_TIMER_PRESETS_MINUTES.firstOrNull { it >= remainingMinutes } ?: 0
+
+/** Playback-speed presets (all exact binary fractions, so equality is safe). */
+internal val PLAYBACK_SPEED_PRESETS: List<Float> = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+
+/** The next preset after [current]; unknown values restart at normal speed's next step. Pure/tested. */
+internal fun nextPlaybackSpeed(current: Float): Float {
+    val index = PLAYBACK_SPEED_PRESETS.indexOfFirst { kotlin.math.abs(it - current) < 0.001f }
+        .let { if (it < 0) 1 else it }
+    return PLAYBACK_SPEED_PRESETS[(index + 1).mod(PLAYBACK_SPEED_PRESETS.size)]
+}
+
+/** `1×` / `1.25×` / `0.75×` - presets are dyadic, so this stays exact. Pure/tested. */
+internal fun formatPlaybackSpeed(speed: Float): String = when (speed) {
+    0.75f -> "0.75×"
+    1f -> "1×"
+    1.25f -> "1.25×"
+    1.5f -> "1.5×"
+    2f -> "2×"
+    else -> "${speed}×"
+}

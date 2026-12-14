@@ -529,6 +529,13 @@ class WatchViewModel @Inject constructor(
     /** Sleep-timer deadline owned by the session (survives leaving the viewer). */
     val sleepDeadlineMs: StateFlow<Long?> = playbackSession.sleepDeadlineMs
 
+    /** Playback speed multiplier owned by the session (applied by every controller surface). */
+    val playbackSpeed: StateFlow<Float> = playbackSession.playbackSpeed
+
+    fun onPlaybackSpeed(speed: Float) {
+        playbackSession.setPlaybackSpeed(speed)
+    }
+
     /** Sets (or clears, at 0) the sleep timer [minutes] from now. */
     fun onSleepTimerMinutes(minutes: Int) {
         playbackSession.setSleepDeadline(

@@ -120,6 +120,8 @@ internal fun AudioPlayerScreen(
     modifier: Modifier = Modifier,
     sleepDeadlineMs: Long? = null,
     onSleepTimerMinutes: (Int) -> Unit = {},
+    playbackSpeed: Float = 1f,
+    onCyclePlaybackSpeed: () -> Unit = {},
 ) {
     // Artwork color drives the ambient wash. Decode + dominant-color sampling run off-main in
     // rememberArtworkVisual; when there is no picture we still get a neutral void ground.
@@ -197,22 +199,30 @@ internal fun AudioPlayerScreen(
             val sleepRemaining = sleepDeadlineMs?.let {
                 sleepRemainingMinutes(it, System.currentTimeMillis())
             }
-            TextButton(
-                onClick = {
-                    onSleepTimerMinutes(
-                        nextSleepMinutes(sleepRemaining?.let(::sleepPresetForRemaining) ?: 0),
-                    )
-                },
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            ) {
-                Text(
-                    text = if (sleepRemaining == null) {
-                        "Sleep: off"
-                    } else {
-                        "Sleep: ${sleepRemaining}m left"
+            Row(modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                TextButton(
+                    onClick = {
+                        onSleepTimerMinutes(
+                            nextSleepMinutes(sleepRemaining?.let(::sleepPresetForRemaining) ?: 0),
+                        )
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                ) {
+                    Text(
+                        text = if (sleepRemaining == null) {
+                            "Sleep: off"
+                        } else {
+                            "Sleep: ${sleepRemaining}m left"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Spacer(Modifier.width(HavenSpacing.sm))
+                TextButton(onClick = onCyclePlaybackSpeed) {
+                    Text(
+                        text = "Speed: ${formatPlaybackSpeed(playbackSpeed)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         }
     }
