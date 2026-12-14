@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -53,6 +54,8 @@ import kotlinx.coroutines.delay
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.design.component.ConfirmDialog
+import haven.mobile.core.design.component.EmptyState
+import haven.mobile.core.design.component.HavenSearchField
 import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.MonoIdentifier
 import haven.mobile.core.design.component.SectionHeader
@@ -216,6 +219,8 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
+    // Settings search query (section-granular filter, see SETTINGS_SECTION_KEYWORDS).
+    var settingsQuery by rememberSaveable { mutableStateOf("") }
     // Hoisted out of the LazyColumn item (see the screen doc): draft text that
     // resets whenever the stored room changes, survives scrolling while typing.
     var roomUrlDraft by remember(state.shoutboxRoomUrl) {
@@ -286,6 +291,27 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(HavenSpacing.lg),
         ) {
             item {
+                HavenSearchField(
+                    value = settingsQuery,
+                    onValueChange = { settingsQuery = it },
+                    placeholder = "Search settings",
+                )
+            }
+
+            if (settingsQuery.isNotBlank() && !anySettingsSectionMatches(settingsQuery)) {
+                item {
+                    EmptyState(
+                        icon = Icons.Default.SearchOff,
+                        title = "No settings match \u201c$settingsQuery\u201d",
+                        body = "Try a different word — storage, feed, wallet, security\u2026",
+                        actionLabel = "Clear search",
+                        onAction = { settingsQuery = "" },
+                    )
+                }
+            }
+
+            item {
+                if (!settingsSectionMatches(settingsQuery, "identities")) return@item
                 SectionHeader(label = "Identities")
                 Spacer(Modifier.height(HavenSpacing.md))
                 if (identityState.identities.isEmpty()) {
@@ -335,6 +361,7 @@ fun SettingsScreen(
             }
 
             item {
+                if (!settingsSectionMatches(settingsQuery, "wallet")) return@item
                 SectionHeader(label = "Wallet")
                 Spacer(Modifier.height(HavenSpacing.md))
                 val address = state.walletAddress
@@ -366,6 +393,7 @@ fun SettingsScreen(
             }
 
             item {
+                if (!settingsSectionMatches(settingsQuery, "storage")) return@item
                 SectionHeader(label = "Storage")
                 Spacer(Modifier.height(HavenSpacing.md))
 
@@ -486,6 +514,7 @@ fun SettingsScreen(
             // that costs, and the Filecoin network uploads are fetched from — one section,
             // because both are "where does this device ask about what you hold".
             item {
+                if (!settingsSectionMatches(settingsQuery, "membership")) return@item
                 SectionHeader(label = "Membership and networks")
                 Spacer(Modifier.height(HavenSpacing.md))
                 SettingMultiChoiceChips(
@@ -542,6 +571,7 @@ fun SettingsScreen(
             }
 
             item {
+                if (!settingsSectionMatches(settingsQuery, "feed")) return@item
                 SectionHeader(label = "Feed")
                 Spacer(Modifier.height(HavenSpacing.sm))
                 SettingSwitchRow(
@@ -584,6 +614,7 @@ fun SettingsScreen(
             }
 
             item {
+                if (!settingsSectionMatches(settingsQuery, "shoutbox")) return@item
                 SectionHeader(label = "Shoutbox room")
                 Spacer(Modifier.height(HavenSpacing.sm))
                 Text(
@@ -629,6 +660,7 @@ fun SettingsScreen(
             }
 
             item {
+                if (!settingsSectionMatches(settingsQuery, "security")) return@item
                 SectionHeader(label = "Security")
                 Spacer(Modifier.height(HavenSpacing.sm))
                 SettingSwitchRow(
@@ -654,6 +686,7 @@ fun SettingsScreen(
             }
 
             item {
+                if (!settingsSectionMatches(settingsQuery, "diagnostics")) return@item
                 SectionHeader(label = "Diagnostics") {
                     if (state.recentEvents.isNotEmpty()) {
                         // Share the whole session log (the list below is capped
@@ -690,17 +723,20 @@ fun SettingsScreen(
                 )
             }
 
-            items(items = state.recentEvents.take(MAX_VISIBLE_EVENTS)) { entry ->
-                Text(
-                    text = entry,
-                    style = HavenTheme.text.monoSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                )
+            if (settingsSectionMatches(settingsQuery, "diagnostics")) {
+                items(items = state.recentEvents.take(MAX_VISIBLE_EVENTS)) { entry ->
+                    Text(
+                        text = entry,
+                        style = HavenTheme.text.monoSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                    )
+                }
             }
 
             if (showDebugEntry && onOpenDebug != null) {
                 item {
+                    if (!settingsSectionMatches(settingsQuery, "developer")) return@item
                     SectionHeader(label = "Developer")
                     Spacer(Modifier.height(HavenSpacing.md))
                     androidx.compose.material3.OutlinedButton(
@@ -801,3 +837,39 @@ private val SPOOL_CHOICES: List<Long> = listOf(1L, 2L, 4L, 8L, 16L, 32L).map { i
 /** The choice closest to [value], so a value set elsewhere still shows a selection. */
 private fun nearestIndex(choices: List<Long>, value: Long): Int =
     choices.indices.minByOrNull { kotlin.math.abs(choices[it] - value) } ?: 0
+
+/**
+ * Section keywords for settings search. Section-granular by design: a match
+ * shows the whole section (its controls keep their hoisted state), so the
+ * vocabulary covers section titles and the words on their controls.
+ */
+internal val SETTINGS_SECTION_KEYWORDS: Map<String, List<String>> = mapOf(
+    "identities" to listOf("identit", "switch", "rename", "add wallet", "profiles"),
+    "wallet" to listOf("wallet", "address", "disconnect", "reconnect", "connect"),
+    "storage" to listOf(
+        "storage", "cache", "quota", "ttl", "expir", "unlocked", "keep", "spool",
+        "clear", "size", "days", "room",
+    ),
+    "membership" to listOf("chain", "network", "member", "foc", "filecoin", "access"),
+    "feed" to listOf("feed", "media", "kind", "types", "seen", "hold", "hide", "heart", "follow"),
+    "shoutbox" to listOf("shoutbox", "room", "xmtp", "chat", "agent"),
+    "security" to listOf("security", "wipe", "disconnect", "keys", "clear on disconnect"),
+    "diagnostics" to listOf("diagnostic", "log", "error", "event", "share", "recorded"),
+    "developer" to listOf("debug", "developer", "tools"),
+)
+
+/** Blank query shows everything; otherwise any keyword containing the query wins. Pure/tested. */
+internal fun settingsSectionMatches(query: String, section: String): Boolean {
+    val needle = query.trim().lowercase()
+    if (needle.isEmpty()) return true
+    return SETTINGS_SECTION_KEYWORDS[section].orEmpty().any { it.contains(needle) || needle.contains(it) }
+}
+
+/** True when at least one section matches (drives the no-results empty state). Pure/tested. */
+internal fun anySettingsSectionMatches(query: String): Boolean {
+    val needle = query.trim().lowercase()
+    if (needle.isEmpty()) return true
+    return SETTINGS_SECTION_KEYWORDS.values.any { keywords ->
+        keywords.any { it.contains(needle) || needle.contains(it) }
+    }
+}
