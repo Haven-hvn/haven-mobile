@@ -108,6 +108,13 @@ internal fun nextPlaybackSpeed(current: Float): Float {
     return PLAYBACK_SPEED_PRESETS[(index + 1).mod(PLAYBACK_SPEED_PRESETS.size)]
 }
 
+/**
+ * Snaps a persisted speed to a preset (1× for anything unrecognised), so a
+ * corrupt or hand-edited stored value can never reach the player. Pure/tested.
+ */
+internal fun snapPlaybackSpeed(speed: Float): Float =
+    PLAYBACK_SPEED_PRESETS.firstOrNull { kotlin.math.abs(it - speed) < 0.001f } ?: 1f
+
 /** `1×` / `1.25×` / `0.75×` - presets are dyadic, so this stays exact. Pure/tested. */
 internal fun formatPlaybackSpeed(speed: Float): String = when (speed) {
     0.75f -> "0.75×"

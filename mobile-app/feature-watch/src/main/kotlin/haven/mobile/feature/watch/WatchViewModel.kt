@@ -534,6 +534,17 @@ class WatchViewModel @Inject constructor(
 
     fun onPlaybackSpeed(speed: Float) {
         playbackSession.setPlaybackSpeed(speed)
+        viewModelScope.launch { settingsRepository.setPlaybackSpeed(speed) }
+    }
+
+    init {
+        // Restore the persisted speed (snapped to a preset) into the session,
+        // so every surface applies the reader's usual rate from first play.
+        viewModelScope.launch {
+            settingsRepository.playbackSpeed.collect { stored ->
+                playbackSession.setPlaybackSpeed(snapPlaybackSpeed(stored))
+            }
+        }
     }
 
     /** Sets (or clears, at 0) the sleep timer [minutes] from now. */

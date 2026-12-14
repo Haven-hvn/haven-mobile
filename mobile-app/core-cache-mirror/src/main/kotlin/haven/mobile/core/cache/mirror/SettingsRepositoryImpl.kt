@@ -98,6 +98,7 @@ class SettingsRepositoryImpl @Inject constructor(
         private const val MEDIA_KINDS_BASE = "feed.media_kinds"
         private const val LIBRARY_MODE_BASE = "library.display_mode"
         private const val ROOM_URL_BASE = "xmtp.room_url"
+        private const val PLAYBACK_SPEED_KEY = "playback.speed"
         private const val FOC_NETWORK_KEY = "foc.network"
         private const val FOC_NETWORK_CALIBRATION = "calibration"
         private const val FOC_NETWORK_MAINNET = "mainnet"
@@ -132,6 +133,13 @@ class SettingsRepositoryImpl @Inject constructor(
     // Application-wide, not per identity: plain unscoped key, and clearFor() below must not remove it.
     override val shoutboxRoomUrl: Flow<String> =
         scopedFlow(ROOM_URL_BASE, DEFAULT_SHOUTBOX_ROOM_URL) { it.takeIf { s -> s.isNotBlank() } }
+
+    // Application-wide like focNetwork: a listening preference, not identity data.
+    override val playbackSpeed: Flow<Float> =
+        context.settingsDataStore.data.map { prefs ->
+            prefs[stringPreferencesKey(PLAYBACK_SPEED_KEY)]?.toFloatOrNull()
+                ?.takeIf { it > 0f } ?: 1f
+        }
 
     override val focNetwork: Flow<FocChain?> =
         context.settingsDataStore.data.map { prefs ->
@@ -189,6 +197,12 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setEnabledChains(chains: Set<HavenChain>) {
         write(CHAINS_BASE, chains.joinToString(SEPARATOR) { it.name })
+    }
+
+    override suspend fun setPlaybackSpeed(speed: Float) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[stringPreferencesKey(PLAYBACK_SPEED_KEY)] = speed.toString()
+        }
     }
 
     override suspend fun setFocNetwork(network: FocChain?) {

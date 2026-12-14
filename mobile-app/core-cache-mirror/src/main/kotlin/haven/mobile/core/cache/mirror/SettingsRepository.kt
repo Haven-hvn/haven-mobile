@@ -36,6 +36,17 @@ interface SettingsRepository {
     suspend fun setHideSeenInFeed(enabled: Boolean) = Unit
 
     /**
+     * Playback speed multiplier — application-wide, not per identity (a
+     * listening preference, like the Foc network below). Stored raw;
+     * feature-watch snaps it to a preset before applying. 1× until changed.
+     */
+    val playbackSpeed: Flow<Float>
+        get() = kotlinx.coroutines.flow.flowOf(1f)
+
+    /** Stores the playback speed multiplier. */
+    suspend fun setPlaybackSpeed(speed: Float) = Unit
+
+    /**
      * Which media kinds the feed shows. Defaults to every kind — the feed is the
      * whole catalogue unless the reader narrows it in Settings.
      *

@@ -91,6 +91,16 @@ class PlaybackSessionTest {
     }
 
     @Test
+    fun `persisted speeds snap to presets, junk falls back to normal`() {
+        assertEquals(1.5f, snapPlaybackSpeed(1.5f))
+        assertEquals(0.75f, snapPlaybackSpeed(0.75f))
+        assertEquals(1f, snapPlaybackSpeed(9f))
+        assertEquals(1f, snapPlaybackSpeed(0f))
+        assertEquals(1f, snapPlaybackSpeed(-2f))
+        assertEquals(1f, snapPlaybackSpeed(1.1f))
+    }
+
+    @Test
     fun `speed labels stay compact`() {
         assertEquals("0.75×", formatPlaybackSpeed(0.75f))
         assertEquals("1×", formatPlaybackSpeed(1f))
