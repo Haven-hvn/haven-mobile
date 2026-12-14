@@ -282,6 +282,25 @@ suspend fun stopServicePlayback(context: Context) {
 }
 
 /**
+ * Pauses the service player without stopping it or clearing the queue - the
+ * sleep timer's expiry action. Unlike [stopServicePlayback] (identity switch:
+ * the queue belongs to the previous wallet), resume after a sleep pause is a
+ * plain play on the intact queue. Best-effort like its sibling.
+ */
+@OptIn(UnstableApi::class)
+suspend fun pauseServicePlayback(context: Context) {
+    runCatching {
+        val token = SessionToken(context, ComponentName(context, HavenPlaybackService::class.java))
+        val controller = MediaController.Builder(context, token).buildAsync().await()
+        try {
+            controller.pause()
+        } finally {
+            controller.release()
+        }
+    }
+}
+
+/**
  * Connects to [HavenPlaybackService] without queuing anything, for UI that observes or steers
  * playback from outside the viewer — the shell's mini bar. Multiple controllers on one session
  * are cheap; each is just a connection, released on dispose.

@@ -181,6 +181,7 @@ fun FeedPager(
     val chapters by viewModel.chapters.collectAsState()
     val diagnostics by viewModel.diagnostics.collectAsState()
     val shuffleMode by viewModel.shuffleMode.collectAsState()
+    val sleepDeadlineMs by viewModel.sleepDeadlineMs.collectAsState()
     val playQueue by viewModel.playQueue.collectAsState()
     // Feed-wide sound choice: autoplay is with sound by decision, but a mute
     // must stick across pages - per-stage state blasted the next video on swipe.
@@ -367,6 +368,8 @@ fun FeedPager(
                 onHideChrome = onHideChrome,
                 muted = feedMuted,
                 onMutedChange = { feedMuted = it },
+                sleepDeadlineMs = sleepDeadlineMs,
+                onSleepTimerMinutes = { viewModel.onSleepTimerMinutes(it) },
             )
         }
         }
@@ -427,6 +430,8 @@ private fun FeedPage(
     followedOwners: Set<String> = emptySet(),
     muted: Boolean = false,
     onMutedChange: (Boolean) -> Unit = {},
+    sleepDeadlineMs: Long? = null,
+    onSleepTimerMinutes: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     // The floating sections bar is Material's 80dp NavigationBar PLUS the system
@@ -499,6 +504,8 @@ private fun FeedPage(
                         playQueue = playQueue,
                         chromeVisible = chromeVisible,
                         onHideChrome = onHideChrome,
+                        sleepDeadlineMs = sleepDeadlineMs,
+                        onSleepTimerMinutes = onSleepTimerMinutes,
                     )
                     MediaKind.IMAGE -> FeedImageStage(item = ready.item, file = content.file)
                     MediaKind.DOCUMENT -> FeedDocumentStage(file = content.file)
@@ -513,6 +520,8 @@ private fun FeedPage(
                         playQueue = emptyList(),
                         chromeVisible = chromeVisible,
                         onHideChrome = onHideChrome,
+                        sleepDeadlineMs = sleepDeadlineMs,
+                        onSleepTimerMinutes = onSleepTimerMinutes,
                     )
                     else -> FeedVideoStage(
                         streamUri = content.uri,
@@ -1223,6 +1232,8 @@ private fun FeedAudioStage(
     playQueue: List<QueueTrack>,
     chromeVisible: Boolean = true,
     onHideChrome: () -> Unit = {},
+    sleepDeadlineMs: Long? = null,
+    onSleepTimerMinutes: (Int) -> Unit = {},
 ) {
     val controller by rememberPlaybackController(file = file, queue = playQueue, streamUri = streamUri)
     LaunchedEffect(controller, playQueue) {
@@ -1273,6 +1284,8 @@ private fun FeedAudioStage(
                 }
             },
             modifier = Modifier.fillMaxSize(),
+            sleepDeadlineMs = sleepDeadlineMs,
+            onSleepTimerMinutes = onSleepTimerMinutes,
         )
         chapters.getOrNull(currentChapter)?.let { chapter ->
             Surface(

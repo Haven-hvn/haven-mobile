@@ -147,6 +147,7 @@ fun WatchScreen(
     val chapters by viewModel.chapters.collectAsState()
     val shuffleMode by viewModel.shuffleMode.collectAsState()
     val shuffleNotice by viewModel.shuffleNotice.collectAsState()
+    val sleepDeadlineMs by viewModel.sleepDeadlineMs.collectAsState()
     val playQueue by viewModel.playQueue.collectAsState()
 
     LaunchedEffect(itemId) { viewModel.open(itemId) }
@@ -281,6 +282,8 @@ fun WatchScreen(
                                 shuffleMode = shuffleMode,
                                 shuffleNotice = shuffleNotice,
                                 onConsumeShuffleNotice = { viewModel.consumeShuffleNotice() },
+                                sleepDeadlineMs = sleepDeadlineMs,
+                                onSleepTimerMinutes = { viewModel.onSleepTimerMinutes(it) },
                                 onToggleAlbumShuffle = { viewModel.toggleAlbumShuffle() },
                                 onGlobalShuffle = { viewModel.startGlobalShuffle() },
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
@@ -374,6 +377,8 @@ fun WatchScreen(
                                 shuffleMode = shuffleMode,
                                 shuffleNotice = shuffleNotice,
                                 onConsumeShuffleNotice = { viewModel.consumeShuffleNotice() },
+                                sleepDeadlineMs = sleepDeadlineMs,
+                                onSleepTimerMinutes = { viewModel.onSleepTimerMinutes(it) },
                                 onToggleAlbumShuffle = { viewModel.toggleAlbumShuffle() },
                                 onGlobalShuffle = { viewModel.startGlobalShuffle() },
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
@@ -615,6 +620,8 @@ private fun AudioViewer(
     shuffleMode: WatchViewModel.ShuffleMode = WatchViewModel.ShuffleMode.OFF,
     shuffleNotice: String? = null,
     onConsumeShuffleNotice: () -> Unit = {},
+    sleepDeadlineMs: Long? = null,
+    onSleepTimerMinutes: (Int) -> Unit = {},
     onToggleAlbumShuffle: () -> Unit = {},
     onGlobalShuffle: () -> Unit = {},
     onToggleFavourite: (() -> Unit)? = null,
@@ -669,6 +676,8 @@ private fun AudioViewer(
                     if (useQueue && c.hasNextMediaItem()) c.seekToNextMediaItem()
                 }
             },
+            sleepDeadlineMs = sleepDeadlineMs,
+            onSleepTimerMinutes = onSleepTimerMinutes,
         )
 
         // Controls and the track list lead. Provenance/diagnostics are reference material, so they

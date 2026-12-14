@@ -526,6 +526,16 @@ class WatchViewModel @Inject constructor(
         _shuffleNotice.value = null
     }
 
+    /** Sleep-timer deadline owned by the session (survives leaving the viewer). */
+    val sleepDeadlineMs: StateFlow<Long?> = playbackSession.sleepDeadlineMs
+
+    /** Sets (or clears, at 0) the sleep timer [minutes] from now. */
+    fun onSleepTimerMinutes(minutes: Int) {
+        playbackSession.setSleepDeadline(
+            if (minutes <= 0) null else System.currentTimeMillis() + minutes * 60_000L,
+        )
+    }
+
     private fun publishQueue(mode: ShuffleMode, queue: List<QueueTrack>) {
         _shuffleNotice.value = null
         _shuffleMode.value = mode

@@ -41,9 +41,19 @@ class PlaybackSession @Inject constructor() {
         _state.value = State(itemId = itemId, shuffleMode = shuffleMode, playQueue = queue)
     }
 
+    private val _sleepDeadlineMs = MutableStateFlow<Long?>(null)
+
+    /** Epoch-ms when the sleep timer pauses playback, or null when off. */
+    val sleepDeadlineMs: StateFlow<Long?> = _sleepDeadlineMs.asStateFlow()
+
+    fun setSleepDeadline(deadlineMs: Long?) {
+        _sleepDeadlineMs.value = deadlineMs
+    }
+
     /** Drops the session entirely (identity switch: the queue belongs to the previous wallet). */
     fun clear() {
         _state.value = State()
+        _sleepDeadlineMs.value = null
     }
 
     /** Mirror a queue/shuffle change made in a viewer into the session. */
@@ -51,3 +61,27 @@ class PlaybackSession @Inject constructor() {
         _state.value = _state.value.copy(shuffleMode = shuffleMode, playQueue = queue)
     }
 }
+
+/** Sleep-timer presets in minutes (0 = off), cycled by tapping the chip. */
+internal val SLEEP_TIMER_PRESETS_MINUTES: List<Int> = listOf(0, 15, 30, 45, 60)
+
+/** The next preset after [current] (unknown values restart from the top). Pure/tested. */
+internal fun nextSleepMinutes(current: Int): Int {
+    val index = SLEEP_TIMER_PRESETS_MINUTES.indexOf(current)
+    return SLEEP_TIMER_PRESETS_MINUTES[(index + 1).mod(SLEEP_TIMER_PRESETS_MINUTES.size)]
+}
+
+/**
+ * Whole minutes remaining until [deadlineMs] (0 when already past), for the
+ * sleep chip label. Pure/tested. [nowMs] is injected so tests control time.
+ */
+internal fun sleepRemainingMinutes(deadlineMs: Long, nowMs: Long): Int =
+    ((deadlineMs - nowMs).coerceAtLeast(0L) / 60_000L).toInt()
+
+/**
+ * The preset a live countdown belongs to (smallest preset ≥ remaining), so
+ * tapping the chip cycles predictably even as the remaining label ticks down.
+ * Past-due (0) maps to the 0 preset - the next tap starts at 15. Pure/tested.
+ */
+internal fun sleepPresetForRemaining(remainingMinutes: Int): Int =
+    SLEEP_TIMER_PRESETS_MINUTES.firstOrNull { it >= remainingMinutes } ?: 0

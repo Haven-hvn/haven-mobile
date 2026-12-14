@@ -44,4 +44,42 @@ class PlaybackSessionTest {
         assertEquals("album-1", session.state.value.itemId)
         assertEquals(natural, session.stateFor("album-1").playQueue)
     }
+
+    @Test
+    fun `sleep deadline survives attach but dies with clear`() {
+        val session = PlaybackSession()
+        session.setSleepDeadline(1_700_000_000_000L)
+        session.attach("album-1", WatchViewModel.ShuffleMode.OFF, emptyList())
+        assertEquals(1_700_000_000_000L, session.sleepDeadlineMs.value)
+
+        session.clear()
+        assertEquals(null, session.sleepDeadlineMs.value)
+    }
+
+    @Test
+    fun `sleep presets cycle off through the options and wrap`() {
+        assertEquals(15, nextSleepMinutes(0))
+        assertEquals(30, nextSleepMinutes(15))
+        assertEquals(45, nextSleepMinutes(30))
+        assertEquals(60, nextSleepMinutes(45))
+        assertEquals(0, nextSleepMinutes(60))
+        assertEquals(15, nextSleepMinutes(999))
+    }
+
+    @Test
+    fun `remaining minutes shrink and clamp at zero`() {
+        val deadline = 1_700_000_000_000L
+        assertEquals(30, sleepRemainingMinutes(deadline, deadline - 30 * 60_000L))
+        assertEquals(29, sleepRemainingMinutes(deadline, deadline - 29 * 60_000L - 30_000L))
+        assertEquals(0, sleepRemainingMinutes(deadline, deadline + 5_000L))
+    }
+
+    @Test
+    fun `preset for a ticking countdown rounds up to its preset`() {
+        assertEquals(0, sleepPresetForRemaining(0))
+        assertEquals(15, sleepPresetForRemaining(14))
+        assertEquals(30, sleepPresetForRemaining(29))
+        assertEquals(60, sleepPresetForRemaining(60))
+        assertEquals(0, sleepPresetForRemaining(61))
+    }
 }

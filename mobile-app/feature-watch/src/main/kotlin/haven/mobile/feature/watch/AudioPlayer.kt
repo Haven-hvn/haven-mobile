@@ -38,6 +38,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -117,6 +118,8 @@ internal fun AudioPlayerScreen(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
+    sleepDeadlineMs: Long? = null,
+    onSleepTimerMinutes: (Int) -> Unit = {},
 ) {
     // Artwork color drives the ambient wash. Decode + dominant-color sampling run off-main in
     // rememberArtworkVisual; when there is no picture we still get a neutral void ground.
@@ -187,6 +190,30 @@ internal fun AudioPlayerScreen(
                 onPrevious = onSkipPrevious,
                 onNext = onSkipNext,
             )
+
+            // Sleep timer: tap cycles Off → 15 → 30 → 45 → 60 → Off. The deadline
+            // lives in PlaybackSession (survives navigating away); an app-scoped
+            // watcher pauses playback at expiry and the chip resets itself.
+            val sleepRemaining = sleepDeadlineMs?.let {
+                sleepRemainingMinutes(it, System.currentTimeMillis())
+            }
+            TextButton(
+                onClick = {
+                    onSleepTimerMinutes(
+                        nextSleepMinutes(sleepRemaining?.let(::sleepPresetForRemaining) ?: 0),
+                    )
+                },
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+                Text(
+                    text = if (sleepRemaining == null) {
+                        "Sleep: off"
+                    } else {
+                        "Sleep: ${sleepRemaining}m left"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
     }
 }

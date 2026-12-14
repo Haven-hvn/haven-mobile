@@ -8,6 +8,8 @@ import androidx.core.content.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import haven.mobile.core.wallet.WalletSession
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,6 +90,31 @@ class NowPlayingViewModel @Inject constructor(
                     nowPlaying.clear()
                     playbackSession.clear()
                     stopServicePlayback(appContext)
+                }
+            }
+        }
+    }
+
+    /**
+     * Sleep-timer expiry watcher. App-scoped like the identity guard above, so
+     * the deadline survives navigating away from the audio viewer (the timer
+     * lives in [PlaybackSession], not in any composition). Expiry pauses only
+     * - queue and position survive for a morning-after resume.
+     */
+    init {
+        var timerJob: Job? = null
+        viewModelScope.launch {
+            playbackSession.sleepDeadlineMs.collect { deadline ->
+                timerJob?.cancel()
+                timerJob = null
+                if (deadline == null) return@collect
+                timerJob = viewModelScope.launch {
+                    val waitMs = deadline - System.currentTimeMillis()
+                    if (waitMs > 0) delay(waitMs)
+                    if (playbackSession.sleepDeadlineMs.value == deadline) {
+                        pauseServicePlayback(appContext)
+                        playbackSession.setSleepDeadline(null)
+                    }
                 }
             }
         }
