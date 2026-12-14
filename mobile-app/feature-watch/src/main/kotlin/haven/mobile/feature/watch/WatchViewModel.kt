@@ -514,7 +514,20 @@ class WatchViewModel @Inject constructor(
     }
 
     /** Publish a queue/shuffle change to both the UI state flows and the session singleton. */
+    /**
+     * One-line feedback for a shuffle tap that could not start (e.g. global
+     * shuffle with nothing saved on-device). Without it the tap appears dead:
+     * the button label only changes on success. Cleared on the next queue publish.
+     */
+    private val _shuffleNotice = MutableStateFlow<String?>(null)
+    val shuffleNotice: StateFlow<String?> = _shuffleNotice
+
+    fun consumeShuffleNotice() {
+        _shuffleNotice.value = null
+    }
+
     private fun publishQueue(mode: ShuffleMode, queue: List<QueueTrack>) {
+        _shuffleNotice.value = null
         _shuffleMode.value = mode
         _playQueue.value = queue
         playbackSession.update(mode, queue)
@@ -1047,7 +1060,12 @@ class WatchViewModel @Inject constructor(
                 val file = (if (keepUnlocked) unlockedStore.find(cid) else null) ?: plaintextSpool.find(cid) ?: continue
                 albums += albumTracks(item, file, resolveChapters(item, file))
             }
-            if (albums.isEmpty()) return@launch
+            if (albums.isEmpty()) {
+                _shuffleNotice.value =
+                    "No albums are saved on this device yet. Open an album once — or save some " +
+                        "offline from the shelf — then Shuffle all plays everything here."
+                return@launch
+            }
             publishQueue(ShuffleMode.GLOBAL, buildGlobalQueue(albums))
             logStage("global shuffle albums=${albums.size} tracks=${_playQueue.value.size}")
         }

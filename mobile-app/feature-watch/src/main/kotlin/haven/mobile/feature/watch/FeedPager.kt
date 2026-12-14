@@ -1446,6 +1446,7 @@ private fun FeedDetailsSheet(
     followedOwners: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
+    val shuffleNotice by viewModel.shuffleNotice.collectAsState()
     val content = ready?.content
     val pumpFacts = media.premiereGate(current = (content as? ContentState.LockedPremiere)?.actual)
     val isPump = !media.feedLocked && pumpFacts != null && !pumpFacts.unlockable
@@ -1622,6 +1623,20 @@ private fun FeedDetailsSheet(
                             },
                         )
                     }
+                }
+                // Same dead-tap guard as the watch screen's audio viewer: an
+                // empty on-device library must say why Shuffle all didn't start.
+                shuffleNotice?.let { notice ->
+                    LaunchedEffect(notice) {
+                        delay(6_000)
+                        viewModel.consumeShuffleNotice()
+                    }
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = HavenSpacing.xs),
+                    )
                 }
                 if (chapters.isNotEmpty()) {
                     val serviceController by rememberServiceController()

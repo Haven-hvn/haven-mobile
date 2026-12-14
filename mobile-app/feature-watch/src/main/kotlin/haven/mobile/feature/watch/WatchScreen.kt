@@ -142,6 +142,7 @@ fun WatchScreen(
     val diagnostics by viewModel.diagnostics.collectAsState()
     val chapters by viewModel.chapters.collectAsState()
     val shuffleMode by viewModel.shuffleMode.collectAsState()
+    val shuffleNotice by viewModel.shuffleNotice.collectAsState()
     val playQueue by viewModel.playQueue.collectAsState()
 
     LaunchedEffect(itemId) { viewModel.open(itemId) }
@@ -274,6 +275,8 @@ fun WatchScreen(
                                 chapters = chapters,
                                 playQueue = emptyList(),
                                 shuffleMode = shuffleMode,
+                                shuffleNotice = shuffleNotice,
+                                onConsumeShuffleNotice = { viewModel.consumeShuffleNotice() },
                                 onToggleAlbumShuffle = { viewModel.toggleAlbumShuffle() },
                                 onGlobalShuffle = { viewModel.startGlobalShuffle() },
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
@@ -365,6 +368,8 @@ fun WatchScreen(
                                 chapters = chapters,
                                 playQueue = playQueue,
                                 shuffleMode = shuffleMode,
+                                shuffleNotice = shuffleNotice,
+                                onConsumeShuffleNotice = { viewModel.consumeShuffleNotice() },
                                 onToggleAlbumShuffle = { viewModel.toggleAlbumShuffle() },
                                 onGlobalShuffle = { viewModel.startGlobalShuffle() },
                                 onToggleFavourite = { viewModel.toggleFavourite(media) },
@@ -604,6 +609,8 @@ private fun AudioViewer(
     chapters: List<AudioChapter> = emptyList(),
     playQueue: List<QueueTrack> = emptyList(),
     shuffleMode: WatchViewModel.ShuffleMode = WatchViewModel.ShuffleMode.OFF,
+    shuffleNotice: String? = null,
+    onConsumeShuffleNotice: () -> Unit = {},
     onToggleAlbumShuffle: () -> Unit = {},
     onGlobalShuffle: () -> Unit = {},
     onToggleFavourite: (() -> Unit)? = null,
@@ -679,6 +686,20 @@ private fun AudioViewer(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+        // Why a shuffle tap didn't start (empty on-device library): stated
+        // where the button lives, then dismissed - success never shows this.
+        shuffleNotice?.let { notice ->
+            LaunchedEffect(notice) {
+                delay(6_000)
+                onConsumeShuffleNotice()
+            }
+            Text(
+                text = notice,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.xs),
+            )
         }
         if (chapters.isNotEmpty()) {
             ChapterList(
