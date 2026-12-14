@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
@@ -221,6 +222,13 @@ fun SettingsScreen(
     val identityState by identityViewModel.uiState.collectAsState()
     // Settings search query (section-granular filter, see SETTINGS_SECTION_KEYWORDS).
     var settingsQuery by rememberSaveable { mutableStateOf("") }
+    val settingsListState = rememberLazyListState()
+    // Typing a query filters sections above/below the viewport: keep the search
+    // field (item 0) in view so results appear under the reader's fingers
+    // instead of somewhere off-screen.
+    LaunchedEffect(settingsQuery) {
+        if (settingsQuery.isNotEmpty()) settingsListState.scrollToItem(0)
+    }
     // Hoisted out of the LazyColumn item (see the screen doc): draft text that
     // resets whenever the stored room changes, survives scrolling while typing.
     var roomUrlDraft by remember(state.shoutboxRoomUrl) {
@@ -281,6 +289,7 @@ fun SettingsScreen(
         }
 
         LazyColumn(
+            state = settingsListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = HavenSpacing.gutter,
