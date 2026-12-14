@@ -361,7 +361,7 @@ class WalletSessionImpl @Inject constructor(
             waited++
         }
         diag("CONNECT: timed out after 120s — no session approved (see INIT/DELEGATE lines above)")
-        return Result.failure(WalletError.ConnectFailed("Wallet not connected — ensure a wallet (MetaMask/Rainbow/Trust) is installed and approve the connection. If this persists, reinstall the debug build with a valid wallet.projectId."))
+        return Result.failure(WalletError.ConnectFailed("Wallet not connected — no session was approved in time."))
     }
 
     override suspend fun disconnect() {
@@ -828,7 +828,10 @@ class WalletSessionImpl @Inject constructor(
 
 sealed class WalletError : Exception() {
     object AppKitNotInitialized : WalletError() {
-        override val message: String get() = "AppKit not initialized — set wallet.projectId in local.properties"
+        // Reader-facing wording: this message can reach UI surfaces that show
+        // WalletError text near-verbatim (diagnostics aside, mappers key on the
+        // class name), so it must never carry build instructions.
+        override val message: String get() = "Wallet connections aren't available in this build of OpenFileBot."
     }
     data class UnknownIdentity(val address: String) : WalletError() {
         override val message: String get() = "Unknown identity: $address"

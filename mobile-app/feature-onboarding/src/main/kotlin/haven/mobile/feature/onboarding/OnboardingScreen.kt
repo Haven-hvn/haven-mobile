@@ -351,7 +351,9 @@ fun OnboardingScreen(
                         .padding(HavenSpacing.md),
                 ) {
                     Text(
-                        text = "Wallet connect is not configured in this build. Install a debug build with a valid wallet.projectId to connect.",
+                        text = "Wallet connections aren't available in this build of OpenFileBot. " +
+                            "If you received this build from someone, ask them for a configured one — " +
+                            "building it yourself? Set wallet.projectId (see local.properties.example) and rebuild.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -646,11 +648,13 @@ private fun Assurance(
  */
 fun friendlyConnectError(message: String): String = when {
     message.contains("AppKitNotInitialized", ignoreCase = true) ||
-        message.contains("projectId", ignoreCase = true) ->
+        message.contains("projectId", ignoreCase = true) ||
+        message.contains("aren't available in this build", ignoreCase = true) ->
         "Wallet connections aren't available in this build of OpenFileBot."
     message.contains("NoAddressReturned", ignoreCase = true) ->
         "That wallet didn't return an address. Try another wallet."
-    message.contains("InvalidSignatureFormat", ignoreCase = true) ->
+    message.contains("InvalidSignatureFormat", ignoreCase = true) ||
+        message.contains("invalid signature format", ignoreCase = true) ->
         "The signature came back in a form OpenFileBot couldn't read. Please try again."
     message.contains("ConnectFailed", ignoreCase = true) ||
         message.contains("not connected", ignoreCase = true) ->

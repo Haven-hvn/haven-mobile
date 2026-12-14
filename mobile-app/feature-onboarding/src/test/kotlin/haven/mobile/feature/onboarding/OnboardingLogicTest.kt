@@ -48,6 +48,24 @@ class OnboardingLogicTest {
     }
 
     @Test
+    fun `the real WalletError messages map to their sentences`() {
+        // WalletSessionImpl's own message texts (post-cleanup): each must land on
+        // its friendly branch, never fall through to the generic sentence.
+        assertEquals(
+            "Wallet connections aren't available in this build of OpenFileBot.",
+            friendlyConnectError("Wallet connections aren't available in this build of OpenFileBot."),
+        )
+        assertEquals(
+            "The signature came back in a form OpenFileBot couldn't read. Please try again.",
+            friendlyConnectError("Invalid signature format — expected 0x + 130 hex chars"),
+        )
+        assertEquals(
+            "Your wallet didn't respond. Open the wallet app and approve the connection.",
+            friendlyConnectError("Wallet not connected — no session was approved in time."),
+        )
+    }
+
+    @Test
     fun `anything else gets the generic connect sentence`() {
         assertEquals(
             "Couldn't connect to your wallet. Please try again.",
