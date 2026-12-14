@@ -429,3 +429,22 @@ internal fun isUsableRoomUrl(raw: String): Boolean {
     val uri = runCatching { java.net.URI(raw.trim()) }.getOrNull() ?: return false
     return !uri.scheme.isNullOrBlank() && !uri.host.isNullOrBlank()
 }
+
+/**
+ * The diagnostics log as a shareable plain-text block (FR-OBS-2's optional
+ * export): version header + every recorded event, newest first as stored.
+ * No wallet address or keys ever enter [events] - they are action records.
+ * Pure so the export shape is unit-tested.
+ */
+internal fun diagnosticsShareText(versionLabel: String, events: List<String>): String =
+    buildString {
+        append("OpenFileBot diagnostics (")
+        append(versionLabel)
+        appendLine(")")
+        appendLine()
+        if (events.isEmpty()) {
+            appendLine("No events recorded this session.")
+        } else {
+            events.forEach { appendLine(it) }
+        }
+    }

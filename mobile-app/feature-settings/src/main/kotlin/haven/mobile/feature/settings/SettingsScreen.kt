@@ -1,5 +1,6 @@
 package haven.mobile.feature.settings
 
+import android.content.Intent
 import haven.mobile.core.cache.AUTOMATIC_QUOTA
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -649,6 +650,22 @@ fun SettingsScreen(
             item {
                 SectionHeader(label = "Diagnostics") {
                     if (state.recentEvents.isNotEmpty()) {
+                        // Share the whole session log (the list below is capped
+                        // for display) instead of making the reader transcribe
+                        // it or reach for adb to describe a problem.
+                        TextButton(onClick = {
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "OpenFileBot diagnostics")
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    diagnosticsShareText(appVersionLabel, state.recentEvents),
+                                )
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(send, "Share diagnostics"))
+                            }
+                        }) { Text("Share log") }
                         TextButton(onClick = { viewModel.clearEvents() }) { Text("Clear") }
                     }
                 }
