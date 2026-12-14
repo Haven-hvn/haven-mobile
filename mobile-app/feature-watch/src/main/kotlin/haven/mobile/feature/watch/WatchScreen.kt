@@ -67,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -1023,6 +1024,15 @@ private fun PdfPage(
         value = rendered
     }
 
+    // Double-tap zoom (toggle), same crop-not-re-render trick as the image
+    // viewer: scaling the already-rendered page bitmap costs no extra memory,
+    // where re-rendering at 2.5x width would multiply it ~6x. Tap again resets.
+    var zoomed by remember(index, widthPx) { mutableStateOf(false) }
+    val zoomScale by animateFloatAsState(
+        targetValue = if (zoomed) IMAGE_ZOOM_SCALE else 1f,
+        label = "pdfPageZoom",
+    )
+
     Surface(
         shape = MaterialTheme.shapes.extraSmall,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -1067,7 +1077,17 @@ private fun PdfPage(
                 bitmap = rendered.asImageBitmap(),
                 contentDescription = "Page ${index + 1} of $totalPages",
                 contentScale = ContentScale.FillWidth,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .graphicsLayer {
+                        val s = zoomScale
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .pointerInput(index, widthPx) {
+                        detectTapGestures(onDoubleTap = { zoomed = !zoomed })
+                    },
             )
         }
     }
