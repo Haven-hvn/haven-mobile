@@ -127,6 +127,8 @@ fun HavenApp(
     // hides on the viewer itself, where the full player is already visible.
     val playerViewModel: NowPlayingViewModel = hiltViewModel()
     val nowPlayingTrack by playerViewModel.track.collectAsState()
+    val sessionSleepDeadline by playerViewModel.sleepDeadlineMs.collectAsState()
+    val sessionPlaybackSpeed by playerViewModel.playbackSpeed.collectAsState()
 
     // The one-time notification-permission ask, owed when playback first stages
     // (see NotificationPermissionPolicy in feature-watch). The rationale leads;
@@ -182,6 +184,8 @@ fun HavenApp(
                                 launchSingleTop = true
                             }
                         },
+                        playbackSpeed = sessionPlaybackSpeed,
+                        sleepDeadlineMs = sessionSleepDeadline,
                     )
                 }
                 if (showBarInScaffold) {

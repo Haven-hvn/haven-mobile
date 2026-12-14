@@ -68,6 +68,29 @@ fun shouldShowMiniPlayer(
     return true
 }
 
+/**
+ * The mini bar's caption: kind, plus the two session playback facts a reader
+ * collapsed the player to check on - non-normal speed and a running sleep
+ * timer. Normal speed and no timer stay silent (the common case reads clean).
+ * Pure so the caption shape is unit-tested.
+ */
+fun miniPlayerSubtitle(
+    kindLabel: String,
+    playbackSpeed: Float,
+    sleepRemainingMinutes: Int?,
+): String = buildString {
+    append(kindLabel)
+    if (kotlin.math.abs(playbackSpeed - 1f) > 0.001f) {
+        append(" · ")
+        append(formatPlaybackSpeed(playbackSpeed))
+    }
+    if (sleepRemainingMinutes != null) {
+        append(" · sleep ")
+        append(sleepRemainingMinutes)
+        append("m")
+    }
+}
+
 private const val WATCH_ROUTE_PREFIX = "watch/"
 
 /** The library route pattern is also the full-screen feed; its pages carry their own player. */

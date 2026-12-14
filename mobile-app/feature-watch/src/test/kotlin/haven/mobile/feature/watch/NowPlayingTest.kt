@@ -20,6 +20,18 @@ class NowPlayingTest {
     )
 
     @Test
+    fun `subtitle stays clean at normal speed with no timer`() {
+        assertEquals("Audio", miniPlayerSubtitle("Audio", 1f, null))
+    }
+
+    @Test
+    fun `subtitle captions non-normal speed and a running sleep timer`() {
+        assertEquals("Audio · 1.5×", miniPlayerSubtitle("Audio", 1.5f, null))
+        assertEquals("Video · sleep 23m", miniPlayerSubtitle("Video", 1f, 23))
+        assertEquals("Audio · 0.75× · sleep 5m", miniPlayerSubtitle("Audio", 0.75f, 5))
+    }
+
+    @Test
     fun `no track means no bar`() {
         assertFalse(shouldShowMiniPlayer(null, "library"))
         assertFalse(shouldShowMiniPlayer(null, null))

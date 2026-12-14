@@ -33,6 +33,10 @@ class NowPlayingViewModel @Inject constructor(
 ) : ViewModel() {
     val track: StateFlow<NowPlayingTrack?> = nowPlaying.track
 
+    /** Sleep-timer deadline + speed, as session facts the mini bar captions with. */
+    val sleepDeadlineMs: StateFlow<Long?> = playbackSession.sleepDeadlineMs
+    val playbackSpeed: StateFlow<Float> = playbackSession.playbackSpeed
+
     /**
      * True while the one-time notification-permission ask is owed to the user:
      * playback has staged, the permission is ungranted, and it has never been

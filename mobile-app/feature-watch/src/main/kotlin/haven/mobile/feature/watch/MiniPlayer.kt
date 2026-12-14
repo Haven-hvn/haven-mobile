@@ -80,6 +80,8 @@ fun MiniPlayerBar(
     track: NowPlayingTrack,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
+    playbackSpeed: Float = 1f,
+    sleepDeadlineMs: Long? = null,
 ) {
     val controller by rememberServiceController()
     val isPlaying = rememberIsPlaying(controller)
@@ -144,7 +146,13 @@ fun MiniPlayerBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = track.kind.label(),
+                        text = miniPlayerSubtitle(
+                            kindLabel = track.kind.label(),
+                            playbackSpeed = playbackSpeed,
+                            sleepRemainingMinutes = sleepDeadlineMs?.let {
+                                sleepRemainingMinutes(it, System.currentTimeMillis())
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
