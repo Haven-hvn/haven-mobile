@@ -45,6 +45,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaMetadata
@@ -153,7 +155,11 @@ fun MiniPlayerBar(
                 // Nested tap target: consumed here, so it never bubbles up into the expand tap.
                 if (progress.isBuffering && controller != null) {
                     Box(
-                        modifier = Modifier.size(MINI_PLAY_BUTTON_SIZE),
+                        modifier = Modifier
+                            .size(MINI_PLAY_BUTTON_SIZE)
+                            // The spinner replaces the labelled play button while
+                            // buffering - name the state so it isn't a silent stop.
+                            .semantics { contentDescription = "Buffering" },
                         contentAlignment = Alignment.Center,
                     ) {
                         CircularProgressIndicator(

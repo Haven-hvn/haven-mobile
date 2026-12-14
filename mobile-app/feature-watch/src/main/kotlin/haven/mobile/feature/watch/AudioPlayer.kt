@@ -518,7 +518,11 @@ private fun TransportControls(
         ) {
             if (isBuffering) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier
+                        .size(28.dp)
+                        // While buffering the labelled Play/Pause icon is replaced
+                        // by this spinner - name the state for assistive tech.
+                        .semantics { contentDescription = "Buffering" },
                     color = MaterialTheme.colorScheme.onPrimary,
                     strokeWidth = 3.dp,
                 )
