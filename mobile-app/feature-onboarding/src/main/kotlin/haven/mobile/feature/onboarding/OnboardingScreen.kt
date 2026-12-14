@@ -633,7 +633,7 @@ private fun Assurance(
  * local.properties") to whoever happened to be holding the phone. A reader cannot act on that, and a
  * shipped build should never produce it — so it now reads as a fault on our side, which is what it is.
  */
-internal fun friendlyConnectError(message: String): String = when {
+fun friendlyConnectError(message: String): String = when {
     message.contains("AppKitNotInitialized", ignoreCase = true) ||
         message.contains("projectId", ignoreCase = true) ->
         "Wallet connections aren't available in this build of OpenFileBot."

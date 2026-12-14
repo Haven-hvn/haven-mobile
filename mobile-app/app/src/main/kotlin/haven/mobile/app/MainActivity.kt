@@ -12,6 +12,7 @@ import com.reown.appkit.client.AppKit
 import dagger.hilt.android.AndroidEntryPoint
 import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.domain.watchItemIdFromUrl
+import haven.mobile.feature.onboarding.friendlyConnectError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -115,10 +116,20 @@ class MainActivity : ComponentActivity() {
         try {
             AppKit.handleDeepLink(dataString) { error ->
                 lifecycleScope.launch(Dispatchers.Main) {
+                    // Reader sees a sentence + next step (same mapper as onboarding);
+                    // the raw cause goes to the log, never the toast.
+                    try {
+                        Timber.w(
+                            error.throwable as? Exception
+                                ?: Exception("wallet deep link failed", error.throwable),
+                            "Wallet deep link failed",
+                        )
+                    } catch (_: Throwable) {
+                    }
                     Toast.makeText(
                         this@MainActivity,
-                        "Wallet connection failed: ${error.throwable.message}",
-                        Toast.LENGTH_SHORT,
+                        friendlyConnectError(error.throwable.message ?: ""),
+                        Toast.LENGTH_LONG,
                     ).show()
                 }
             }
