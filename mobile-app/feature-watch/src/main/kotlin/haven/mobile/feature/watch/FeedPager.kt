@@ -81,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -754,6 +755,15 @@ private fun LockedFeedPage(kind: MediaKind, onTrade: (() -> Unit)?) {
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 letterSpacing = 2.sp,
+            )
+            // The type-only guarantee holds (kind is all this page may say), but
+            // "locked" itself was only in the lock icon + semantics - spell it out
+            // so a first-time reader knows holding the gate token opens this.
+            Text(
+                text = "Locked — hold its gate token to open",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
             if (onTrade != null) {
                 Spacer(Modifier.height(HavenSpacing.sm))
