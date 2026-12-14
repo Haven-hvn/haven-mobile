@@ -257,10 +257,25 @@ class SettingsViewModel @Inject constructor(
 
     /** Stores the shoutbox room URL verbatim; normalization happens at use. Blank stores the default. */
     fun setShoutboxRoomUrl(url: String) {
+        val trimmed = url.trim()
         viewModelScope.launch {
+            if (trimmed.isNotEmpty() && !isUsableRoomUrl(trimmed)) {
+                // Unparseable/hostless input silently falls back to the public
+                // room at join time (ShoutboxProtocol.normalizeRoomUrl) - refuse
+                // it here instead of stranding the reader in the wrong room
+                // while reporting a successful save.
+                message.value =
+                    "That doesn't look like a room URL - nothing was changed. " +
+                        "Use the full address, like $DEFAULT_SHOUTBOX_ROOM_URL."
+                return@launch
+            }
             settingsRepository.setShoutboxRoomUrl(url)
-            record("xmtp.room_url = ${url.trim().ifEmpty { DEFAULT_SHOUTBOX_ROOM_URL }}")
-            message.value = "Shoutbox room saved"
+            record("xmtp.room_url = ${trimmed.ifEmpty { DEFAULT_SHOUTBOX_ROOM_URL }}")
+            message.value = if (trimmed.isEmpty()) {
+                "Shoutbox room reset to the public default"
+            } else {
+                "Shoutbox room saved"
+            }
         }
     }
 
@@ -403,4 +418,14 @@ class SettingsViewModel @Inject constructor(
         const val MANUAL_DEFAULT_BYTES = 2L * 1024 * 1024 * 1024
         const val DEFAULT_TTL_DAYS = 30
     }
+}
+
+/**
+ * The accept rule of core-xmtp's ShoutboxProtocol.normalizeRoomUrl (scheme +
+ * host required, else the public default): input failing it would silently
+ * join the public room instead of the room the reader typed. Pure/tested.
+ */
+internal fun isUsableRoomUrl(raw: String): Boolean {
+    val uri = runCatching { java.net.URI(raw.trim()) }.getOrNull() ?: return false
+    return !uri.scheme.isNullOrBlank() && !uri.host.isNullOrBlank()
 }
