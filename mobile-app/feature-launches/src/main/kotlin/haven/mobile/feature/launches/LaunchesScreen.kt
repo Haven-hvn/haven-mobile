@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
@@ -82,6 +83,15 @@ fun LaunchesScreen(
             viewModel.setQuery(query)
             savedStateHandle?.remove<String>(FEED_LAUNCH_QUERY_KEY)
         }
+    }
+
+    // A narrowing query while scrolled deep would strand the viewport at a
+    // clamped index mid-list: jump to the first match instead.
+    val launchesListState = rememberLazyListState()
+    val currentQuery = (uiState as? LaunchesUiState.Ready)?.query.orEmpty()
+    val hasLaunchItems = (uiState as? LaunchesUiState.Ready)?.items?.isNotEmpty() == true
+    LaunchedEffect(currentQuery, hasLaunchItems) {
+        if (currentQuery.isNotEmpty() && hasLaunchItems) launchesListState.scrollToItem(0)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -155,6 +165,7 @@ fun LaunchesScreen(
                     )
 
                     else -> LazyColumn(
+                        state = launchesListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = HavenSpacing.xxl),
                     ) {

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -48,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,6 +130,19 @@ internal fun LibraryShelfContent(
     emptyActionLabel: String,
 ) {
     val context = LocalContext.current
+    // A narrowing search/filter while scrolled deep would strand the viewport
+    // at a clamped index: jump to the first match in whichever layout shows.
+    val shelfListState = rememberLazyListState()
+    val shelfGridState = rememberLazyGridState()
+    LaunchedEffect(state.query, state.items.isNotEmpty()) {
+        if (state.query.isNotEmpty() && state.items.isNotEmpty()) {
+            if (displayMode == LibraryDisplayMode.LIST) {
+                shelfListState.scrollToItem(0)
+            } else {
+                shelfGridState.scrollToItem(0)
+            }
+        }
+    }
     val subtitle = buildList {
         if (state.totalCount > 0) {
             add("${state.totalCount} items \u00b7 ${state.offlineCount} offline")
@@ -304,6 +320,7 @@ internal fun LibraryShelfContent(
                 ) {
                     if (displayMode == LibraryDisplayMode.LIST) {
                         LazyColumn(
+                            state = shelfListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = HavenSpacing.xxl),
                         ) {
@@ -342,6 +359,7 @@ internal fun LibraryShelfContent(
                         }
                     } else {
                         LazyVerticalGrid(
+                            state = shelfGridState,
                             columns = GridCells.Fixed(2),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
