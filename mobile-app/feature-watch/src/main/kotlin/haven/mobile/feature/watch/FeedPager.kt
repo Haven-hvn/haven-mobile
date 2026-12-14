@@ -502,6 +502,8 @@ private fun FeedPage(
                         onMutedChange = onMutedChange,
                         playbackSpeed = playbackSpeed,
                         onCyclePlaybackSpeed = onCyclePlaybackSpeed,
+                        sleepDeadlineMs = sleepDeadlineMs,
+                        onSleepTimerMinutes = onSleepTimerMinutes,
                     )
                     MediaKind.AUDIO -> FeedAudioStage(
                         item = ready.item,
@@ -544,6 +546,8 @@ private fun FeedPage(
                         onMutedChange = onMutedChange,
                         playbackSpeed = playbackSpeed,
                         onCyclePlaybackSpeed = onCyclePlaybackSpeed,
+                        sleepDeadlineMs = sleepDeadlineMs,
+                        onSleepTimerMinutes = onSleepTimerMinutes,
                     )
                 }
                 else -> Unit // poster + state affordance below
@@ -1059,6 +1063,8 @@ private fun FeedVideoStage(
     onMutedChange: (Boolean) -> Unit = {},
     playbackSpeed: Float = 1f,
     onCyclePlaybackSpeed: () -> Unit = {},
+    sleepDeadlineMs: Long? = null,
+    onSleepTimerMinutes: (Int) -> Unit = {},
 ) {
     val controller by if (streamUri != null) {
         rememberPlaybackController(streamUri = streamUri, playbackSpeed = playbackSpeed)
@@ -1191,6 +1197,39 @@ private fun FeedVideoStage(
             ) {
                 Text(
                     text = "Speed ${formatPlaybackSpeed(playbackSpeed)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                )
+            }
+            // Sleep pill under the speed pill (same session deadline as audio:
+            // expiry pauses the service player whatever kind is playing).
+            val sleepRemaining = sleepDeadlineMs?.let {
+                sleepRemainingMinutes(it, System.currentTimeMillis())
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = HavenSpacing.md, top = 116.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                    .clickable {
+                        onSleepTimerMinutes(
+                            nextSleepMinutes(sleepRemaining?.let(::sleepPresetForRemaining) ?: 0),
+                        )
+                        onShowChrome()
+                    }
+                    .semantics {
+                        this.contentDescription = if (sleepRemaining == null) {
+                            "Sleep timer off"
+                        } else {
+                            "Sleep timer ${sleepRemaining} minutes left"
+                        }
+                    }
+                    .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (sleepRemaining == null) "Sleep off" else "Sleep ${sleepRemaining}m",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White,
                 )

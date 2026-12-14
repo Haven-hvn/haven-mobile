@@ -307,6 +307,8 @@ fun WatchScreen(
                                 onCyclePlaybackSpeed = {
                                     viewModel.onPlaybackSpeed(nextPlaybackSpeed(playbackSpeed))
                                 },
+                                sleepDeadlineMs = sleepDeadlineMs,
+                                onSleepTimerMinutes = { viewModel.onSleepTimerMinutes(it) },
                             )
                         }
 
@@ -379,6 +381,8 @@ fun WatchScreen(
                                 onCyclePlaybackSpeed = {
                                     viewModel.onPlaybackSpeed(nextPlaybackSpeed(playbackSpeed))
                                 },
+                                sleepDeadlineMs = sleepDeadlineMs,
+                                onSleepTimerMinutes = { viewModel.onSleepTimerMinutes(it) },
                             )
                             MediaKind.AUDIO -> AudioViewer(
                                 media = media,
@@ -557,6 +561,8 @@ private fun PlayerViewer(
     onLaunchToken: (() -> Unit)? = null,
     playbackSpeed: Float = 1f,
     onCyclePlaybackSpeed: () -> Unit = {},
+    sleepDeadlineMs: Long? = null,
+    onSleepTimerMinutes: (Int) -> Unit = {},
 ) {
     val controller by if (streamUri != null) {
         rememberPlaybackController(streamUri = streamUri, playbackSpeed = playbackSpeed)
@@ -610,8 +616,12 @@ private fun PlayerViewer(
                 )
             }
         }
-        // Speed chip: the stock controller has no speed control, and long-form
-        // video is where 1.25x/1.5x earns its keep.
+        // Speed + sleep chips: the stock controller has no speed control, and
+        // long-form video is where 1.25x/1.5x earns its keep. Sleep shares the
+        // audio deadline - expiry pauses the service player either way.
+        val sleepRemaining = sleepDeadlineMs?.let {
+            sleepRemainingMinutes(it, System.currentTimeMillis())
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -621,6 +631,19 @@ private fun PlayerViewer(
             TextButton(onClick = onCyclePlaybackSpeed) {
                 Text(
                     text = "Speed: ${formatPlaybackSpeed(playbackSpeed)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(Modifier.width(HavenSpacing.sm))
+            TextButton(
+                onClick = {
+                    onSleepTimerMinutes(
+                        nextSleepMinutes(sleepRemaining?.let(::sleepPresetForRemaining) ?: 0),
+                    )
+                },
+            ) {
+                Text(
+                    text = if (sleepRemaining == null) "Sleep: off" else "Sleep: ${sleepRemaining}m left",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
