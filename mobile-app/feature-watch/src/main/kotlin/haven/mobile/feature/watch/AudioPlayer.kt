@@ -56,7 +56,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.ProgressRangeInfo
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -342,7 +342,7 @@ private fun WaveformSeekBar(
                 // drag the waveform.
                 .semantics {
                     contentDescription = "Seek"
-                    progressRangeInfo = ProgressRangeInfo(played, 0f..1f)
+                    progressBarRangeInfo = ProgressBarRangeInfo(played, 0f..1f)
                     setProgress { target ->
                         if (duration > 0L) {
                             onSeek(seekFractionToMs(target, duration))
