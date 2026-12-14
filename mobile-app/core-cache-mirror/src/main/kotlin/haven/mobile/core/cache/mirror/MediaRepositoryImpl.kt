@@ -567,6 +567,7 @@ class MediaRepositoryImpl @Inject constructor(
         obj.put("tokenAddress", attestation.tokenAddress)
         obj.put("threshold", attestation.threshold)
         obj.put("balanceAtCheck", attestation.balanceAtCheck)
+        attestation.balanceAtCheckNat?.let { obj.put("balanceAtCheckNat", it) }
         obj.put("cidHash", attestation.cidHash)
         obj.put("timestamp", attestation.timestamp)
         when (attestation) {
@@ -610,6 +611,7 @@ class MediaRepositoryImpl @Inject constructor(
         val tokenAddress = obj.optString("tokenAddress", null)?.takeIf { it.isNotEmpty() } ?: return null
         val threshold = obj.optDouble("threshold").takeIf { !it.isNaN() } ?: return null
         val balanceAtCheck = obj.optDouble("balanceAtCheck").takeIf { !it.isNaN() } ?: return null
+        val balanceAtCheckNat = obj.optString("balanceAtCheckNat", null)?.takeIf { it.isNotEmpty() }
         val cidHash = obj.optString("cidHash", null)?.takeIf { it.isNotEmpty() } ?: return null
         if (obj.isNull("timestamp")) return null
         val timestamp = obj.optLong("timestamp")
@@ -629,6 +631,7 @@ class MediaRepositoryImpl @Inject constructor(
                 tokenAddress = tokenAddress,
                 threshold = threshold,
                 balanceAtCheck = balanceAtCheck,
+                balanceAtCheckNat = balanceAtCheckNat,
                 cidHash = cidHash,
                 timestamp = timestamp,
                 cidCount = obj.optLong("cidCount"),
@@ -643,6 +646,7 @@ class MediaRepositoryImpl @Inject constructor(
             tokenAddress = tokenAddress,
             threshold = threshold,
             balanceAtCheck = balanceAtCheck,
+            balanceAtCheckNat = balanceAtCheckNat,
             cidHash = cidHash,
             timestamp = timestamp,
             signature = obj.optString("signature", null)?.takeIf { it.isNotEmpty() } ?: return null,

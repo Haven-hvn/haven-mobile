@@ -21,6 +21,13 @@ sealed interface Attestation {
     val balanceAtCheck: Double
     /** SHA-256 of the content CID — binds the proof to one entity (anti-replay). */
     val cidHash: String
+    /**
+     * The exact `Nat.toText` digits for [balanceAtCheck] as written on-chain, when the
+     * reader recovered them. [balanceAtCheck] as a [Double] cannot represent a wei-scale
+     * balance exactly (and range overflows `Long` in the preimage), so verifiers prefer
+     * this text verbatim; null falls back to formatting the double.
+     */
+    val balanceAtCheckNat: String? get() = null
     /** Unix seconds when the canister checked the balance. */
     val timestamp: Long
 
@@ -34,6 +41,7 @@ sealed interface Attestation {
         override val timestamp: Long,
         /** Hex Ed25519 signature over the leaf preimage (`0x` prefix tolerated). */
         val signature: String,
+        override val balanceAtCheckNat: String? = null,
     ) : Attestation
 
     data class Merkle(
@@ -52,6 +60,7 @@ sealed interface Attestation {
         val merkleRoot: String,
         /** Hex Ed25519 signature over the batch preimage (`0x` tolerated). */
         val rootSignature: String,
+        override val balanceAtCheckNat: String? = null,
     ) : Attestation
 }
 

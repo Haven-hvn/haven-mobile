@@ -32,21 +32,32 @@ private val NODE_PREFIX = byteArrayOf(0x01)
  * Whole doubles format as plain integers — the canister signs `Nat.toText`, never `75.0`
  * or `1e+21`. Matches the dapp's interpolation for every value under 2^53 and the canister
  * beyond it (where JS number formatting would diverge).
+ *
+ * Goes through [java.math.BigDecimal], never `toLong()`: real `balanceAtCheck` values are
+ * wei amounts (~10^23), far past `Long.MAX_VALUE`, and `Double.toLong()` saturates there —
+ * the preimage then carries 9223372036854775807 instead of the signed balance and *every*
+ * real attestation fails verification (the test-vector balances were small, so this hid).
+ * `BigDecimal.valueOf` uses the double's shortest round-trip form, which for whole values
+ * expands back to the exact integer text the canister signed.
  */
 internal fun natToText(value: Double): String =
-    if (value.isFinite() && value % 1.0 == 0.0) value.toLong().toString() else value.toString()
+    if (value.isFinite() && value % 1.0 == 0.0) {
+        java.math.BigDecimal.valueOf(value).toBigInteger().toString()
+    } else {
+        value.toString()
+    }
 
 /**
  * `HAVEN_ATTEST_V1:…` leaf preimage, byte-identical to the dapp/canister form:
  * `HAVEN_ATTEST_V1:{chain}:{tokenAddress}:{threshold}:{evmAddress}:{cidHash}:{timestamp}:{balanceAtCheck}`.
  */
 internal fun encodeSinglePreimage(a: Attestation.Single): ByteArray =
-    "HAVEN_ATTEST_V1:${a.chain}:${a.tokenAddress}:${natToText(a.threshold)}:${a.evmAddress}:${a.cidHash}:${a.timestamp}:${natToText(a.balanceAtCheck)}"
+    "HAVEN_ATTEST_V1:${a.chain}:${a.tokenAddress}:${natToText(a.threshold)}:${a.evmAddress}:${a.cidHash}:${a.timestamp}:${a.balanceAtCheckNat ?: natToText(a.balanceAtCheck)}"
         .toByteArray(Charsets.UTF_8)
 
 /** Same string form for one CID inside a Merkle batch; the leaf prefix is applied at hashing. */
 internal fun encodeLeafPreimage(a: Attestation.Merkle): ByteArray =
-    "HAVEN_ATTEST_V1:${a.chain}:${a.tokenAddress}:${natToText(a.threshold)}:${a.evmAddress}:${a.cidHash}:${a.timestamp}:${natToText(a.balanceAtCheck)}"
+    "HAVEN_ATTEST_V1:${a.chain}:${a.tokenAddress}:${natToText(a.threshold)}:${a.evmAddress}:${a.cidHash}:${a.timestamp}:${a.balanceAtCheckNat ?: natToText(a.balanceAtCheck)}"
         .toByteArray(Charsets.UTF_8)
 
 /**
@@ -54,7 +65,7 @@ internal fun encodeLeafPreimage(a: Attestation.Merkle): ByteArray =
  * `merkleRoot` is used verbatim (lowercase 64-char hex, no `0x`).
  */
 internal fun encodeBatchPreimage(a: Attestation.Merkle): ByteArray =
-    "HAVEN_BATCH_ATTEST_V1:${a.chain}:${a.tokenAddress}:${natToText(a.threshold)}:${a.evmAddress}:${a.merkleRoot}:${a.cidCount}:${a.timestamp}:${natToText(a.balanceAtCheck)}"
+    "HAVEN_BATCH_ATTEST_V1:${a.chain}:${a.tokenAddress}:${natToText(a.threshold)}:${a.evmAddress}:${a.merkleRoot}:${a.cidCount}:${a.timestamp}:${a.balanceAtCheckNat ?: natToText(a.balanceAtCheck)}"
         .toByteArray(Charsets.UTF_8)
 
 /** TTL + Ed25519 over the leaf preimage. Malformed input fails closed to false. */

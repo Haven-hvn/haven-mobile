@@ -1151,7 +1151,11 @@ class ArkivClientImpl @Inject constructor(
             is String -> runCatching { JSONObject(attn) }.getOrNull() ?: return null
             else -> return null
         }
-        return parseAttestationObject(obj)
+        // org.json parses the wei-scale balanceAtCheck into a Double/Long and the exact
+        // signed digits are unrecoverable from it, so lift the raw Nat text out of the
+        // payload string itself (the only balanceAtCheck in an entity payload is attn's).
+        val balanceNat = Regex(""""balanceAtCheck"\s*:\s*(\d+)""").find(payload)?.groupValues?.get(1)
+        return parseAttestationObject(obj, balanceNat)
     }
 
     /**
@@ -1161,7 +1165,7 @@ class ArkivClientImpl @Inject constructor(
      * `merkleProof` without root lands in the Single branch, which then rejects it for the
      * missing `signature`.
      */
-    internal fun parseAttestationObject(obj: JSONObject): Attestation? {
+    internal fun parseAttestationObject(obj: JSONObject, balanceAtCheckNat: String? = null): Attestation? {
         val evmAddress = obj.requiredString("evmAddress") ?: return null
         val chain = obj.requiredString("chain") ?: return null
         val tokenAddress = obj.requiredString("tokenAddress") ?: return null
@@ -1192,6 +1196,7 @@ class ArkivClientImpl @Inject constructor(
                 merkleProof = steps,
                 merkleRoot = merkleRoot,
                 rootSignature = obj.requiredString("rootSignature") ?: return null,
+                balanceAtCheckNat = balanceAtCheckNat,
             )
         }
         return Attestation.Single(
@@ -1203,6 +1208,7 @@ class ArkivClientImpl @Inject constructor(
             cidHash = cidHash,
             timestamp = timestamp,
             signature = obj.requiredString("signature") ?: return null,
+            balanceAtCheckNat = balanceAtCheckNat,
         )
     }
 

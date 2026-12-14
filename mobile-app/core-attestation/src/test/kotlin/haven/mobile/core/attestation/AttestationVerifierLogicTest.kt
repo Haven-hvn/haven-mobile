@@ -173,6 +173,48 @@ class AttestationVerifierLogicTest {
         }
     }
 
+    @Test
+    fun `nat text does not saturate at Long MAX for wei-scale balances`() {
+        // Real balanceAtCheck values are ~10^23; Double.toLong() saturates at
+        // 9223372036854775807 there, which broke every real attestation.
+        assertEquals("499999000000000000000000", natToText(499999000000000000000000.0))
+        assertEquals("75", natToText(75.0))
+        assertEquals("0", natToText(0.0))
+    }
+
+    @Test
+    fun `merkle attestation with wei-scale balance verifies end to end`() {
+        val kp = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val unsigned = Attestation.Merkle(
+            evmAddress = EVM,
+            chain = CHAIN,
+            tokenAddress = TOKEN,
+            threshold = 1.0,
+            balanceAtCheck = 499999000000000000000000.0,
+            balanceAtCheckNat = "499999000000000000000000",
+            cidHash = CID_HASH,
+            timestamp = STAMP,
+            cidCount = 1,
+            merkleProof = emptyList(),
+            merkleRoot = "",
+            rootSignature = "",
+        )
+        val leafHex = hexToBytesOrNull(
+            // leaf = sha256(0x00 || leaf preimage); batch of 1 -> leaf is the root
+            sha256(byteArrayOf(0) + encodeLeafPreimage(unsigned)).joinToString("") { "%02x".format(it) }
+        )!!.joinToString("") { "%02x".format(it) }
+        val att = unsigned.copy(merkleRoot = leafHex)
+        val sig = java.security.Signature.getInstance("Ed25519").run {
+            initSign(kp.private)
+            update(encodeBatchPreimage(att))
+            sign()
+        }
+        val signedAtt = att.copy(rootSignature = sig.joinToString("") { "%02x".format(it) })
+        assertTrue(verifyMerkleOffline(signedAtt, kp.public, NOW))
+        // And the preimage carries the exact signed digits, not a saturated/rounded form.
+        assertTrue(encodeLeafPreimage(signedAtt).decodeToString().endsWith(":499999000000000000000000"))
+    }
+
     private companion object {
         const val EVM = "0x5C32469325d4093aB142DDdC1305F91d76e45141"
         const val CHAIN = "BaseMainnet"
