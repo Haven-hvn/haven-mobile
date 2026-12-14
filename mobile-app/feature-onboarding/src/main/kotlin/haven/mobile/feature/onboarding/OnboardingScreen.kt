@@ -168,6 +168,17 @@ fun OnboardingScreen(
                     }
                 }
             }
+            // A failed switch from the list above must say so here, where the tap
+            // happened - otherwise it reads as a dead tap (message was collected
+            // but never rendered on this screen).
+            identityState.message?.let { message ->
+                Spacer(Modifier.height(HavenSpacing.sm))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
 
         // Status first, then the control — the control keeps the same position in every state so

@@ -233,6 +233,18 @@ fun IdentitySwitcherSheet(
                 }
             }
 
+            // Failures from add/reconnect/rename above land here, where the tap
+            // happened - the state carried the message all along but the sheet
+            // never rendered it, so a failed add read as a dead tap.
+            state.message?.let { message ->
+                Spacer(Modifier.height(HavenSpacing.md))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
             Spacer(Modifier.height(HavenSpacing.md))
             FilledTonalButton(
                 onClick = { viewModel.addIdentity() },
