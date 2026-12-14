@@ -1467,6 +1467,10 @@ private fun FeedDetailsSheet(
                         wallet = viewModel.walletSession,
                         walletAddress = walletAddress,
                         enabledChains = enabledChains,
+                        // A buy landing in this sheet must resume playback here, not
+                        // strand the reader on a still-locked page until they guess
+                        // to swipe away and back (the full-screen viewer already does).
+                        onTraded = { viewModel.onPremiereTraded(media) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
