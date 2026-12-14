@@ -65,7 +65,7 @@ import haven.mobile.feature.identity.IdentityRow
 import haven.mobile.feature.identity.IdentityViewModel
 
 /** Which destructive confirmation is open, if any. Hoisted so scrolling cannot lose it. */
-private enum class PendingAction { NONE, CLEAR_CACHE, DISCONNECT }
+private enum class PendingAction { NONE, CLEAR_CACHE, DISCONNECT, KEEP_UNLOCKED_OFF }
 
 /** Display label for a media-kind switch in the Feed section. */
 private fun MediaKind.feedKindLabel(): String = when (this) {
@@ -195,9 +195,9 @@ private fun SettingChoiceChips(
 /**
  * Settings.
  *
- * Three destructive actions live here (clear cache, clear expired, disconnect-and-wipe), so each
- * one confirms first, and every confirmation says what will actually be destroyed rather than
- * "are you sure?".
+ * Destructive actions live here (clear cache, stop-keeping-unlocked, disconnect-and-wipe), so
+ * each one confirms first, and every confirmation says what will actually be destroyed rather
+ * than "are you sure?".
  *
  * The dialog flags are `rememberSaveable` at screen level. They previously lived inside
  * `LazyColumn` item lambdas, where `remember` is scoped to a composition that is thrown away when
@@ -426,7 +426,13 @@ fun SettingsScreen(
                         "playable even if you later no longer meet the gate. Turning this off " +
                         "deletes them.",
                     checked = state.keepUnlocked,
-                    onCheckedChange = viewModel::setKeepUnlocked,
+                    // Turning off deletes every decrypted copy on the spot - a
+                    // destructive action like the others below, so it confirms
+                    // first instead of firing from the switch (stays on meanwhile).
+                    onCheckedChange = { enabled ->
+                        if (enabled) viewModel.setKeepUnlocked(true)
+                        else pending = PendingAction.KEEP_UNLOCKED_OFF
+                    },
                 )
                 Spacer(Modifier.height(HavenSpacing.md))
                 SettingSliderRow(
@@ -743,6 +749,19 @@ fun SettingsScreen(
             onConfirm = {
                 pending = PendingAction.NONE
                 viewModel.clearCache()
+            },
+            onDismiss = { pending = PendingAction.NONE },
+        )
+
+        PendingAction.KEEP_UNLOCKED_OFF -> ConfirmDialog(
+            title = "Stop keeping unlocked content?",
+            body = "Decrypted copies saved on this device will be deleted now. Anything you " +
+                "open again will be fetched and decrypted on open, so offline playback " +
+                "needs a connection until then.",
+            confirmLabel = "Remove them",
+            onConfirm = {
+                pending = PendingAction.NONE
+                viewModel.setKeepUnlocked(false)
             },
             onDismiss = { pending = PendingAction.NONE },
         )
