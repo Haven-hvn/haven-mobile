@@ -500,16 +500,30 @@ private fun ConnectingStatus(viewModel: OnboardingViewModel) {
                             android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(pairingUri))
                                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
-                    } catch (_: Exception) {}
+                    } catch (_: Exception) {
+                        // No handler answered: say so instead of a dead tap, and
+                        // point at the copy path that always works.
+                        android.widget.Toast.makeText(
+                            context,
+                            "No wallet app could open that link. Copy it into any WalletConnect wallet instead.",
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                    }
                 }) {
                     Text("Open wallet app")
                 }
                 TextButton(onClick = {
+                    val uri = pairingUri ?: return@TextButton
                     val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
                         as? android.content.ClipboardManager
                     clipboard?.setPrimaryClip(
-                        android.content.ClipData.newPlainText("WalletConnect", pairingUri ?: return@TextButton)
+                        android.content.ClipData.newPlainText("WalletConnect", uri)
                     )
+                    android.widget.Toast.makeText(
+                        context,
+                        "Connection link copied — paste it into your wallet",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
                 }) {
                     Text("Copy link")
                 }
