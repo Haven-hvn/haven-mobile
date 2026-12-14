@@ -105,7 +105,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import haven.mobile.core.cache.mirror.ResumeCursor
 import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.design.component.AttestationState
 import haven.mobile.core.design.HavenSpacing
@@ -189,7 +188,6 @@ fun FeedPager(
     var feedMuted by rememberSaveable { mutableStateOf(false) }
     val walletAddress by viewModel.walletSession.address.collectAsState()
     val enabledChains by viewModel.enabledChains.collectAsState()
-    val resumeCursor by viewModel.resumeCursor.collectAsState()
     val followedOwners by viewModel.followedOwners.collectAsState()
     val serviceController by rememberServiceController()
     var detailsItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -249,33 +247,10 @@ fun FeedPager(
         snapshotFlow { pagerState.settledPage }.collect { settledPage = it }
     }
 
-    // Resume cursor: on a fresh feed entry (per snapshot key — a wallet or
-    // filter change is a fresh context), land on the last item this wallet
-    // actually played instead of always starting at the newest. The settled
-    // effect below stays gated until this has run, so a cold start never
-    // briefly opens (and plays, with sound) the wrong first video while the
-    // stored cursor is still loading. A cursor filtered out or expired
-    // restores to page 0. Watched items are no longer hidden by default, so
-    // the cursor item is normally present; background syncs inserting newer
-    // rows above it don't move it (restore is by id, not index).
-    var cursorRestoredFor by remember { mutableStateOf<String?>(null) }
-    val cursorRestored = cursorRestoredFor == snapshotKey
-    LaunchedEffect(snapshotKey) {
-        // Safety valve: if the cursor flow stalls (DataStore read wedged), don't
-        // gate the settled page forever — an unrestored feed at page 0 beats a
-        // poster that never opens.
-        delay(CURSOR_RESTORE_TIMEOUT_MS)
-        if (cursorRestoredFor != snapshotKey) cursorRestoredFor = snapshotKey
-    }
-    LaunchedEffect(resumeCursor, feedItems, snapshotKey) {
-        if (cursorRestoredFor == snapshotKey) return@LaunchedEffect
-        val cursorId = (resumeCursor as? ResumeCursor.Loaded)?.id ?: return@LaunchedEffect
-        if (feedItems.isEmpty()) return@LaunchedEffect
-        val index = feedItems.indexOfFirst { it.id == cursorId }
-        if (index > 0) pagerState.scrollToPage(index)
-        cursorRestoredFor = snapshotKey
-    }
-
+    // Fresh feed entries always land on page 0 — the newest item (the feed
+    // is newest-first) — never on the last item this wallet played. A signed-
+    // in reader who can see media always starts at the newest, by design;
+    // there is no resume-position restore.
     var lastSettledId by remember { mutableStateOf<String?>(null) }
     // Keyed on the settled item's id, NOT the feedItems list: a heart toggle (or a
     // lock-fact refresh) swaps the snapshot list instance, and re-running this effect
@@ -284,12 +259,7 @@ fun FeedPager(
     // effect sees fresh facts without re-firing on them.
     val settledItemId = feedItems.getOrNull(settledPage)?.id
     val latestFeedItems by rememberUpdatedState(feedItems)
-    LaunchedEffect(settledPage, settledItemId, cursorRestored) {
-        // Until the resume restore has run, settledPage 0 is provisional: opening
-        // it would start the wrong video (with sound) for a frame until the
-        // restore scroll lands. cursorRestored flips true once the cursor — or
-        // its absence — has been honoured, and this effect then runs for real.
-        if (!cursorRestored) return@LaunchedEffect
+    LaunchedEffect(settledPage, settledItemId) {
         val item = latestFeedItems.getOrNull(settledPage)
             ?.takeIf { it.id == settledItemId } ?: return@LaunchedEffect
         if (lastSettledId != null && lastSettledId != item.id) {
@@ -1825,7 +1795,6 @@ private fun FeedDetailsSheet(
 
 private const val POSTER_ARTWORK_PX = 1024
 private const val CHROME_HIDE_MS = 2_500L
-private const val CURSOR_RESTORE_TIMEOUT_MS = 2_000L
 
 /** Height the bottom sections bar occupies over the feed while chrome is visible. */
 private val FEED_NAV_CLEARANCE = 88.dp

@@ -16,7 +16,6 @@ import haven.mobile.core.attestation.AttestationVerifier
 import haven.mobile.core.cache.mirror.BoardComment
 import haven.mobile.core.cache.mirror.FavouritesStore
 import haven.mobile.core.cache.mirror.FollowStore
-import haven.mobile.core.cache.mirror.ResumeCursor
 import haven.mobile.core.cache.mirror.SeenStore
 import haven.mobile.core.cache.mirror.MediaRepository
 import haven.mobile.core.cache.mirror.SettingsRepository
@@ -372,15 +371,6 @@ class WatchViewModel @Inject constructor(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
-
-    /**
-     * The feed's resume cursor: the last item this wallet opened, persisted by
-     * [SeenStore.markSeen] at the same publish moments. [ResumeCursor.Loading]
-     * until the stored value has been read — the pager gates its first settle
-     * on this so a cold start never briefly opens the newest item instead.
-     */
-    val resumeCursor: StateFlow<ResumeCursor> = seenStore.resumeCursor
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ResumeCursor.Loading)
 
     /** Publishers this wallet follows (local bookmarks; drive the Following filter). */
     val followedOwners: StateFlow<Set<String>> = followStore.followedOwners
