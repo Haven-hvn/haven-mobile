@@ -65,9 +65,9 @@ class PlaybackSession @Inject constructor() {
 /** Sleep-timer presets in minutes (0 = off), cycled by tapping the chip. */
 internal val SLEEP_TIMER_PRESETS_MINUTES: List<Int> = listOf(0, 15, 30, 45, 60)
 
-/** The next preset after [current] (unknown values restart from the top). Pure/tested. */
+/** The next preset after [current] (unknown values count as off). Pure/tested. */
 internal fun nextSleepMinutes(current: Int): Int {
-    val index = SLEEP_TIMER_PRESETS_MINUTES.indexOf(current)
+    val index = SLEEP_TIMER_PRESETS_MINUTES.indexOf(current).let { if (it < 0) 0 else it }
     return SLEEP_TIMER_PRESETS_MINUTES[(index + 1).mod(SLEEP_TIMER_PRESETS_MINUTES.size)]
 }
 
