@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,7 +62,9 @@ fun TradePanel(
         mutableStateOf(TradingChains.resolve(tokenChain, enabledChains))
     }
     var isBuy by remember { mutableStateOf(true) }
-    var amountText by remember(tokenAddress, chain, initialBuyEth) { mutableStateOf(initialBuyEth ?: "") }
+    // Saveable (keyed by chain NAME - enums don't survive the default saver):
+    // a typed amount shouldn't vanish when Android kills the process mid-trade.
+    var amountText by rememberSaveable(tokenAddress, chain.name, initialBuyEth) { mutableStateOf(initialBuyEth ?: "") }
     var slippageBps by remember { mutableIntStateOf(HavenTrade.DEFAULT_SLIPPAGE_BPS) }
 
     var tokenDecimals by remember(tokenAddress, chain) { mutableIntStateOf(18) }

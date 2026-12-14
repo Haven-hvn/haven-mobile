@@ -7,9 +7,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -66,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
@@ -822,6 +825,17 @@ private fun ImageViewer(
         value = decoded
     }
 
+    // Double-tap zoom (toggle): centre-crop inspection of the detail the
+    // downsample kept. No pan in v1 - tap again to reset; the card clips the
+    // overflow and single-finger scroll keeps working when unzoomed. The
+    // downsampled bitmap is already screen-width, so 2.5x is a crop, not a
+    // re-decode - no extra memory on low-end devices.
+    var zoomed by remember(file.absolutePath) { mutableStateOf(false) }
+    val zoomScale by animateFloatAsState(
+        targetValue = if (zoomed) IMAGE_ZOOM_SCALE else 1f,
+        label = "imageZoom",
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -872,7 +886,16 @@ private fun ImageViewer(
                     bitmap = decoded.asImageBitmap(),
                     contentDescription = media.title,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val s = zoomScale
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .pointerInput(file.absolutePath) {
+                            detectTapGestures(onDoubleTap = { zoomed = !zoomed })
+                        },
                 )
             }
         }
@@ -1874,3 +1897,6 @@ private const val KEY_SIGN_DISCLOSURE_SEEN = "sign_disclosure_seen"
 private const val FALLBACK_MIME = "application/octet-stream"
 private const val MIN_PAGE_WIDTH_PX = 320
 private const val PAGE_PLACEHOLDER_ASPECT = 1f / 1.414f
+
+/** Double-tap zoom in the image viewer: inspect detail the downsample kept. */
+private const val IMAGE_ZOOM_SCALE = 2.5f
