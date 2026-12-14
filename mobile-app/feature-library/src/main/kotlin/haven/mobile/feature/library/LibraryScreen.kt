@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
@@ -553,9 +554,13 @@ fun LibraryScreen(
                         onDismissRequest = { tradeItem = null },
                         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                     ) {
+                        // Scrollable: with the amount keyboard up the sheet's
+                        // window shrinks and a fixed column clips the Buy button
+                        // off the bottom while the reader is typing.
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
                                 .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
                         ) {
                             Text(
