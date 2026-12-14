@@ -426,6 +426,16 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setFeedMediaKinds(MediaKind.entries.toSet()) }
     }
 
+    /**
+     * Turns hide-opened off — the empty feed's third escape hatch. Without it,
+     * a reader who has opened everything faces "Clear filters" forever:
+     * clearing local filters cannot un-hide seen items, the toggle lives in
+     * Settings, and the generic empty copy never mentions it.
+     */
+    fun showOpenedItems() {
+        viewModelScope.launch { settingsRepository.setHideSeenInFeed(false) }
+    }
+
     fun toggleOfflineOnly() {
         offlineOnly.value = !offlineOnly.value
     }
@@ -731,6 +741,21 @@ internal fun applyFilters(items: List<MediaItem>, filters: Filters): List<MediaI
  * Map the cause chain to a short human sentence + the obvious next step;
  * the raw cause stays in logs/diagnostics, not on the feed.
  */
+/**
+ * True when hide-opened alone explains an empty list: the setting is on, no
+ * search is running, and no other active filter (offline/favourites/following
+ * each carry their own empty copy + escape). Favourites are exempt from
+ * hide-opened in the filter itself, so favouritesOnly can never land here.
+ * Pure so the empty-state branch is unit-tested.
+ */
+internal fun seenHiddenExplainsEmpty(
+    hideSeen: Boolean,
+    queryBlank: Boolean,
+    offlineOnly: Boolean,
+    favouritesOnly: Boolean,
+    followingOnly: Boolean,
+): Boolean = hideSeen && queryBlank && !offlineOnly && !favouritesOnly && !followingOnly
+
 internal fun friendlyRefreshError(throwable: Throwable): String {
     val haystack = generateSequence(throwable) { it.cause }
         .joinToString(" ") { listOfNotNull(it.javaClass.simpleName, it.message).joinToString(":") }

@@ -394,14 +394,31 @@ fun LibraryScreen(
                     state.offlineOnly && state.query.isBlank() ->
                         "Nothing in ${state.category.label.lowercase()} is available offline yet. " +
                             "Open something once and it stays."
+                    seenHiddenExplainsEmpty(
+                        hideSeen = state.hideSeen,
+                        queryBlank = state.query.isBlank(),
+                        offlineOnly = state.offlineOnly,
+                        favouritesOnly = state.favouritesOnly,
+                        followingOnly = state.followingOnly,
+                    ) ->
+                        "You've opened everything here, and opened items are hidden. " +
+                            "Show opened items again to keep browsing."
                     state.query.isBlank() ->
                         "Nothing in ${state.category.label.lowercase()} in this library."
                     else ->
                         "Nothing matches \u201c${state.query}\u201d in ${state.category.label.lowercase()}."
                 }
+                val seenHiddenEmpty = seenHiddenExplainsEmpty(
+                    hideSeen = state.hideSeen,
+                    queryBlank = state.query.isBlank(),
+                    offlineOnly = state.offlineOnly,
+                    favouritesOnly = state.favouritesOnly,
+                    followingOnly = state.followingOnly,
+                )
                 val emptyActionLabel = when {
                     holdingsEmpty -> "Show everything"
                     typesEmpty -> "Show all types"
+                    seenHiddenEmpty -> "Show opened items"
                     else -> "Clear filters"
                 }
                 val onEmptyAction: () -> Unit = {
@@ -409,6 +426,8 @@ fun LibraryScreen(
                         viewModel.showEverything()
                     } else if (typesEmpty) {
                         viewModel.showAllMediaTypes()
+                    } else if (seenHiddenEmpty) {
+                        viewModel.showOpenedItems()
                     } else {
                         viewModel.setQuery("")
                         viewModel.selectCategory(LibraryCategory.ALL)
