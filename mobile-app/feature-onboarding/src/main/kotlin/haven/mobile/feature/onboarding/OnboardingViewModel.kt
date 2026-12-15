@@ -252,7 +252,19 @@ class OnboardingViewModel @Inject constructor(
                 shoutboxRepository.clearIdentitySkipped()
                 XmtpStepState.Ready
             } else {
-                XmtpStepState.Error("The room signature didn't complete. You can skip this and join later from the Agent tab.")
+                // Surface the repository's actual failure (wallet rejection,
+                // dead session, network) instead of guessing "signature":
+                // ensureIdentity records it in the shoutbox state before
+                // returning false.
+                val cause = (shoutboxRepository.state.value.status as? haven.mobile.core.xmtp.ShoutboxStatus.Error)?.message
+                XmtpStepState.Error(
+                    if (cause != null) {
+                        "Couldn't join the agent room yet: $cause " +
+                            "You can skip this and join later from the Agent tab."
+                    } else {
+                        "The room signature didn't complete. You can skip this and join later from the Agent tab."
+                    },
+                )
             }
         }
     }

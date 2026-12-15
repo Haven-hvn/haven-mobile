@@ -112,11 +112,21 @@ class ShoutboxRepositoryImpl @Inject constructor(
             return true
         }
         walletAddressLower = address
-        val created = runCatching { buildOrCreateClient(address) }.getOrNull() ?: run {
+        val created = try {
+            buildOrCreateClient(address)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Never swallow this: the cause (wallet rejected the signature,
+            // session not live, XMTP network unreachable) is the only thing
+            // that distinguishes "approve the prompt" from "reconnect the
+            // wallet" — discarding it left onboarding with a generic guess.
+            android.util.Log.e("ShoutboxRepository", "ensureIdentity failed", e)
             _state.update {
                 it.copy(
                     status = ShoutboxStatus.Error(
-                        "Couldn't create your XMTP identity — reconnect the wallet and try again.",
+                        "Couldn't create your XMTP identity (${e.message ?: e.javaClass.simpleName}) — " +
+                            "reconnect the wallet and try again.",
                     ),
                 )
             }
@@ -191,10 +201,11 @@ class ShoutboxRepositoryImpl @Inject constructor(
         } else {
             runCatching { buildOrCreateClient(address) }.getOrElse { error ->
                 if (error is CancellationException) throw error
+                android.util.Log.e("ShoutboxRepository", "runSession: buildOrCreateClient failed", error)
                 _state.update {
                     it.copy(
                         status = ShoutboxStatus.Error(
-                            "Couldn't start XMTP for this wallet — reconnect the wallet and try again.",
+                            "Couldn't start XMTP for this wallet (${error.message ?: error.javaClass.simpleName}) — reconnect the wallet and try again.",
                         ),
                     )
                 }
@@ -229,9 +240,21 @@ class ShoutboxRepositoryImpl @Inject constructor(
         )
         val identity = PublicIdentity(IdentityKind.ETHEREUM, addressLower)
         // Returning identity: build loads the stored inbox without signing.
-        // First run: create drives the wallet signature via WalletSigningKey.
-        return runCatching { Client.build(identity, options) }
-            .getOrElse { Client.create(WalletSigningKey(walletSession, addressLower), options) }
+        // First run: build creates the FFI client + DB, finds the identity is
+        // not registered yet, and throws "No signer passed but signer was
+        // required" — only THAT failure should fall through to create (which
+        // drives the wallet signature via WalletSigningKey). Catching every
+        // build failure masked real ones (network, DB key, storage) behind a
+        // second attempt whose own failure then read as a signature failure.
+        try {
+            return Client.build(identity, options)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if ("No signer passed" !in (e.message ?: "")) throw e
+            android.util.Log.i("ShoutboxRepository", "no stored XMTP identity — creating via wallet signature")
+            return Client.create(WalletSigningKey(walletSession, addressLower), options)
+        }
     }
 
     private suspend fun setupRoom(url: String) {
