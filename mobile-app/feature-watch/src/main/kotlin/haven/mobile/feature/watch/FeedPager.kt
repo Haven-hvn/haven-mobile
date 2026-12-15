@@ -1091,6 +1091,14 @@ private fun FeedVideoStage(
         controller?.setVolume(if (muted) 0f else 1f)
     }
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
+    // Transient "+1:00"/"−0:30" confirmation after a double-tap seek (below).
+    var seekHint by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(seekHint) {
+        if (seekHint != null) {
+            delay(SEEK_HINT_MS)
+            seekHint = null
+        }
+    }
     // No auto-hide timer: it hid the rail/meta/tab bar after a grace period, but
     // the only way back was a tap on the video — and that tap lands on the native
     // PlayerView surface, which consumes touches before the Compose overlay
@@ -1128,19 +1136,55 @@ private fun FeedVideoStage(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(controller, chromeVisible) {
-                    detectTapGestures(onTap = {
-                        val pl = controller ?: return@detectTapGestures
-                        // A tap in immersive mode only reveals chrome: pausing as a
-                        // side effect interrupted playback just to show the rail,
-                        // and the reveal timer then hid it again almost at once.
-                        // Play/pause stays on taps while chrome is up.
-                        if (chromeVisible) {
-                            if (pl.isPlaying) pl.pause() else pl.play()
-                        }
-                        onShowChrome()
-                    })
+                    detectTapGestures(
+                        onTap = {
+                            val pl = controller ?: return@detectTapGestures
+                            // A tap in immersive mode only reveals chrome: pausing as a
+                            // side effect interrupted playback just to show the rail,
+                            // and the reveal timer then hid it again almost at once.
+                            // Play/pause stays on taps while chrome is up.
+                            if (chromeVisible) {
+                                if (pl.isPlaying) pl.pause() else pl.play()
+                            }
+                            onShowChrome()
+                        },
+                        // Double-tap seek, asymmetric like podcast players: left
+                        // side replays the last 30s, right side skips a minute.
+                        // No persistent button added to the already-busy feed.
+                        onDoubleTap = { offset ->
+                            val pl = controller ?: return@detectTapGestures
+                            val duration = pl.duration.takeIf { it > 0 } ?: return@detectTapGestures
+                            val deltaMs = if (offset.x < size.width / 2f) {
+                                -SEEK_BACK_MS
+                            } else {
+                                SEEK_FORWARD_MS
+                            }
+                            val target = (pl.currentPosition + deltaMs).coerceIn(0L, duration)
+                            pl.seekTo(target)
+                            seekHint = if (deltaMs > 0) "+1:00" else "−0:30"
+                            onShowChrome()
+                        },
+                    )
                 },
         )
+
+        // Transient double-tap-seek confirmation ("+1:00" / "−0:30"); also the
+        // gesture's only advertisement. Non-clickable like the hint below.
+        seekHint?.let { hint ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                    .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
+            ) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                )
+            }
+        }
 
         // Immersive mode has no visible affordance left — the rail, tab bar and
         // system bars are all gone — so a quiet hint is the only signpost back.
@@ -1847,6 +1891,11 @@ private fun FeedDetailsSheet(
 }
 
 private const val POSTER_ARTWORK_PX = 1024
+
+/** Double-tap seek deltas for the feed video stage: asymmetric podcast-style. */
+private const val SEEK_FORWARD_MS = 60_000L
+private const val SEEK_BACK_MS = 30_000L
+private const val SEEK_HINT_MS = 900L
 // (No CHROME_HIDE_MS any more: the auto-hide timer it fed was removed — see
 // FeedVideoStage for why immersive mode was a one-way trap.)
 
