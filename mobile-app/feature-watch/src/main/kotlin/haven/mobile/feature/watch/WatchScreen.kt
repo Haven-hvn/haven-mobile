@@ -7,11 +7,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -57,6 +58,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -70,6 +72,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
@@ -904,16 +907,13 @@ private fun ImageViewer(
         value = decoded
     }
 
-    // Double-tap zoom (toggle): centre-crop inspection of the detail the
-    // downsample kept. No pan in v1 - tap again to reset; the card clips the
-    // overflow and single-finger scroll keeps working when unzoomed. The
-    // downsampled bitmap is already screen-width, so 2.5x is a crop, not a
-    // re-decode - no extra memory on low-end devices.
-    var zoomed by remember(file.absolutePath) { mutableStateOf(false) }
-    val zoomScale by animateFloatAsState(
-        targetValue = if (zoomed) IMAGE_ZOOM_SCALE else 1f,
-        label = "imageZoom",
-    )
+    // Pinch/pan zoom (double-tap toggles reset/centred 2.5x): a crop of the
+    // already-screen-width bitmap, not a re-decode - no extra memory. The
+    // card clips overflow; unzoomed single-finger scroll is untouched.
+    val zoom = remember(file.absolutePath) { ZoomHolder() }
+    val transformableState = rememberTransformableState { zoomChange, panChange, _, _ ->
+        zoom.onTransform(zoomChange, panChange.x, panChange.y)
+    }
 
     Column(
         modifier = Modifier
@@ -967,13 +967,20 @@ private fun ImageViewer(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
                         .graphicsLayer {
-                            val s = zoomScale
-                            scaleX = s
-                            scaleY = s
+                            scaleX = zoom.scale
+                            scaleY = zoom.scale
+                            translationX = zoom.offsetX
+                            translationY = zoom.offsetY
+                        }
+                        .transformable(transformableState)
+                        .onSizeChanged {
+                            zoom.viewWidthPx = it.width.toFloat()
+                            zoom.viewHeightPx = it.height.toFloat()
                         }
                         .pointerInput(file.absolutePath) {
-                            detectTapGestures(onDoubleTap = { zoomed = !zoomed })
+                            detectTapGestures(onDoubleTap = { zoom.toggleDoubleTap() })
                         },
                 )
             }
@@ -1102,14 +1109,13 @@ private fun PdfPage(
         value = rendered
     }
 
-    // Double-tap zoom (toggle), same crop-not-re-render trick as the image
-    // viewer: scaling the already-rendered page bitmap costs no extra memory,
-    // where re-rendering at 2.5x width would multiply it ~6x. Tap again resets.
-    var zoomed by remember(index, widthPx) { mutableStateOf(false) }
-    val zoomScale by animateFloatAsState(
-        targetValue = if (zoomed) IMAGE_ZOOM_SCALE else 1f,
-        label = "pdfPageZoom",
-    )
+    // Pinch/pan zoom (double-tap toggles reset/centred), same crop-not-re-render
+    // trick as the image viewer: scaling the rendered page bitmap costs no
+    // extra memory, where re-rendering at a larger width would multiply it.
+    val zoom = remember(index, widthPx) { ZoomHolder() }
+    val transformableState = rememberTransformableState { zoomChange, panChange, _, _ ->
+        zoom.onTransform(zoomChange, panChange.x, panChange.y)
+    }
 
     Surface(
         shape = MaterialTheme.shapes.extraSmall,
@@ -1159,12 +1165,18 @@ private fun PdfPage(
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.extraSmall)
                     .graphicsLayer {
-                        val s = zoomScale
-                        scaleX = s
-                        scaleY = s
+                        scaleX = zoom.scale
+                        scaleY = zoom.scale
+                        translationX = zoom.offsetX
+                        translationY = zoom.offsetY
+                    }
+                    .transformable(transformableState)
+                    .onSizeChanged {
+                        zoom.viewWidthPx = it.width.toFloat()
+                        zoom.viewHeightPx = it.height.toFloat()
                     }
                     .pointerInput(index, widthPx) {
-                        detectTapGestures(onDoubleTap = { zoomed = !zoomed })
+                        detectTapGestures(onDoubleTap = { zoom.toggleDoubleTap() })
                     },
             )
         }
@@ -1996,5 +2008,57 @@ private const val FALLBACK_MIME = "application/octet-stream"
 private const val MIN_PAGE_WIDTH_PX = 320
 private const val PAGE_PLACEHOLDER_ASPECT = 1f / 1.414f
 
-/** Double-tap zoom in the image viewer: inspect detail the downsample kept. */
+/** Double-tap zoom target in the image/PDF viewers: inspect kept detail. */
 private const val IMAGE_ZOOM_SCALE = 2.5f
+
+/** Hard pinch cap: past this the downsampled bitmap only gets softer. */
+private const val MAX_ZOOM_SCALE = 4f
+
+/** Zoom scale after applying a pinch [zoomChange] to [current], clamped to [1, MAX]. Pure/tested. */
+internal fun coerceZoomScale(current: Float, zoomChange: Float): Float =
+    (current * zoomChange).coerceIn(1f, MAX_ZOOM_SCALE)
+
+/**
+ * Pan offset clamp for a scaled image: at scale 1 there is nowhere to pan;
+ * beyond it, at most half the overflow per axis. Pure/tested.
+ */
+internal fun clampZoomOffset(offset: Float, pan: Float, viewSizePx: Float, scale: Float): Float {
+    if (scale <= 1f) return 0f
+    val max = viewSizePx * (scale - 1f) / 2f
+    return (offset + pan).coerceIn(-max, max)
+}
+
+/**
+ * Pinch/pan zoom state for one image. Scale is a crop of the already-decoded
+ * bitmap (no re-decode, no extra memory); offsets clamp to the overflow so
+ * the image can never be panned lost off-card. Double-tap toggles between
+ * reset and [IMAGE_ZOOM_SCALE] centred.
+ */
+@androidx.compose.runtime.Stable
+internal class ZoomHolder {
+    var scale by mutableFloatStateOf(1f)
+    var offsetX by mutableFloatStateOf(0f)
+    var offsetY by mutableFloatStateOf(0f)
+    var viewWidthPx by mutableFloatStateOf(0f)
+    var viewHeightPx by mutableFloatStateOf(0f)
+
+    fun onTransform(zoomChange: Float, panX: Float, panY: Float) {
+        scale = coerceZoomScale(scale, zoomChange)
+        offsetX = clampZoomOffset(offsetX, panX, viewWidthPx, scale)
+        offsetY = clampZoomOffset(offsetY, panY, viewHeightPx, scale)
+    }
+
+    fun toggleDoubleTap() {
+        if (scale > 1f) {
+            reset()
+        } else {
+            scale = IMAGE_ZOOM_SCALE
+        }
+    }
+
+    fun reset() {
+        scale = 1f
+        offsetX = 0f
+        offsetY = 0f
+    }
+}
