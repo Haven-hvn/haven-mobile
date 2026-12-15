@@ -200,17 +200,22 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.setKeepUnlocked(enabled)
             record("cache.keep_unlocked = $enabled")
-            if (!enabled) {
-                walletSession.address.value?.let {
-                    runCatching { unlockedStore.clearFor(it) }
-                    runCatching { havenCache.clearUnlockedFor(it) }
-                }
-            }
-            refreshUsage()
-            message.value = if (enabled) {
-                "Unlocked content will be kept on this device"
+            // Track the wipe honestly (cf. clearCache): the confirmation dialog
+            // promised deletion, so a failed clear must say so, not claim removal.
+            val removed = if (enabled) {
+                true
             } else {
-                "Unlocked content removed from this device"
+                walletSession.address.value?.let { address ->
+                    runCatching { unlockedStore.clearFor(address) }.isSuccess &&
+                        runCatching { havenCache.clearUnlockedFor(address) }.isSuccess
+                } ?: true
+            }
+            if (!removed) record("KEEP_UNLOCKED_CLEAR_FAILED")
+            refreshUsage()
+            message.value = when {
+                enabled -> "Unlocked content will be kept on this device"
+                removed -> "Unlocked content removed from this device"
+                else -> "Couldn't remove all unlocked content. Try turning it off again."
             }
         }
     }
