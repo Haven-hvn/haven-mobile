@@ -38,6 +38,25 @@ class TradeErrorCopyTest {
     }
 
     @Test
+    fun `connect failures map to sentences, never raw wallet text`() {
+        assertEquals(
+            "The wallet request was cancelled. Nothing changed - try again when you're ready.",
+            friendlyTradeConnectError(RuntimeException("JsonRpcError 4001 user rejected")),
+        )
+        assertEquals(
+            "Wallet connections aren't available in this build of OpenFileBot.",
+            friendlyTradeConnectError(RuntimeException("AppKitNotInitialized: missing projectId")),
+        )
+        assertEquals(
+            "Your wallet didn't respond. Open the wallet app and approve the connection.",
+            friendlyTradeConnectError(RuntimeException("Wallet not connected — no session was approved in time.")),
+        )
+        val copy = friendlyTradeConnectError(RuntimeException("https://wallet.internal/session?key=abc123"))
+        assertEquals("Couldn't connect to your wallet. Please try again.", copy)
+        assertFalse(copy.contains("abc123"), copy)
+    }
+
+    @Test
     fun `an empty quote admits both causes and names both next steps`() {
         val copy = quoteFailureMessage("Base")
         assertTrue(copy.contains("Base"), copy)

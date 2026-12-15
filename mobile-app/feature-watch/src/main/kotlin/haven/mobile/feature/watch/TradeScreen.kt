@@ -218,10 +218,69 @@ class TradeViewModel @Inject constructor(
         }
     }
 
+    private val _connectError = MutableStateFlow<String?>(null)
+
+    /** Why the last connect/reconnect attempt failed, as a reader sentence. */
+    val connectError: StateFlow<String?> = _connectError
+
+    private val _connecting = MutableStateFlow(false)
+
+    /** True while a connect/reconnect attempt is in flight (incl. the approval poll). */
+    val connecting: StateFlow<Boolean> = _connecting
+
     fun connect() {
+        if (_connecting.value) return
         viewModelScope.launch {
-            if (walletSession.address.value != null) walletSession.reconnect() else walletSession.connect()
+            _connecting.value = true
+            _connectError.value = null
+            val result = if (walletSession.address.value != null) {
+                walletSession.reconnect()
+            } else {
+                walletSession.connect()
+            }
+            _connecting.value = false
+            result.onFailure { _connectError.value = friendlyTradeConnectError(it) }
         }
+    }
+}
+
+/**
+ * Trade-tab connect failures arrive as wallet/transport text. Same contract as
+ * the onboarding/identity mappers: a sentence + next step, raw cause in logs.
+ * Pure so the copy is unit-tested.
+ */
+internal fun friendlyTradeConnectError(throwable: Throwable): String {
+    val haystack = generateSequence(throwable) { it.cause }
+        .joinToString(" ") { listOfNotNull(it.javaClass.simpleName, it.message).joinToString(":") }
+        .lowercase()
+    return when {
+        "4001" in haystack || "rejected" in haystack || "denied" in haystack ||
+            "cancel" in haystack ->
+            "The wallet request was cancelled. Nothing changed - try again when you're ready."
+        "appkitnotinitialized" in haystack || "projectid" in haystack ||
+            "aren't available in this build" in haystack ->
+            "Wallet connections aren't available in this build of OpenFileBot."
+        "noaddressreturned" in haystack || "no address" in haystack ->
+            "That wallet didn't return an address. Try another wallet."
+        "not connected" in haystack || "timeout" in haystack || "timed out" in haystack ||
+            "no session was approved" in haystack ->
+            "Your wallet didn't respond. Open the wallet app and approve the connection."
+        "unable to resolve" in haystack || "socket" in haystack || "network" in haystack ->
+            "Couldn't reach the wallet. Check your connection and try again."
+        else -> "Couldn't connect to your wallet. Please try again."
+    }
+}
+
+/** The last connect attempt's failure, under the button that made it. */
+@Composable
+private fun TradeConnectErrorText(error: String?) {
+    error?.let { message ->
+        Spacer(Modifier.height(HavenSpacing.sm))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
     }
 }
 
@@ -232,6 +291,8 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
     var expandedStageId by remember { mutableStateOf<String?>(null) }
     val walletAddress by viewModel.walletSession.address.collectAsState()
     val isLive by viewModel.walletSession.isLive.collectAsState()
+    val connectError by viewModel.connectError.collectAsState()
+    val connecting by viewModel.connecting.collectAsState()
     val enabledChains by viewModel.enabledChains.collectAsState()
     var selected by remember { mutableStateOf<TradeToken?>(null) }
     var manualAddress by remember { mutableStateOf("") }
@@ -338,7 +399,10 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(HavenSpacing.sm))
-                Button(onClick = { viewModel.connect() }) { Text("Connect wallet") }
+                Button(onClick = { viewModel.connect() }, enabled = !connecting) {
+                    Text(if (connecting) "Waiting for wallet…" else "Connect wallet")
+                }
+                TradeConnectErrorText(connectError)
                 Spacer(Modifier.height(HavenSpacing.md))
             } else if (!isLive) {
                 Text(
@@ -347,7 +411,10 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(HavenSpacing.sm))
-                Button(onClick = { viewModel.connect() }) { Text("Reconnect wallet") }
+                Button(onClick = { viewModel.connect() }, enabled = !connecting) {
+                    Text(if (connecting) "Waiting for wallet…" else "Reconnect wallet")
+                }
+                TradeConnectErrorText(connectError)
                 Spacer(Modifier.height(HavenSpacing.md))
             }
 
