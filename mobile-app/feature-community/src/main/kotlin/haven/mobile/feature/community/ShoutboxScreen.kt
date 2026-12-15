@@ -100,8 +100,13 @@ fun ShoutboxScreen(
     val listState = rememberLazyListState()
     val joined = state.status is ShoutboxStatus.Joined
 
+    // Follow new messages only when already at the latest one (reverse layout:
+    // index 0 is newest, so there is nowhere further back to scroll). Yanking
+    // a reader who scrolled up into history down on every arrival is hostile.
     LaunchedEffect(state.messages.size) {
-        if (state.messages.isNotEmpty()) listState.animateScrollToItem(0)
+        if (state.messages.isNotEmpty() && !listState.canScrollBackward) {
+            listState.animateScrollToItem(0)
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
