@@ -104,6 +104,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.media3.common.Player
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import haven.mobile.core.domain.HavenChain
@@ -123,6 +125,7 @@ import haven.mobile.core.domain.artworkFileFor
 import haven.mobile.core.domain.captionLine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -222,6 +225,7 @@ fun FeedPager(
     var feedItems by remember { mutableStateOf(items) }
     var lastSnapshotKey by remember { mutableStateOf(snapshotKey) }
     val pagerState = rememberPagerState(pageCount = { feedItems.size })
+    val pagerScope = rememberCoroutineScope()
 
     LaunchedEffect(items, snapshotKey) {
         val keyChanged = snapshotKey != lastSnapshotKey
@@ -345,6 +349,14 @@ fun FeedPager(
                 onSleepTimerMinutes = { viewModel.onSleepTimerMinutes(it) },
                 playbackSpeed = playbackSpeed,
                 onCyclePlaybackSpeed = { viewModel.onPlaybackSpeed(nextPlaybackSpeed(playbackSpeed)) },
+                // Autoplay-next: a finished video advances the feed; the next
+                // page autoplays on settle like any swipe landing there.
+                onVideoEnded = {
+                    val next = settledPage + 1
+                    if (next < feedItems.size) {
+                        pagerScope.launch { pagerState.animateScrollToPage(next) }
+                    }
+                },
             )
         }
         }
@@ -409,6 +421,7 @@ private fun FeedPage(
     onSleepTimerMinutes: (Int) -> Unit = {},
     playbackSpeed: Float = 1f,
     onCyclePlaybackSpeed: () -> Unit = {},
+    onVideoEnded: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // The floating sections bar is Material's 80dp NavigationBar PLUS the system
@@ -476,6 +489,7 @@ private fun FeedPage(
                         onCyclePlaybackSpeed = onCyclePlaybackSpeed,
                         sleepDeadlineMs = sleepDeadlineMs,
                         onSleepTimerMinutes = onSleepTimerMinutes,
+                        onVideoEnded = onVideoEnded,
                     )
                     MediaKind.AUDIO -> FeedAudioStage(
                         item = ready.item,
@@ -520,6 +534,7 @@ private fun FeedPage(
                         onCyclePlaybackSpeed = onCyclePlaybackSpeed,
                         sleepDeadlineMs = sleepDeadlineMs,
                         onSleepTimerMinutes = onSleepTimerMinutes,
+                        onVideoEnded = onVideoEnded,
                     )
                 }
                 else -> Unit // poster + state affordance below
@@ -1037,6 +1052,7 @@ private fun FeedVideoStage(
     onCyclePlaybackSpeed: () -> Unit = {},
     sleepDeadlineMs: Long? = null,
     onSleepTimerMinutes: (Int) -> Unit = {},
+    onVideoEnded: () -> Unit = {},
 ) {
     val controller by if (streamUri != null) {
         rememberPlaybackController(streamUri = streamUri, playbackSpeed = playbackSpeed)
@@ -1050,6 +1066,21 @@ private fun FeedVideoStage(
     // A revisit reconnects to the service player already holding this item; resuming is
     // the feed's contract (the viewer relied on never having paused).
     LaunchedEffect(controller) { controller?.play() }
+
+    // Autoplay-next: when this (settled-only) stage reaches the end, the pager
+    // advances and the next page autoplays on settle. STATE_ENDED fires once
+    // per arrival at the end; seeking back and replaying re-arms it naturally.
+    val latestOnVideoEnded by rememberUpdatedState(onVideoEnded)
+    DisposableEffect(controller) {
+        val player = controller
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) latestOnVideoEnded()
+            }
+        }
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
 
     val progress = rememberPlaybackProgress(controller)
     val isPlaying = rememberIsPlaying(controller)
