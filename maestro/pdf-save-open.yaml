@@ -60,12 +60,12 @@ tags: ["v1", "file"]
     text: "Save anyway"
     optional: true
 - assertVisible:
-    text: "Saving…|Saved to device|Save failed"
+    text: "Saving…|Saved to device|Couldn't save this file.*"
     optional: true
 
 # ── FR-FILE-4: a failed check blocks export outright ──────────────────────────────────────────
 # Present only for an item whose content check did not hold; optional so the flow passes with a
 # healthy fixture.
 - assertVisible:
-    text: "Export is blocked.*FR-FILE-4.*"
+    text: ".*can't be saved to your device.*content check didn't pass.*"
     optional: true

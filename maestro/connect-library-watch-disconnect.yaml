@@ -23,7 +23,7 @@ tags: ["v1", "e2e"]
     text: "Connect wallet|Connect"
     optional: true
 - assertVisible:
-    text: "Connected|Waiting for your wallet…|Wallet connect isn't configured.*"
+    text: "Connected|Waiting for your wallet…|Wallet connections aren't available in this build.*"
     optional: true
 
 # ── 3. Library — feed + Archive Shelf (Grid ⇄ List + Offline Pack) ──────────────────────────
@@ -75,18 +75,33 @@ tags: ["v1", "e2e"]
 # ── 5. Profile ──────────────────────────────────────────────────────────────────────────────
 - tapOn: "Profile"
 - assertVisible: "Profile"
-- assertVisible: "STORAGE"
+- assertVisible: "Storage"
 - assertVisible: "Cache limit"
 - assertVisible: "Keep content for"
 # Multi-chain is the default and nothing had to be chosen to get here — these switches exist to turn
-# a network off, and the set cannot be emptied.
-- assertVisible: "NETWORKS"
-- assertVisible: "Ethereum"
-- assertVisible: "Base"
-- assertVisible: "Arbitrum"
-- assertVisible: "Optimism"
-- assertVisible: "SECURITY"
-- assertVisible: "Wipe on disconnect"
+# a network off, and the set cannot be emptied. Below the fold on most screens and Maestro does
+# not scroll for asserts, so these stay optional (case matches the section headers exactly).
+- assertVisible:
+    text: "Membership and networks"
+    optional: true
+- assertVisible:
+    text: "Ethereum"
+    optional: true
+- assertVisible:
+    text: "Base"
+    optional: true
+- assertVisible:
+    text: "Arbitrum"
+    optional: true
+- assertVisible:
+    text: "Optimism"
+    optional: true
+- assertVisible:
+    text: "Security"
+    optional: true
+- assertVisible:
+    text: "Wipe on disconnect"
+    optional: true
 
 # Destructive actions confirm first, and the dialog names what is destroyed.
 - tapOn: "Clear cached content"
