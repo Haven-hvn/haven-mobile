@@ -71,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
@@ -911,7 +912,7 @@ private fun ImageViewer(
     // already-screen-width bitmap, not a re-decode - no extra memory. The
     // card clips overflow; unzoomed single-finger scroll is untouched.
     val zoom = remember(file.absolutePath) { ZoomHolder() }
-    val transformableState = rememberTransformableState { zoomChange, panChange, _, _ ->
+    val transformableState = rememberTransformableState { zoomChange: Float, panChange: Offset, _: Float ->
         zoom.onTransform(zoomChange, panChange.x, panChange.y)
     }
 
@@ -1113,7 +1114,7 @@ private fun PdfPage(
     // trick as the image viewer: scaling the rendered page bitmap costs no
     // extra memory, where re-rendering at a larger width would multiply it.
     val zoom = remember(index, widthPx) { ZoomHolder() }
-    val transformableState = rememberTransformableState { zoomChange, panChange, _, _ ->
+    val transformableState = rememberTransformableState { zoomChange: Float, panChange: Offset, _: Float ->
         zoom.onTransform(zoomChange, panChange.x, panChange.y)
     }
 
