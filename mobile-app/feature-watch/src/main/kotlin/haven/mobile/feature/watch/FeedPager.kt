@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -157,7 +158,8 @@ fun FeedPager(
     modifier: Modifier = Modifier,
     // Shared immersive-chrome state (owned by the library shell): when false, the settled
     // page's rail/meta and the shell's top/bottom bars are gone and only media remains.
-    // Tapping media toggles it back; playing video/audio hides it after a grace period.
+    // Playing media no longer hides it on a timer (taps land on the native player
+    // surface, so immersive mode was unescapable); it only hides on explicit toggle.
     chromeVisible: Boolean = true,
     onToggleChrome: () -> Unit = {},
     onShowChrome: () -> Unit = {},
@@ -1058,19 +1060,12 @@ private fun FeedVideoStage(
         controller?.setVolume(if (muted) 0f else 1f)
     }
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
-    // The shared immersive state subsumes this stage's old local seekbar timer: while
-    // playing, all chrome (seekbar here, rail/meta and shell bars above) fades after a
-    // grace period. Pausing always brings it back via the tap below; the center play
-    // affordance renders whenever paused regardless of chrome state. Scrubbing suspends
-    // the timer: hiding mid-drag would pull the slider out of the composition and the
-    // pending seek (applied on drag finish) would never fire — the bar must stay under
-    // the finger until the drag ends, then the grace period restarts from release.
-    LaunchedEffect(isPlaying, chromeVisible, scrubFraction) {
-        if (isPlaying && chromeVisible && scrubFraction == null) {
-            delay(CHROME_HIDE_MS)
-            onHideChrome()
-        }
-    }
+    // No auto-hide timer: it hid the rail/meta/tab bar after a grace period, but
+    // the only way back was a tap on the video — and that tap lands on the native
+    // PlayerView surface, which consumes touches before the Compose overlay
+    // below ever sees them. Immersive mode was a one-way trap (no buttons, no
+    // comments, no tabs). Chrome stays up while media plays instead; the center
+    // play affordance still renders whenever paused.
 
     Box(
         modifier = Modifier
@@ -1101,14 +1096,48 @@ private fun FeedVideoStage(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(controller) {
+                .pointerInput(controller, chromeVisible) {
                     detectTapGestures(onTap = {
                         val pl = controller ?: return@detectTapGestures
-                        if (pl.isPlaying) pl.pause() else pl.play()
+                        // A tap in immersive mode only reveals chrome: pausing as a
+                        // side effect interrupted playback just to show the rail,
+                        // and the reveal timer then hid it again almost at once.
+                        // Play/pause stays on taps while chrome is up.
+                        if (chromeVisible) {
+                            if (pl.isPlaying) pl.pause() else pl.play()
+                        }
                         onShowChrome()
                     })
                 },
         )
+
+        // Immersive mode has no visible affordance left — the rail, tab bar and
+        // system bars are all gone — so a quiet hint is the only signpost back.
+        // Non-clickable: taps fall through to the surface box above.
+        if (player != null && !chromeVisible && isPlaying) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = HavenSpacing.md)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                    .padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.TouchApp,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(HavenSpacing.xs))
+                Text(
+                    text = "Tap for controls",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                )
+            }
+        }
 
         if (player != null && progress.isBuffering) {
             CircularProgressIndicator(
@@ -1244,8 +1273,7 @@ private fun FeedVideoStage(
                 Slider(
                     value = scrubFraction ?: fraction,
                     // Touching the bar surfaces the rest of the chrome too (the bar can
-                    // be visible while paused with chrome hidden), and suspends the
-                    // auto-hide timer until the drag finishes (see the effect above).
+                    // be visible while paused with chrome hidden).
                     onValueChange = { scrubFraction = it; onShowChrome() },
                     onValueChangeFinished = {
                         scrubFraction?.let { f ->
@@ -1302,14 +1330,8 @@ private fun FeedAudioStage(
 
     val progress = rememberPlaybackProgress(controller)
     val isPlaying = rememberIsPlaying(controller)
-    // Same grace-period fade as video, minus the seekbar: the transport itself is the
-    // stage and stays, but the shell bars and rail/meta leave around it.
-    LaunchedEffect(isPlaying, chromeVisible) {
-        if (isPlaying && chromeVisible) {
-            delay(CHROME_HIDE_MS)
-            onHideChrome()
-        }
-    }
+    // No auto-hide timer (see FeedVideoStage): hiding the shell bars/rail around
+    // a playing audio page left no reliable way back to them.
     val wave = remember(item.id) { waveformBuckets(item.id) }
     val context = LocalContext.current
     val artworkFile = remember(item.id) { artworkFileFor(context.cacheDir, item.id) }
@@ -1794,7 +1816,8 @@ private fun FeedDetailsSheet(
 }
 
 private const val POSTER_ARTWORK_PX = 1024
-private const val CHROME_HIDE_MS = 2_500L
+// (No CHROME_HIDE_MS any more: the auto-hide timer it fed was removed — see
+// FeedVideoStage for why immersive mode was a one-way trap.)
 
 /** Height the bottom sections bar occupies over the feed while chrome is visible. */
 private val FEED_NAV_CLEARANCE = 88.dp
