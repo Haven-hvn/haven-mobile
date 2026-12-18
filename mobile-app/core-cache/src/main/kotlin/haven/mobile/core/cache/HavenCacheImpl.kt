@@ -85,7 +85,7 @@ class HavenCacheImpl @Inject constructor(
             // separately in [UnlockedStore] so a failed unlock or mode switch never loses raw
             // downloaded bytes. Clean up any legacy `foc-unlocked` directory left by older builds.
             val cacheDir = dirFor(walletAddress, keepUnlocked = false)
-            deleteModeDir(walletAddress, keepUnlocked = true)
+            runCatching { deleteModeDir(walletAddress, keepUnlocked = true) }
             cacheDir.mkdirs()
             val automatic = desired.quotaBytes == AUTOMATIC_QUOTA
             // The SP registry listing changes slowly and the HEAD probe below still runs per
@@ -217,15 +217,23 @@ class HavenCacheImpl @Inject constructor(
     override suspend fun clearFor(walletAddress: String) {
         withContext(Dispatchers.IO) {
             lock.withLock {
-                runCatching {
+                var failure: Throwable? = null
+                try {
                     deleteModeDir(walletAddress, keepUnlocked = false)
-                    deleteModeDir(walletAddress, keepUnlocked = true)
-                    if (key?.walletAddress == walletAddress.lowercase()) {
-                        runCatching { focCache?.close() }
-                        focCache = null
-                        key = null
-                    }
+                } catch (e: Throwable) {
+                    failure = e
                 }
+                try {
+                    deleteModeDir(walletAddress, keepUnlocked = true)
+                } catch (e: Throwable) {
+                    if (failure == null) failure = e else failure.addSuppressed(e)
+                }
+                if (key?.walletAddress == walletAddress.lowercase()) {
+                    runCatching { focCache?.close() }
+                    focCache = null
+                    key = null
+                }
+                if (failure != null) throw failure
             }
         }
     }
@@ -233,9 +241,7 @@ class HavenCacheImpl @Inject constructor(
     override suspend fun clearUnlockedFor(walletAddress: String) {
         withContext(Dispatchers.IO) {
             lock.withLock {
-                runCatching {
-                    deleteModeDir(walletAddress, keepUnlocked = true)
-                }
+                deleteModeDir(walletAddress, keepUnlocked = true)
             }
         }
     }
@@ -270,11 +276,20 @@ class HavenCacheImpl @Inject constructor(
         val base = if (keepUnlocked) "foc-unlocked" else "foc"
         val parent = File(root, base)
         val lower = walletAddress.lowercase()
+        val failed = mutableListOf<String>()
         parent.listFiles()?.filter {
             it.isDirectory && it.name.equals(lower, ignoreCase = true)
-        }?.forEach { it.deleteRecursively() }
+        }?.forEach { dir ->
+            if (dir.exists() && !dir.deleteRecursively()) failed += "$base/${dir.name}"
+        }
         // Parent may not exist yet / listFiles was null: still try canonical.
-        if (parent.listFiles() == null) File(parent, lower).deleteRecursively()
+        if (parent.listFiles() == null) {
+            val canonical = File(parent, lower)
+            if (canonical.exists() && !canonical.deleteRecursively()) failed += "$base/${canonical.name}"
+        }
+        if (failed.isNotEmpty()) {
+            throw java.io.IOException("Failed to delete cache directory: ${failed.distinct().joinToString()}")
+        }
     }
 }
 

@@ -154,7 +154,10 @@ class KeystoreEpochStore @Inject constructor(
 
     override suspend fun clearFor(walletAddress: String) {
         withContext(Dispatchers.IO) {
-            runCatching { fileFor(walletAddress)?.delete() }
+            val file = fileFor(walletAddress) ?: return@withContext
+            if (file.exists() && !file.delete()) {
+                throw java.io.IOException("Failed to delete persisted epoch keys for wallet")
+            }
         }
     }
 

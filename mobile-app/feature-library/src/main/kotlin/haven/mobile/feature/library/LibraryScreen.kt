@@ -52,6 +52,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -132,6 +134,8 @@ fun LibraryScreen(
     val identityState by identityViewModel.uiState.collectAsState()
     var headerExpanded by rememberSaveable { mutableStateOf(false) }
     var tradeItem by remember { mutableStateOf<MediaItem?>(null) }
+    val density = LocalDensity.current
+    var feedOverlayHeightDp by remember { mutableStateOf(88.dp) }
 
     val isFeedMode = displayMode == LibraryDisplayMode.FEED
     LaunchedEffect(isFeedMode) { onFeedModeChange(isFeedMode) }
@@ -183,6 +187,9 @@ fun LibraryScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
+                .onSizeChanged { size ->
+                    feedOverlayHeightDp = with(density) { size.height.toDp() }
+                }
                 .zIndex(2f),
             enter = fadeIn() + slideInVertically { -it / 3 },
             exit = fadeOut() + slideOutVertically { -it / 3 },
@@ -503,7 +510,10 @@ fun LibraryScreen(
                                 onAction = { viewModel.refresh(userInitiated = true) },
                                 secondaryActionLabel = "Browse shelf",
                                 onSecondaryAction = { viewModel.openShelf() },
-                                modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
+                                modifier = Modifier.padding(
+                                    top = if (effectiveChromeVisible) feedOverlayHeightDp.coerceAtLeast(88.dp) else 88.dp,
+                                    bottom = 96.dp,
+                                ),
                             )
 
                             state.items.isEmpty() -> EmptyState(
@@ -511,7 +521,10 @@ fun LibraryScreen(
                                 title = "No matches",
                                 body = emptyBody,
                                 actionLabel = emptyActionLabel,
-                                modifier = Modifier.padding(top = 88.dp, bottom = 96.dp),
+                                modifier = Modifier.padding(
+                                    top = if (effectiveChromeVisible) feedOverlayHeightDp.coerceAtLeast(88.dp) else 88.dp,
+                                    bottom = 96.dp,
+                                ),
                                 onAction = onEmptyAction,
                             )
 

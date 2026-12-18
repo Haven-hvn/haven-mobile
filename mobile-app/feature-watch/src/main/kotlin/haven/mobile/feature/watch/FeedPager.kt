@@ -581,14 +581,16 @@ private fun FeedPage(
                 ContentState.Idle -> if (item.kind != MediaKind.FILE && item.isEncrypted) {
                     // Nothing is in flight yet (prepare wedged or not yet run):
                     // the sign-to-open path lives in Details — put it on the poster.
-                    Button(onClick = { onOpenDetails(item) }) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(HavenSpacing.sm))
-                        Text("Sign to open")
+                    Box(modifier = Modifier.align(Alignment.Center)) {
+                        Button(onClick = { onOpenDetails(item) }) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(HavenSpacing.sm))
+                            Text("Sign to open")
+                        }
                     }
                 } else if (item.kind != MediaKind.FILE) {
                     Box(

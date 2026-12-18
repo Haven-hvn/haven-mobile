@@ -70,14 +70,13 @@ class SecurityCleanupImpl @Inject constructor(
         steps += runStep("plaintext_spool") { plaintextSpool.clearFor(walletAddress) }
         // Same reasoning for content kept unlocked on the device: it goes with the wallet, always.
         steps += runStep("unlocked_content") {
-            unlockedStore.clearFor(walletAddress)
-            havenCache.clearUnlockedFor(walletAddress)
+            clearUnlockedContent(walletAddress)
         }
         // Extracted cover art is derived from decrypted content and filed shared
         // (not per wallet), so it goes with the wallet too — it regenerates on
         // the next open under whichever identity comes next.
         steps += runStep("artwork") {
-            withContext(Dispatchers.IO) { File(context.cacheDir, "haven-artwork").deleteRecursively() }
+            clearArtworkCache()
         }
 
         if (clearOnDisconnect) {
@@ -106,11 +105,10 @@ class SecurityCleanupImpl @Inject constructor(
         steps += runStep("haven_aol_keys") { havenAol.clearFor(walletAddress) }
         steps += runStep("plaintext_spool") { plaintextSpool.clearFor(walletAddress) }
         steps += runStep("unlocked_content") {
-            unlockedStore.clearFor(walletAddress)
-            havenCache.clearUnlockedFor(walletAddress)
+            clearUnlockedContent(walletAddress)
         }
         steps += runStep("artwork") {
-            withContext(Dispatchers.IO) { File(context.cacheDir, "haven-artwork").deleteRecursively() }
+            clearArtworkCache()
         }
         steps += runStep("content_cache") { havenCache.clearFor(walletAddress) }
         steps += runStep("media_mirror") { mediaRepository.clearFor(walletAddress) }
@@ -123,6 +121,25 @@ class SecurityCleanupImpl @Inject constructor(
         steps += runStep("identity_record") { walletSession.forgetIdentity(walletAddress).getOrThrow() }
 
         return DisconnectReport(steps = steps, overallOk = steps.all { it.ok })
+    }
+
+    private suspend fun clearUnlockedContent(walletAddress: String) {
+        val firstFailure = runCatching { unlockedStore.clearFor(walletAddress) }.exceptionOrNull()
+        val secondFailure = runCatching { havenCache.clearUnlockedFor(walletAddress) }.exceptionOrNull()
+        if (firstFailure != null) {
+            if (secondFailure != null) firstFailure.addSuppressed(secondFailure)
+            throw firstFailure
+        }
+        if (secondFailure != null) throw secondFailure
+    }
+
+    private suspend fun clearArtworkCache() {
+        withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, "haven-artwork")
+            if (dir.exists() && !dir.deleteRecursively()) {
+                throw java.io.IOException("Failed to delete cached artwork directory")
+            }
+        }
     }
 
     private suspend fun runStep(name: String, block: suspend () -> Unit): DisconnectReport.StepResult {

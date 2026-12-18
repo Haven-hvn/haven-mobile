@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -163,7 +164,7 @@ fun WatchScreen(
     // starting on the picture itself never reach Compose. There the top bar (drag or
     // back button) is the way out.
     DismissableViewer(onCollapse = { navController.popBackStack() }) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
         val item = (uiState as? WatchUiState.Ready)?.item
         HavenTopBar(
             title = item?.title ?: "Loading\u2026",
@@ -341,7 +342,24 @@ fun WatchScreen(
                                 val gateToken = media.gate?.tokenAddress?.takeIf { it.startsWith("0x") }
                                 val connectedAddress = walletAddress
                                 if (gateToken != null && connectedAddress != null && content.code == "INSUFFICIENT_GATE_BALANCE") {
-                                    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
+                                    ) {
+                                        Text(
+                                            text = "Gate token required",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Spacer(Modifier.height(HavenSpacing.xs))
+                                        Text(
+                                            text = content.message,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Spacer(Modifier.height(HavenSpacing.md))
                                         OutlinedButton(
                                             onClick = { navController.openTradeForUnlock(media) },
                                             modifier = Modifier.fillMaxWidth().height(HavenSpacing.touchTarget),

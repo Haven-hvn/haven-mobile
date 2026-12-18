@@ -12,12 +12,14 @@ import com.reown.appkit.presets.AppKitChainsPresets
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +29,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -146,6 +149,14 @@ class WalletSessionImpl @Inject constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private var isInitialized = false
+    private val pendingConnect = AtomicReference<CompletableDeferred<Result<String>>?>(null)
+
+    private fun completePendingConnect(result: Result<String>) {
+        pendingConnect.get()?.complete(result)
+    }
+
+    private fun connectErrorMessage(throwable: Throwable?, fallback: String): String =
+        throwable?.message?.trim()?.takeIf { it.isNotEmpty() } ?: fallback
 
     init {
         diag("init: projectId=${mask(config.projectId)} redirect=${config.redirectUrl}")
@@ -236,6 +247,7 @@ class WalletSessionImpl @Inject constructor(
                                 val conn = try { AppKit.getConnectorType()?.name ?: "WalletConnect" } catch (_: Exception) { "WalletConnect" }
                                 activate(addr, conn)
                                 diag("DELEGATE: approved → address emitted: $addr")
+                                completePendingConnect(Result.success(addr))
                             }
                         } else {
                             diag("DELEGATE: approved but getAccount() returned null")
@@ -243,6 +255,9 @@ class WalletSessionImpl @Inject constructor(
                     }
                     override fun onSessionRejected(rejectedSession: Modal.Model.RejectedSession) {
                         diag("DELEGATE: onSessionRejected")
+                        completePendingConnect(
+                            Result.failure(WalletError.ConnectFailed("Connection request was rejected in your wallet.")),
+                        )
                     }
                     override fun onSessionUpdate(updatedSession: Modal.Model.UpdatedSession) {
                         Timber.i("[WS][DELEGATE] onSessionUpdate: %s", updatedSession)
@@ -265,6 +280,9 @@ class WalletSessionImpl @Inject constructor(
                     override fun onSessionRequestResponse(response: Modal.Model.SessionRequestResponse) {}
                     override fun onProposalExpired(proposal: Modal.Model.ExpiredProposal) {
                         diag("DELEGATE: onProposalExpired")
+                        completePendingConnect(
+                            Result.failure(WalletError.ConnectFailed("The connection request expired before it was approved. Try again.")),
+                        )
                     }
                     override fun onRequestExpired(request: Modal.Model.ExpiredRequest) {
                         diag("DELEGATE: onRequestExpired")
@@ -274,6 +292,13 @@ class WalletSessionImpl @Inject constructor(
                     }
                     override fun onError(error: Modal.Model.Error) {
                         diagError("DELEGATE: AppKit delegate error", error.throwable)
+                        completePendingConnect(
+                            Result.failure(
+                                WalletError.ConnectFailed(
+                                    connectErrorMessage(error.throwable, "Wallet connection failed."),
+                                ),
+                            ),
+                        )
                     }
                 })
                 diag("DELEGATE: registered OK")
@@ -302,81 +327,120 @@ class WalletSessionImpl @Inject constructor(
         }
 
         // Trigger AppKit programmatically (AppKit 1.6.14 has no open()). onSuccess delivers the
-        // pairing URI; approval later arrives via onSessionApproved / getAccount().
-        try {
-            diag("CONNECT: creating pairing then invoking AppKit.connect")
-            _pairingUri.value = null
-            val pairing = CoreClient.Pairing.create { error ->
-                diagError("CONNECT: Pairing.create onError", error.throwable)
-            }
-            if (pairing == null) {
-                diag("CONNECT: Pairing.create returned null — failing connect")
-                return Result.failure(WalletError.AppKitNotInitialized)
-            }
-            // A session proposal with no namespaces is approved by the wallet but never settles —
-            // the wallet must be offered concrete chains/methods/events to grant.
-            // Sepolia is appended explicitly: the presets ship mainnet L1s/L2s only,
-            // and Haven gates live on Sepolia — a session approved without it
-            // rejects every Sepolia signature instantly at request time.
-            val chains = withSepolia(AppKitChainsPresets.ethChains.values.toList())
-            val chainRefs = chains.map { "${it.chainNamespace}:${it.chainReference}" }
-            val proposal = Modal.Model.Namespace.Proposal(
-                chains = chainRefs,
-                // Methods mirror reown-kotlin's sample Info.Eth.defaultMethods plus v4 alias.
-                // Notably eth_signTypedData (unsuffixed) must be requested: MetaMask mobile
-                // routes signing requests under that name.
-                methods = (
-                    chains.flatMap { it.requiredMethods } + listOf(
-                        "eth_sendTransaction",
-                        "personal_sign",
-                        "eth_sign",
-                        "eth_signTypedData",
-                        "eth_signTypedData_v4"
-                    )
-                    ).distinct(),
-                events = (chains.flatMap { it.events } + listOf("chainChanged", "accountsChanged")).distinct()
-            )
-            diag("CONNECT: proposing ${chainRefs.size} chains (${chainRefs.first()}…)")
-            AppKit.connect(
-                connectParams = Modal.Params.ConnectParams(
-                    sessionNamespaces = mapOf(chainRefs.first().substringBefore(":") to proposal),
-                    pairing = pairing
-                ),
-                onSuccess = { uri ->
-                    diag("CONNECT: onSuccess — pairing uri=${uri ?: "null"}")
-                    if (uri != null) {
-                        _pairingUri.value = uri
-                        openInWallet(uri)
-                    }
-                },
-                onError = { error ->
-                    diagError("CONNECT: AppKit.connect onError", error.throwable)
-                }
-            )
-        } catch (e: Exception) {
-            diagError("CONNECT: AppKit.connect threw synchronously", e)
-        }
-
-        var waited = 0
-        while (waited < 240) {
-            delay(500)
+        // pairing URI; approval/rejection arrives via delegate callbacks, with getAccount() polling
+        // kept as a fallback.
+        val deferred = CompletableDeferred<Result<String>>()
+        pendingConnect.getAndSet(deferred)?.complete(
+            Result.failure(WalletError.ConnectFailed("Superseded by a new connection attempt.")),
+        )
+        return try {
             try {
-                val acc = AppKit.getAccount()
-                if (acc != null) {
-                    diag("CONNECT: poll ${waited / 2}s — account appeared ${acc.address}")
-                    val connector = try { AppKit.getConnectorType()?.name ?: "WalletConnect" } catch (_: Exception) { "WalletConnect" }
-                    activate(acc.address, connector)
-                    _pairingUri.value = null
-                    return Result.success(acc.address)
+                diag("CONNECT: creating pairing then invoking AppKit.connect")
+                _pairingUri.value = null
+                val pairing = CoreClient.Pairing.create { error ->
+                    diagError("CONNECT: Pairing.create onError", error.throwable)
+                    deferred.complete(
+                        Result.failure(
+                            WalletError.ConnectFailed(
+                                connectErrorMessage(error.throwable, "Could not start wallet connection."),
+                            ),
+                        ),
+                    )
                 }
-                if (waited % 8 == 0) diag("CONNECT: poll ${waited / 2}s/120s — waiting for approval")
+                if (pairing == null) {
+                    diag("CONNECT: Pairing.create returned null — failing connect")
+                    return Result.failure(WalletError.AppKitNotInitialized)
+                }
+                // A session proposal with no namespaces is approved by the wallet but never settles —
+                // the wallet must be offered concrete chains/methods/events to grant.
+                // Sepolia is appended explicitly: the presets ship mainnet L1s/L2s only,
+                // and Haven gates live on Sepolia — a session approved without it
+                // rejects every Sepolia signature instantly at request time.
+                val chains = withSepolia(AppKitChainsPresets.ethChains.values.toList())
+                val chainRefs = chains.map { "${it.chainNamespace}:${it.chainReference}" }
+                val proposal = Modal.Model.Namespace.Proposal(
+                    chains = chainRefs,
+                    // Methods mirror reown-kotlin's sample Info.Eth.defaultMethods plus v4 alias.
+                    // Notably eth_signTypedData (unsuffixed) must be requested: MetaMask mobile
+                    // routes signing requests under that name.
+                    methods = (
+                        chains.flatMap { it.requiredMethods } + listOf(
+                            "eth_sendTransaction",
+                            "personal_sign",
+                            "eth_sign",
+                            "eth_signTypedData",
+                            "eth_signTypedData_v4"
+                        )
+                        ).distinct(),
+                    events = (chains.flatMap { it.events } + listOf("chainChanged", "accountsChanged")).distinct()
+                )
+                diag("CONNECT: proposing ${chainRefs.size} chains (${chainRefs.first()}…)")
+                AppKit.connect(
+                    connectParams = Modal.Params.ConnectParams(
+                        sessionNamespaces = mapOf(chainRefs.first().substringBefore(":") to proposal),
+                        pairing = pairing
+                    ),
+                    onSuccess = { uri ->
+                        diag("CONNECT: onSuccess — pairing uri=${uri ?: "null"}")
+                        if (uri != null && !deferred.isCompleted) {
+                            _pairingUri.value = uri
+                            openInWallet(uri)
+                        }
+                    },
+                    onError = { error ->
+                        diagError("CONNECT: AppKit.connect onError", error.throwable)
+                        deferred.complete(
+                            Result.failure(
+                                WalletError.ConnectFailed(
+                                    connectErrorMessage(error.throwable, "Could not start wallet connection."),
+                                ),
+                            ),
+                        )
+                    }
+                )
             } catch (e: Exception) {
-                diagError("CONNECT: poll $waited getAccount() threw", e)
+                diagError("CONNECT: AppKit.connect threw synchronously", e)
+                deferred.complete(
+                    Result.failure(
+                        WalletError.ConnectFailed(
+                            connectErrorMessage(e, "Could not start wallet connection."),
+                        ),
+                    ),
+                )
             }
-            waited++
+
+            var waited = 0
+            while (waited < 240) {
+                if (deferred.isCompleted) {
+                    _pairingUri.value = null
+                    return deferred.await()
+                }
+                val completed = withTimeoutOrNull(500) { deferred.await() }
+                if (completed != null) {
+                    _pairingUri.value = null
+                    return completed
+                }
+                try {
+                    val acc = AppKit.getAccount()
+                    if (acc != null) {
+                        diag("CONNECT: poll ${waited / 2}s — account appeared ${acc.address}")
+                        val connector = try { AppKit.getConnectorType()?.name ?: "WalletConnect" } catch (_: Exception) { "WalletConnect" }
+                        activate(acc.address, connector)
+                        _pairingUri.value = null
+                        return Result.success(acc.address)
+                    }
+                    if (waited % 8 == 0) diag("CONNECT: poll ${waited / 2}s/120s — waiting for approval")
+                } catch (e: Exception) {
+                    diagError("CONNECT: poll $waited getAccount() threw", e)
+                }
+                waited++
+            }
+            _pairingUri.value = null
+            diag("CONNECT: timed out after 120s — no session approved (see INIT/DELEGATE lines above)")
+            Result.failure(WalletError.ConnectFailed("Wallet not connected — no session was approved in time."))
+        } finally {
+            pendingConnect.compareAndSet(deferred, null)
         }
-        diag("CONNECT: timed out after 120s — no session approved (see INIT/DELEGATE lines above)")
-        return Result.failure(WalletError.ConnectFailed("Wallet not connected — no session was approved in time."))
     }
 
     override suspend fun disconnect() {

@@ -156,15 +156,20 @@ class PlaintextSpoolImpl @Inject constructor(
 
     override suspend fun clearFor(walletAddress: String) {
         withContext(Dispatchers.IO) {
-            runCatching {
-                // Delete every cased variant so a disconnect cannot leave
-                // a legacy checksummed dir behind an invisible orphan.
-                val parent = File(context.cacheDir, "plaintext")
-                val lower = sanitise(walletAddress).lowercase()
-                parent.listFiles()?.filter {
-                    it.isDirectory && it.name.equals(lower, ignoreCase = true)
-                }?.forEach { it.deleteRecursively() }
-                File(parent, lower).deleteRecursively()
+            // Delete every cased variant so a disconnect cannot leave
+            // a legacy checksummed dir behind an invisible orphan.
+            val parent = File(context.cacheDir, "plaintext")
+            val lower = sanitise(walletAddress).lowercase()
+            val failed = mutableListOf<String>()
+            parent.listFiles()?.filter {
+                it.isDirectory && it.name.equals(lower, ignoreCase = true)
+            }?.forEach { dir ->
+                if (dir.exists() && !dir.deleteRecursively()) failed += dir.name
+            }
+            val canonical = File(parent, lower)
+            if (canonical.exists() && !canonical.deleteRecursively()) failed += canonical.name
+            if (failed.isNotEmpty()) {
+                throw java.io.IOException("Failed to delete staged plaintext directory: ${failed.distinct().joinToString()}")
             }
         }
     }

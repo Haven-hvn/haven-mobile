@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,6 +27,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,6 +63,7 @@ import haven.mobile.core.domain.LaunchStage
  * No demo rows: when Arkiv holds no premieres the screen says so, rather than showing sample content
  * a reader could mistake for something real to buy.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LaunchesScreen(
     navController: NavController,
@@ -113,11 +116,17 @@ fun LaunchesScreen(
         when (val state = uiState) {
             LaunchesUiState.Loading -> LibrarySkeleton()
 
-            is LaunchesUiState.Error -> ErrorState(
-                title = "Couldn't load launches",
-                message = state.message,
-                onRetry = { viewModel.retry() },
-            )
+            is LaunchesUiState.Error -> PullToRefreshBox(
+                isRefreshing = false,
+                onRefresh = { viewModel.retry() },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                ErrorState(
+                    title = "Couldn't load launches",
+                    message = state.message,
+                    onRetry = { viewModel.retry() },
+                )
+            }
 
             is LaunchesUiState.Ready -> {
                 if (state.isRefreshing) {
@@ -146,39 +155,45 @@ fun LaunchesScreen(
                     )
                 }
 
-                when {
-                    state.totalCount == 0 -> EmptyState(
-                        icon = Icons.Default.RocketLaunch,
-                        title = "No launches yet",
-                        body = "Token-gated premieres appear here as creators publish them — " +
-                            "no gate membership needed to browse.",
-                        actionLabel = "Check again",
-                        onAction = { viewModel.refresh() },
-                    )
+                PullToRefreshBox(
+                    isRefreshing = state.isRefreshing,
+                    onRefresh = { viewModel.refresh() },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    when {
+                        state.totalCount == 0 -> EmptyState(
+                            icon = Icons.Default.RocketLaunch,
+                            title = "No launches yet",
+                            body = "Token-gated premieres appear here as creators publish them — " +
+                                "no gate membership needed to browse.",
+                            actionLabel = "Check again",
+                            onAction = { viewModel.refresh() },
+                        )
 
-                    state.items.isEmpty() -> EmptyState(
-                        icon = Icons.Default.SearchOff,
-                        title = "No matches",
-                        body = "Nothing launching matches \u201c${state.query}\u201d.",
-                        actionLabel = "Clear search",
-                        onAction = { viewModel.setQuery("") },
-                    )
+                        state.items.isEmpty() -> EmptyState(
+                            icon = Icons.Default.SearchOff,
+                            title = "No matches",
+                            body = "Nothing launching matches \u201c${state.query}\u201d.",
+                            actionLabel = "Clear search",
+                            onAction = { viewModel.setQuery("") },
+                        )
 
-                    else -> LazyColumn(
-                        state = launchesListState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = HavenSpacing.xxl),
-                    ) {
-                        items(items = state.items, key = { it.id }) { stage ->
-                            LaunchRow(
-                                stage = stage,
-                                onOpen = { navController.navigate("watch/${stage.id}") },
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = HavenSpacing.gutter),
-                                thickness = HavenSpacing.hairline,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                            )
+                        else -> LazyColumn(
+                            state = launchesListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = HavenSpacing.xxl),
+                        ) {
+                            items(items = state.items, key = { it.id }) { stage ->
+                                LaunchRow(
+                                    stage = stage,
+                                    onOpen = { navController.navigate("watch/${stage.id}") },
+                                )
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = HavenSpacing.gutter),
+                                    thickness = HavenSpacing.hairline,
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -284,7 +299,7 @@ private fun LaunchesNotice(
                 )
                 Text(
                     text = detail,
-                    style = HavenTheme.text.monoSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                 )

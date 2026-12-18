@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -28,6 +29,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.component.ConfirmDialog
 import haven.mobile.core.wallet.WalletIdentity
+import kotlinx.coroutines.delay
 
 /** Deterministic colour for an identity, derived from its address — nothing stored. */
 @Composable
@@ -248,12 +251,36 @@ fun IdentitySwitcherSheet(
             // happened - the state carried the message all along but the sheet
             // never rendered it, so a failed add read as a dead tap.
             state.message?.let { message ->
+                LaunchedEffect(message) {
+                    delay(IDENTITY_MESSAGE_MILLIS)
+                    viewModel.consumeMessage()
+                }
                 Spacer(Modifier.height(HavenSpacing.md))
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.messageIsError) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = { viewModel.consumeMessage() },
+                        modifier = Modifier.size(HavenSpacing.touchTarget),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Dismiss message",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(HavenSpacing.md))
@@ -270,3 +297,5 @@ fun IdentitySwitcherSheet(
         }
     }
 }
+
+private const val IDENTITY_MESSAGE_MILLIS = 4_000L

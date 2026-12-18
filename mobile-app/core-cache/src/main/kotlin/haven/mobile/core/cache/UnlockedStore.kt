@@ -131,19 +131,26 @@ class UnlockedStoreImpl @Inject constructor(
 
     override suspend fun clearFor(walletAddress: String) {
         withContext(Dispatchers.IO) {
-            runCatching {
-                wipeDir(File(context.filesDir, DIRECTORY), walletAddress)
-                wipeDir(File(context.filesDir, LEGACY_DIRECTORY), walletAddress)
+            val failed = mutableListOf<String>()
+            failed += wipeDir(File(context.filesDir, DIRECTORY), walletAddress)
+            failed += wipeDir(File(context.filesDir, LEGACY_DIRECTORY), walletAddress)
+            if (failed.isNotEmpty()) {
+                throw java.io.IOException("Failed to delete unlocked content directory: ${failed.distinct().joinToString()}")
             }
         }
     }
 
-    private fun wipeDir(parent: File, walletAddress: String) {
+    private fun wipeDir(parent: File, walletAddress: String): List<String> {
         val lower = sanitise(walletAddress).lowercase()
+        val failed = mutableListOf<String>()
         parent.listFiles()?.filter {
             it.isDirectory && it.name.equals(lower, ignoreCase = true)
-        }?.forEach { it.deleteRecursively() }
-        File(parent, lower).deleteRecursively()
+        }?.forEach { dir ->
+            if (dir.exists() && !dir.deleteRecursively()) failed += "${parent.name}/${dir.name}"
+        }
+        val canonical = File(parent, lower)
+        if (canonical.exists() && !canonical.deleteRecursively()) failed += "${parent.name}/${canonical.name}"
+        return failed
     }
 
     private fun fileFor(pieceCid: String): File? {

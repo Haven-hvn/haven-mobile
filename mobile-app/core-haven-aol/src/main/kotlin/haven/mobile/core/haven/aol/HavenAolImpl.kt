@@ -1180,10 +1180,9 @@ open class HavenAolImpl @Inject constructor(
     override suspend fun clearFor(walletAddress: String) {
         // Only this wallet's keys: clearing one identity must not evict another's.
         aesKeyCache.clearForWallet(walletAddress)
-        // Durable copy goes first and must not fail closed: a disconnect that
-        // only wiped memory would leave the persisted unlock resumable on the
-        // next connect.
-        runCatching { epochKeyStore.clearFor(walletAddress) }
+        // Durable copy goes first, but never skip wiping memory if disk delete fails;
+        // surface any failure so disconnect reporting (FR-SEC-2) flags the partial wipe.
+        val diskFailure = runCatching { epochKeyStore.clearFor(walletAddress) }.exceptionOrNull()
         val lower = walletAddress.lowercase()
         epochUnlocksMutex.withLock {
             val doomed = epochUnlocks.keys.filter { it.walletLower == lower }
@@ -1193,6 +1192,7 @@ open class HavenAolImpl @Inject constructor(
         loadMutex.withLock {
             loadedWallets.remove(lower)
         }
+        if (diskFailure != null) throw diskFailure
         // NonceManager entries are keyed by wallet; another wallet's nonces survive.
     }
 }

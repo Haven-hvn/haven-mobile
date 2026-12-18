@@ -20,6 +20,7 @@ data class IdentityUiState(
     val isLive: Boolean = false,
     val working: Boolean = false,
     val message: String? = null,
+    val messageIsError: Boolean = false,
 )
 
 /**
@@ -34,8 +35,10 @@ class IdentityViewModel @Inject constructor(
     private val securityCleanup: SecurityCleanup,
 ) : ViewModel() {
 
+    private data class IdentityMessage(val text: String, val isError: Boolean)
+
     private val working = MutableStateFlow(false)
-    private val message = MutableStateFlow<String?>(null)
+    private val message = MutableStateFlow<IdentityMessage?>(null)
 
     val uiState: StateFlow<IdentityUiState> =
         combine(
@@ -45,53 +48,88 @@ class IdentityViewModel @Inject constructor(
             working,
             message,
         ) { identities, active, live, isWorking, msg ->
-            IdentityUiState(identities, active, live, isWorking, msg)
+            IdentityUiState(
+                identities = identities,
+                active = active,
+                isLive = live,
+                working = isWorking,
+                message = msg?.text,
+                messageIsError = msg?.isError == true,
+            )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), IdentityUiState())
 
     /** Instant, no wipe. The previous identity's data stays for switch-back. */
     fun switchTo(address: String) {
         viewModelScope.launch {
+            message.value = null
             walletSession.switchTo(address)
-                .onFailure { message.value = friendlyIdentityError(it, "Couldn't switch identity") }
+                .onFailure {
+                    message.value = IdentityMessage(
+                        friendlyIdentityError(it, "Couldn't switch identity"),
+                        isError = true,
+                    )
+                }
         }
     }
 
     fun addIdentity() {
         viewModelScope.launch {
+            message.value = null
             working.value = true
             val result = walletSession.connectNewIdentity()
             working.value = false
-            result.onFailure { message.value = friendlyIdentityError(it, "Couldn't connect that wallet") }
+            result.onFailure {
+                message.value = IdentityMessage(
+                    friendlyIdentityError(it, "Couldn't connect that wallet"),
+                    isError = true,
+                )
+            }
         }
     }
 
     /** Re-establishes the live WalletConnect session for the active identity. */
     fun reconnect() {
         viewModelScope.launch {
+            message.value = null
             working.value = true
             val result = walletSession.reconnect()
             working.value = false
-            result.onFailure { message.value = friendlyIdentityError(it, "Couldn't reconnect") }
+            result.onFailure {
+                message.value = IdentityMessage(
+                    friendlyIdentityError(it, "Couldn't reconnect"),
+                    isError = true,
+                )
+            }
         }
     }
 
     fun rename(address: String, label: String) {
         viewModelScope.launch {
+            message.value = null
             walletSession.renameIdentity(address, label)
-                .onFailure { message.value = friendlyIdentityError(it, "Couldn't rename identity") }
+                .onFailure {
+                    message.value = IdentityMessage(
+                        friendlyIdentityError(it, "Couldn't rename identity"),
+                        isError = true,
+                    )
+                }
         }
     }
 
     /** Wipes only this identity (keys, cache, mirror, settings), then forgets it. */
     fun removeIdentity(address: String) {
         viewModelScope.launch {
+            message.value = null
             working.value = true
             val report = runCatching { securityCleanup.removeIdentity(address) }.getOrNull()
             working.value = false
             message.value = when {
-                report == null -> "Couldn't remove that identity"
-                report.overallOk -> "Identity removed"
-                else -> "Identity removed, but some of its local data could not be deleted"
+                report == null -> IdentityMessage("Couldn't remove that identity", isError = true)
+                report.overallOk -> IdentityMessage("Identity removed", isError = false)
+                else -> IdentityMessage(
+                    "Identity removed, but some of its local data could not be deleted",
+                    isError = true,
+                )
             }
         }
     }
