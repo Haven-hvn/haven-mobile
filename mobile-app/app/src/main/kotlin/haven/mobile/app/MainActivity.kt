@@ -12,7 +12,10 @@ import com.reown.appkit.client.AppKit
 import dagger.hilt.android.AndroidEntryPoint
 import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.domain.watchItemIdFromUrl
+import haven.mobile.core.xmtp.ShoutboxProtocol
+import haven.mobile.core.xmtp.ShoutboxRepository
 import haven.mobile.feature.onboarding.friendlyConnectError
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -25,6 +28,9 @@ import androidx.compose.ui.unit.sp
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var shoutboxRepository: ShoutboxRepository
 
     /**
      * A watch link (`/watch?v=<entityKey>` share links and `haven://watch`) waiting
@@ -108,6 +114,19 @@ class MainActivity : ComponentActivity() {
      */
     private fun handleDeepLink(intent: Intent?) {
         val dataString = intent?.dataString ?: return
+        ShoutboxProtocol.parsePairingUri(dataString)?.let { pairing ->
+            lifecycleScope.launch {
+                shoutboxRepository.applyPairing(pairing)
+                launch(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Paired with OpenFileBot room (${pairing.xmtpEnv})",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+            return
+        }
         watchItemIdFromUrl(dataString)?.let { id ->
             pendingWatchItemId.value = id
             return

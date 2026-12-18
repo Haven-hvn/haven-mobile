@@ -38,6 +38,30 @@ sealed interface ShoutboxStatus {
     data class Error(val message: String) : ShoutboxStatus
 }
 
+/**
+ * Live health and compatibility state of the OpenFileBot companion seam,
+ * derived from GunDB relay connectivity and the agent's presence heartbeat.
+ */
+sealed interface CompanionReadiness {
+    /** Still waiting for the relay/presence handshake to settle. */
+    data object Checking : CompanionReadiness
+
+    /** Relay connected and an online agent matches this app's version and env. */
+    data class Live(val agentAddress: String?, val protocolVersion: Int?) : CompanionReadiness
+
+    /** GunDB relay has not acknowledged presence yet. */
+    data object RelayOffline : CompanionReadiness
+
+    /** Relay is connected, but no OpenFileBot agent presence is currently online. */
+    data object AgentNotSeen : CompanionReadiness
+
+    /** Online agent advertises a different protocol version than this app. */
+    data class VersionMismatch(val expected: Int, val actual: Int) : CompanionReadiness
+
+    /** Online agent (or pairing URI) targets a different XMTP environment. */
+    data class EnvMismatch(val expected: String, val actual: String) : CompanionReadiness
+}
+
 data class ShoutboxUiState(
     val status: ShoutboxStatus = ShoutboxStatus.Idle,
     val roomUrl: String = ShoutboxProtocol.DEFAULT_ROOM_URL,
@@ -62,6 +86,12 @@ data class ShoutboxUiState(
      * empty-seeming room with no count reads as broken, not empty.
      */
     val memberCount: Int? = null,
+    /** Live relay/agent health & protocol compatibility for the companion strip. */
+    val readiness: CompanionReadiness = CompanionReadiness.Checking,
+    /** True once [ShoutboxStatus.WaitingForGroup] has exceeded its deadline. */
+    val waitingTimedOut: Boolean = false,
+    /** True when paired via a `haven://pair?...` container config instead of defaults. */
+    val isPaired: Boolean = false,
 )
 
 /**
@@ -106,6 +136,12 @@ interface ShoutboxRepository {
 
     /** Ends the session: presence offline, streams cancelled, socket closed. */
     suspend fun disconnect()
+
+    /**
+     * Applies an `openmausbot` pairing configuration (`haven://pair?...`) and
+     * reconnects to that room/relay when a session is active.
+     */
+    suspend fun applyPairing(config: CompanionPairingConfig) = Unit
 
     /**
      * Sends [text] to the room group. Returns false when the message did not go

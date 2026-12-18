@@ -55,9 +55,11 @@ import haven.mobile.core.design.component.ErrorState
 import haven.mobile.core.design.component.HavenTopBar
 import haven.mobile.core.design.component.label
 import haven.mobile.core.domain.MediaKind
+import haven.mobile.core.xmtp.CompanionReadiness
 import haven.mobile.core.xmtp.HavenFeedCodec
 import haven.mobile.core.xmtp.ShoutboxMessage
 import haven.mobile.core.xmtp.ShoutboxStatus
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -85,6 +87,8 @@ fun ShoutboxScreen(
 ) {
     val state by viewModel.state.collectAsState()
     var draft by rememberSaveable { mutableStateOf("") }
+    var pendingEnvelope by rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingAction = remember(pendingEnvelope) { pendingEnvelope?.let(::parseEnvelopeDraft) }
     val shoutboxEntry by navController.currentBackStackEntryAsState()
     val shoutboxHandle = shoutboxEntry?.savedStateHandle
     val prefill by remember(shoutboxHandle) {
@@ -93,7 +97,11 @@ fun ShoutboxScreen(
     LaunchedEffect(prefill, shoutboxHandle) {
         val text = prefill?.takeIf { it.isNotBlank() }
         if (text != null) {
-            draft = text
+            if (text.startsWith(ENVELOPE_PREFIX)) {
+                pendingEnvelope = text
+            } else {
+                draft = text
+            }
             shoutboxHandle?.remove<String?>(SHOUTBOX_PREFILL_KEY)
         }
     }
@@ -118,6 +126,11 @@ fun ShoutboxScreen(
             subtitle = state.memberCount?.takeIf { it > 0 }?.let { count ->
                 "$count in the room · replies judged by what you hold"
             } ?: "Ask for files — replies judged by what you hold",
+        )
+
+        CompanionReadinessStrip(
+            readiness = state.readiness,
+            isPaired = state.isPaired,
         )
 
         val status = state.status
@@ -170,13 +183,20 @@ fun ShoutboxScreen(
                         ),
                     )
                     if (status is ShoutboxStatus.WaitingForGroup) {
-                        // The lobby has no deadline of its own: without an escape, a
-                        // relay that never answers is an infinite wait on a disabled
-                        // composer. Retry is signature-free (inbox already exists).
+                        // Bounded lobby wait: surface an explicit diagnosis once the
+                        // deadline passes instead of spinning indefinitely.
                         Text(
-                            text = "This usually takes a few seconds. If the room doesn't answer, retry joining.",
+                            text = if (state.waitingTimedOut) {
+                                "The room didn't respond in time. Check the status strip above, then retry joining."
+                            } else {
+                                "This usually takes a few seconds. If the room doesn't answer, retry joining."
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (state.waitingTimedOut) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier.padding(horizontal = HavenSpacing.gutter),
                         )
                         TextButton(onClick = { viewModel.retry() }) {
@@ -243,6 +263,17 @@ fun ShoutboxScreen(
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (pendingAction != null && pendingEnvelope != null) {
+                    PendingActionCard(
+                        action = pendingAction,
+                        enabled = joined,
+                        onConfirm = {
+                            val raw = pendingEnvelope ?: return@PendingActionCard
+                            viewModel.send(raw) { sent -> if (sent) pendingEnvelope = null }
+                        },
+                        onCancel = { pendingEnvelope = null },
+                    )
+                }
                 // A failed send stays in the room as one line above the composer;
                 // the draft is kept, so sending again retries the same text.
                 state.sendError?.let { sendError ->
@@ -288,6 +319,111 @@ fun ShoutboxScreen(
                             contentDescription = "Send message",
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+private const val ENVELOPE_PREFIX = "HAVEN_ENVELOPE/1 "
+
+private data class EnvelopeDraft(
+    val intent: String,
+    val title: String,
+    val gateSummary: String,
+)
+
+private fun parseEnvelopeDraft(raw: String): EnvelopeDraft? {
+    if (!raw.startsWith(ENVELOPE_PREFIX)) return null
+    val jsonText = raw.removePrefix(ENVELOPE_PREFIX).trim()
+    return runCatching {
+        val obj = JSONObject(jsonText)
+        val intent = obj.optString("intent", "action").replaceFirstChar { it.uppercase() }
+        val title = obj.optString("title").ifBlank { "Selected file" }
+        val gateType = obj.optInt("gateType", 0)
+        val chain = obj.optString("chain").takeIf { it.isNotBlank() }
+        val units = obj.optString("requiredUnits").takeIf { it.isNotBlank() }
+        val summary = buildString {
+            append(if (gateType > 0) "Gate v$gateType" else "Gated item")
+            if (chain != null) append(" · $chain")
+            if (units != null) append(" · min $units")
+        }
+        EnvelopeDraft(intent = intent, title = title, gateSummary = summary)
+    }.getOrNull()
+}
+
+@Composable
+private fun CompanionReadinessStrip(
+    readiness: CompanionReadiness,
+    isPaired: Boolean,
+) {
+    val (label, isAlert) = when (readiness) {
+        is CompanionReadiness.Checking -> "Checking OpenFileBot companion…" to false
+        is CompanionReadiness.Live -> {
+            val ver = readiness.protocolVersion?.let { "v$it" } ?: "compatible"
+            "Live · $ver${if (isPaired) " · paired" else ""}" to false
+        }
+        is CompanionReadiness.RelayOffline -> "Relay offline — check connection or container relay" to true
+        is CompanionReadiness.AgentNotSeen -> "Agent not seen in this room yet" to true
+        is CompanionReadiness.VersionMismatch ->
+            "Version mismatch (app v${readiness.expected}, agent v${readiness.actual}) — update app or container" to true
+        is CompanionReadiness.EnvMismatch ->
+            "XMTP environment mismatch (app ${readiness.expected}, agent ${readiness.actual})" to true
+    }
+    Surface(
+        color = if (isAlert) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isAlert) {
+                MaterialTheme.colorScheme.onErrorContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.xs),
+        )
+    }
+}
+
+@Composable
+private fun PendingActionCard(
+    action: EnvelopeDraft,
+    enabled: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.sm),
+    ) {
+        Column(modifier = Modifier.padding(HavenSpacing.md)) {
+            Text(
+                text = "${action.intent} request · ${action.title}",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Spacer(Modifier.height(HavenSpacing.xxs))
+            Text(
+                text = action.gateSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Spacer(Modifier.height(HavenSpacing.xs))
+            Row(horizontalArrangement = Arrangement.spacedBy(HavenSpacing.sm)) {
+                TextButton(onClick = onConfirm, enabled = enabled) {
+                    Text("Confirm & send")
+                }
+                TextButton(onClick = onCancel) {
+                    Text("Cancel")
                 }
             }
         }

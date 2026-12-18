@@ -125,6 +125,7 @@ dependencies {
     implementation(project(":core-cache"))
     implementation(project(":core-cache-mirror"))
     implementation(project(":core-security"))
+    implementation(project(":core-xmtp"))
     implementation(project(":feature-onboarding"))
     implementation(project(":feature-library"))
     implementation(project(":feature-watch"))

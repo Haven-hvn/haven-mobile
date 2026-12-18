@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import timber.log.Timber
@@ -150,6 +152,13 @@ class WalletSessionImpl @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private var isInitialized = false
     private val pendingConnect = AtomicReference<CompletableDeferred<Result<String>>?>(null)
+    /**
+     * Serializes every AppKit delegate swap across signTypedDataV4, signMessage
+     * (XMTP personal_sign), and sendTransaction. AppKit holds a single global
+     * delegate, so concurrent calls without this mutex clobber each other and
+     * leave the earlier caller hanging until its 120–180s timeout.
+     */
+    private val signMutex = Mutex()
 
     private fun completePendingConnect(result: Result<String>) {
         pendingConnect.get()?.complete(result)
@@ -558,9 +567,9 @@ class WalletSessionImpl @Inject constructor(
 
         try {
             diag("SIGN: requesting eth_signTypedData_v4 — addr=$addr chain=eip155:$chainId jsonBytes=${json.length}")
-            val signature: String
+            val signature: String = signMutex.withLock {
             try {
-                signature = kotlinx.coroutines.withTimeout(120_000) {
+                kotlinx.coroutines.withTimeout(120_000) {
                     suspendCancellableCoroutine<String> { cont ->
                         // Install the response-capturing delegate BEFORE sending: setDelegate
                         // replaces the previous delegate, so installing first avoids losing a
@@ -655,6 +664,7 @@ class WalletSessionImpl @Inject constructor(
                 } catch (_: Exception) {}
                 diag("SIGN: base delegate restored")
             }
+            }
 
             if (signature.isBlank()) return@withContext Result.failure(WalletError.InvalidSignatureFormat)
             val normalized = signature.trim()
@@ -724,7 +734,7 @@ class WalletSessionImpl @Inject constructor(
      * [signTypedDataV4] performs inline. Lifecycle events arriving mid-sign are
      * forwarded exactly as the base delegate handles them.
      */
-    private suspend fun awaitWalletResponse(request: Request, tag: String): String {
+    private suspend fun awaitWalletResponse(request: Request, tag: String): String = signMutex.withLock {
         try {
             return kotlinx.coroutines.withTimeout(120_000) {
             suspendCancellableCoroutine<String> { cont ->
@@ -858,7 +868,9 @@ class WalletSessionImpl @Inject constructor(
 
             try {
                 diag("TX: requesting eth_sendTransaction — to=${to.take(12)}… chain=eip155:$chainId")
-                val hash: String = kotlinx.coroutines.withTimeout(180_000) {
+                val hash: String = signMutex.withLock {
+                    try {
+                    kotlinx.coroutines.withTimeout(180_000) {
                     suspendCancellableCoroutine<String> { cont ->
                         val forwarding = object : AppKit.ModalDelegate {
                             override fun onSessionApproved(s: Modal.Model.ApprovedSession) {}
@@ -916,10 +928,12 @@ class WalletSessionImpl @Inject constructor(
                             if (cont.isActive) cont.resumeWithException(e)
                         }
                     }
+                    } finally {
+                        try {
+                            registerSessionDelegate()
+                        } catch (_: Exception) {}
+                    }
                 }
-                try {
-                    registerSessionDelegate()
-                } catch (_: Exception) {}
                 if (!hash.startsWith("0x") || hash.length != 66) {
                     return@withContext Result.failure(WalletError.TransactionFailed("Bad tx hash: $hash"))
                 }

@@ -15,6 +15,8 @@ import { createHash } from 'node:crypto'
 export const DEFAULT_ROOM_URL = 'https://shoutbox.pinme.dev/default'
 export const DEFAULT_GUN_RELAY = 'https://108-165-23-53.sslip.io/gun'
 export const GUN_NAMESPACE = 'shoutbox-v1'
+/** Companion contract version published on GunDB presence for skew detection. */
+export const COMPANION_PROTOCOL_VERSION = 1
 
 /** Sliding group window the desktop writes (minutes). Records carry their own value. */
 export const SLIDING_WINDOW_MINUTES = 60

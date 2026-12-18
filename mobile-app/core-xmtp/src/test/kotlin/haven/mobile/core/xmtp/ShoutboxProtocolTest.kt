@@ -138,4 +138,37 @@ class ShoutboxProtocolTest {
         assertEquals("zzz", computeLeaderInboxId(emptyList(), window, selfInboxId = "zzz"))
         assertEquals("bbb", computeLeaderInboxId(listOf("bbb"), null, selfInboxId = "zzz"))
     }
+
+    @Test
+    fun `presence parses companion protocolVersion and xmtpEnv`() {
+        val parsed = PresenceRecord.parse(
+            "agent-inbox",
+            mapOf(
+                "address" to "0x9b057da03e29f07ee534e68de7c7f0e7ebbd6403",
+                "ts" to 10_000L,
+                "status" to "online",
+                "protocolVersion" to 1.0,
+                "xmtpEnv" to "PRODUCTION",
+            ),
+        )
+        assertEquals(1, parsed?.protocolVersion)
+        assertEquals("production", parsed?.xmtpEnv)
+    }
+
+    @Test
+    fun `pairing uri parses openmausbot companion config and ignores other links`() {
+        val config = ShoutboxProtocol.parsePairingUri(
+            "haven://pair?roomUrl=https%3A%2F%2Fexample.com%2Froom%2F&gunRelay=https%3A%2F%2Frelay.example.com%2Fgun&xmtpEnv=dev&agentAddress=0x9B057DA03E29F07EE534E68DE7C7F0E7EBBD6403&protocolVersion=1",
+        )
+        assertEquals("https://example.com/room", config?.roomUrl)
+        assertEquals("https://relay.example.com/gun", config?.gunRelay)
+        assertEquals("dev", config?.xmtpEnv)
+        assertEquals("0x9b057da03e29f07ee534e68de7c7f0e7ebbd6403", config?.agentAddress)
+        assertEquals(1, config?.protocolVersion)
+
+        // Non-pairing links return null.
+        assertNull(ShoutboxProtocol.parsePairingUri("haven://watch/abc"))
+        assertNull(ShoutboxProtocol.parsePairingUri("https://haven-dapp.pinme.dev/watch?v=abc"))
+        assertNull(ShoutboxProtocol.parsePairingUri("not a uri"))
+    }
 }

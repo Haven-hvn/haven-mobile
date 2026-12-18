@@ -86,6 +86,8 @@ class SecurityCleanupImpl @Inject constructor(
             // wipe instead of resurrecting if the wallet is re-added later.
             steps += runStep("favourites") { favouritesStore.clearFor(walletAddress) }
             steps += runStep("seen") { seenStore.clearFor(walletAddress) }
+            // Paired XMTP chat database and skip marker are per-wallet state too.
+            steps += runStep("xmtp_data") { clearXmtpData(walletAddress) }
         }
 
         steps += runStep("wallet_session") { walletSession.disconnect() }
@@ -114,6 +116,7 @@ class SecurityCleanupImpl @Inject constructor(
         steps += runStep("media_mirror") { mediaRepository.clearFor(walletAddress) }
         steps += runStep("favourites") { favouritesStore.clearFor(walletAddress) }
         steps += runStep("seen") { seenStore.clearFor(walletAddress) }
+        steps += runStep("xmtp_data") { clearXmtpData(walletAddress) }
         steps += runStep("identity_settings") { settingsRepository.clearFor(walletAddress) }
         if (isActive) {
             steps += runStep("wallet_session") { walletSession.disconnect() }
@@ -139,6 +142,27 @@ class SecurityCleanupImpl @Inject constructor(
             if (dir.exists() && !dir.deleteRecursively()) {
                 throw java.io.IOException("Failed to delete cached artwork directory")
             }
+        }
+    }
+
+    /**
+     * Deletes this wallet's on-device XMTP SQLCipher directory (`xmtp_db/<addr>`)
+     * and its onboarding skip marker (`haven_xmtp` prefs `skip_identity/<addr>`).
+     * Mirrors `XmtpDbKeyStore.dbDirectory` and `ShoutboxRepositoryImpl.skipPrefs`
+     * without introducing a `core-security -> core-xmtp` Gradle dependency.
+     */
+    private suspend fun clearXmtpData(walletAddress: String) {
+        withContext(Dispatchers.IO) {
+            val addr = walletAddress.trim().lowercase()
+            if (addr.isEmpty()) return@withContext
+            val dbDir = File(context.filesDir, "xmtp_db/$addr")
+            if (dbDir.exists() && !dbDir.deleteRecursively()) {
+                throw java.io.IOException("Failed to delete XMTP database directory")
+            }
+            context.getSharedPreferences("haven_xmtp", Context.MODE_PRIVATE)
+                .edit()
+                .remove("skip_identity/$addr")
+                .apply()
         }
     }
 

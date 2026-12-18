@@ -110,6 +110,19 @@
                     android:host="watch"
                     android:scheme="haven" />
             </intent-filter>
+
+            <!--
+              Companion container pairing link (`haven://pair?roomUrl=...&gunRelay=...&xmtpEnv=...&agentAddress=...&protocolVersion=...`).
+              Lets an `openmausbot` container hand off its live OpenFileBot config via link/QR with zero new HTTP ports.
+            -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="pair"
+                    android:scheme="haven" />
+            </intent-filter>
         </activity>
 
         <!--

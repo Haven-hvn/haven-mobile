@@ -26,6 +26,7 @@ import { CHAIN_RPC_DEFAULTS, satisfiedGateKeys } from './gates.js'
 import { handleCommand, type HandlerDeps } from './handler.js'
 import { HELP_TEXT, parseCommand } from './feed.js'
 import {
+  COMPANION_PROTOCOL_VERSION,
   DEFAULT_GUN_RELAY,
   groupWindowWinner,
   isExpired,
@@ -249,7 +250,14 @@ async function startShoutbox(config: AgentConfig, deps: HandlerDeps): Promise<vo
   let relayConnected = false
   const publishPresence = (): void => {
     selfPresence.put(
-      { inboxId: client.inboxId, address, ts: Date.now(), status: 'online' },
+      {
+        inboxId: client.inboxId,
+        address,
+        ts: Date.now(),
+        status: 'online',
+        protocolVersion: COMPANION_PROTOCOL_VERSION,
+        xmtpEnv: config.env,
+      },
       (ack: { err?: unknown } | undefined) => {
         if (!relayConnected && ack !== undefined && ack.err === undefined) {
           relayConnected = true
@@ -327,7 +335,9 @@ async function startShoutbox(config: AgentConfig, deps: HandlerDeps): Promise<vo
       reply = await handleCommand(text, senderAddress, deps)
     } catch (error) {
       console.error('haven-agent: command failed', error)
-      reply = HELP_TEXT
+      reply =
+        'OpenFileBot hit a temporary backend error while handling that request ' +
+        '(the catalogue or RPC did not answer in time). Please try again in a moment.'
     }
     await conversation.sendText(reply)
   }

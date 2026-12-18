@@ -72,9 +72,17 @@ class ShoutboxRepositoryImpl @Inject constructor(
 
     private var heartbeatJob: Job? = null
     private var gunCollectJob: Job? = null
+    private var relayStateJob: Job? = null
+    private var waitingTimeoutJob: Job? = null
     private var attachJob: Job? = null
     private var joinJob: Job? = null
     private var fallbackJob: Job? = null
+    @Volatile private var pairedConfig: CompanionPairingConfig? = null
+
+    private fun knownAgentAddresses(): Set<String> {
+        val paired = pairedConfig?.agentAddress?.lowercase()
+        return if (paired != null) ShoutboxProtocol.AGENT_ADDRESSES + paired else ShoutboxProtocol.AGENT_ADDRESSES
+    }
 
     private fun skipPrefs() = context.getSharedPreferences("haven_xmtp", Context.MODE_PRIVATE)
 
@@ -149,7 +157,39 @@ class ShoutboxRepositoryImpl @Inject constructor(
         sessionJob?.cancel()
         sessionJob = null
         teardownRoom()
-        _state.update { it.copy(status = ShoutboxStatus.Idle, messages = emptyList(), sendError = null, memberCount = null) }
+        _state.update {
+            it.copy(
+                status = ShoutboxStatus.Idle,
+                messages = emptyList(),
+                sendError = null,
+                memberCount = null,
+                waitingTimedOut = false,
+                readiness = CompanionReadiness.Checking,
+            )
+        }
+    }
+
+    override suspend fun applyPairing(config: CompanionPairingConfig) {
+        pairedConfig = config
+        _state.update {
+            it.copy(
+                roomUrl = config.roomUrl,
+                isPaired = true,
+                waitingTimedOut = false,
+                readiness = if (!config.xmtpEnv.equals(ShoutboxProtocol.LOCAL_XMTP_ENV, ignoreCase = true)) {
+                    CompanionReadiness.EnvMismatch(
+                        expected = ShoutboxProtocol.LOCAL_XMTP_ENV,
+                        actual = config.xmtpEnv,
+                    )
+                } else {
+                    CompanionReadiness.Checking
+                },
+            )
+        }
+        if (sessionJob?.isActive == true) {
+            disconnect()
+            connect()
+        }
     }
 
     override suspend fun send(text: String): Boolean {
@@ -218,9 +258,10 @@ class ShoutboxRepositoryImpl @Inject constructor(
         _state.update { it.copy(identityReady = true) }
 
         // Room selection lives in Settings; switching rooms tears down and
-        // re-seats the Gun session for the new roomKey.
+        // re-seats the Gun session for the new roomKey. Paired configs take
+        // precedence until cleared so `haven://pair?...` works deterministically.
         settingsRepository.shoutboxRoomUrl.collect { raw ->
-            val url = ShoutboxProtocol.normalizeRoomUrl(raw)
+            val url = pairedConfig?.roomUrl ?: ShoutboxProtocol.normalizeRoomUrl(raw)
             val same = synchronized(lock) { url == currentRoomUrl }
             if (same) return@collect
             if (synchronized(lock) { currentRoomUrl } != null) {
@@ -279,15 +320,33 @@ class ShoutboxRepositoryImpl @Inject constructor(
         attachedGroup = null
         attachedGroupId = null
         _state.update {
-            it.copy(status = ShoutboxStatus.WaitingForGroup, roomUrl = url, messages = emptyList(), memberCount = null)
+            it.copy(
+                status = ShoutboxStatus.WaitingForGroup,
+                roomUrl = url,
+                messages = emptyList(),
+                memberCount = null,
+                waitingTimedOut = false,
+                readiness = CompanionReadiness.Checking,
+            )
         }
 
-        val gunClient = GunClient(ShoutboxProtocol.DEFAULT_GUN_RELAY, scope)
+        val relayUrl = pairedConfig?.gunRelay ?: ShoutboxProtocol.DEFAULT_GUN_RELAY
+        val gunClient = GunClient(relayUrl, scope)
         gun = gunClient
         gunClient.start()
         gunClient.subscribe(groupsSoul)
         gunClient.subscribe(parentSoul)
 
+        relayStateJob = scope.launch {
+            gunClient.relayConnected.collect { refreshReadiness() }
+        }
+        waitingTimeoutJob = scope.launch {
+            delay(ShoutboxProtocol.WAITING_GROUP_TIMEOUT_MS)
+            if (attachedGroupId == null && _state.value.status is ShoutboxStatus.WaitingForGroup) {
+                refreshReadiness(timedOut = true)
+                _state.update { it.copy(waitingTimedOut = true) }
+            }
+        }
         gunCollectJob = scope.launch {
             gunClient.puts.collect { graph -> onGunGraph(graph) }
         }
@@ -300,6 +359,7 @@ class ShoutboxRepositoryImpl @Inject constructor(
             while (true) {
                 delay(ShoutboxProtocol.HEARTBEAT_INTERVAL_MS)
                 publishPresence("online")
+                refreshReadiness()
                 evaluateElection()
             }
         }
@@ -318,6 +378,8 @@ class ShoutboxRepositoryImpl @Inject constructor(
     private fun teardownRoom() {
         heartbeatJob?.cancel(); heartbeatJob = null
         gunCollectJob?.cancel(); gunCollectJob = null
+        relayStateJob?.cancel(); relayStateJob = null
+        waitingTimeoutJob?.cancel(); waitingTimeoutJob = null
         attachJob?.cancel(); attachJob = null
         joinJob?.cancel(); joinJob = null
         fallbackJob?.cancel(); fallbackJob = null
@@ -374,6 +436,7 @@ class ShoutboxRepositoryImpl @Inject constructor(
                     val inboxId = ShoutboxProtocol.presenceInboxIdOf(soul, roomKey) ?: continue
                     val record = PresenceRecord.parse(inboxId, fields) ?: continue
                     synchronized(lock) { peers[inboxId] = record }
+                    refreshReadiness()
                 }
             }
         }
@@ -459,7 +522,7 @@ class ShoutboxRepositoryImpl @Inject constructor(
                 .mapNotNull { it.address }
                 .filter { it != walletAddressLower }
         }
-        val candidates = (ShoutboxProtocol.AGENT_ADDRESSES + peerAddresses)
+        val candidates = (knownAgentAddresses() + peerAddresses)
             .map { it.lowercase() }
             .distinct()
             .filter { it != walletAddressLower }
@@ -517,6 +580,69 @@ class ShoutboxRepositoryImpl @Inject constructor(
             }
             delay(ShoutboxProtocol.JOIN_POLL_INTERVAL_MS)
         }
+        // Bounded failure: never strand the user silently at WaitingForGroup.
+        if (attachedGroupId == null) {
+            refreshReadiness(timedOut = true)
+            _state.update {
+                it.copy(
+                    waitingTimedOut = true,
+                    status = ShoutboxStatus.Error(
+                        "Timed out waiting to join the room group. Check that the relay and OpenFileBot agent are online, then retry.",
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun refreshReadiness(timedOut: Boolean = _state.value.waitingTimedOut) {
+        val pairedEnv = pairedConfig?.xmtpEnv
+        if (pairedEnv != null && !pairedEnv.equals(ShoutboxProtocol.LOCAL_XMTP_ENV, ignoreCase = true)) {
+            _state.update {
+                it.copy(
+                    readiness = CompanionReadiness.EnvMismatch(
+                        expected = ShoutboxProtocol.LOCAL_XMTP_ENV,
+                        actual = pairedEnv,
+                    ),
+                )
+            }
+            return
+        }
+        val relayUp = gun?.relayConnected?.value == true
+        if (!relayUp) {
+            _state.update {
+                it.copy(
+                    readiness = if (timedOut) CompanionReadiness.RelayOffline else CompanionReadiness.Checking,
+                )
+            }
+            return
+        }
+        val now = System.currentTimeMillis()
+        val agentAddrs = knownAgentAddresses()
+        val onlineAgent = synchronized(lock) {
+            peers.values
+                .filter { it.isOnlineAt(now) }
+                .firstOrNull { record ->
+                    record.address?.lowercase() in agentAddrs || record.protocolVersion != null
+                }
+        }
+        val next = when {
+            onlineAgent == null -> CompanionReadiness.AgentNotSeen
+            onlineAgent.xmtpEnv != null && !onlineAgent.xmtpEnv.equals(ShoutboxProtocol.LOCAL_XMTP_ENV, ignoreCase = true) ->
+                CompanionReadiness.EnvMismatch(
+                    expected = ShoutboxProtocol.LOCAL_XMTP_ENV,
+                    actual = onlineAgent.xmtpEnv,
+                )
+            onlineAgent.protocolVersion != null && onlineAgent.protocolVersion != ShoutboxProtocol.COMPANION_PROTOCOL_VERSION ->
+                CompanionReadiness.VersionMismatch(
+                    expected = ShoutboxProtocol.COMPANION_PROTOCOL_VERSION,
+                    actual = onlineAgent.protocolVersion,
+                )
+            else -> CompanionReadiness.Live(
+                agentAddress = onlineAgent.address,
+                protocolVersion = onlineAgent.protocolVersion,
+            )
+        }
+        _state.update { it.copy(readiness = next) }
     }
 
     private fun attach(group: Group) {
@@ -531,8 +657,9 @@ class ShoutboxRepositoryImpl @Inject constructor(
             runCatching { group.sync() }
             refreshMembers(group)
 
+            waitingTimeoutJob?.cancel(); waitingTimeoutJob = null
             _state.update {
-                it.copy(status = ShoutboxStatus.Joined(group.id), messages = emptyList())
+                it.copy(status = ShoutboxStatus.Joined(group.id), messages = emptyList(), waitingTimedOut = false)
             }
 
             // Live stream first, history catch-up merged after it settles
@@ -582,7 +709,7 @@ class ShoutboxRepositoryImpl @Inject constructor(
                 text = text,
                 sentAtMs = message.sentAt.time,
                 isMine = message.senderInboxId == selfInboxId,
-                isAgent = senderAddress?.lowercase() in ShoutboxProtocol.AGENT_ADDRESSES,
+                isAgent = senderAddress?.lowercase() in knownAgentAddresses(),
                 feed = HavenFeedCodec.parseFeedReply(text),
             ),
         )

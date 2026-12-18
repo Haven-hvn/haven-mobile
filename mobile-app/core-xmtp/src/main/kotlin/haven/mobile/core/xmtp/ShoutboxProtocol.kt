@@ -21,11 +21,18 @@ object ShoutboxProtocol {
 
     const val GUN_NAMESPACE = "shoutbox-v1"
 
+    /** Companion contract version expected on the agent's GunDB presence node. */
+    const val COMPANION_PROTOCOL_VERSION = 1
+
+    /** XMTP environment this Android client connects to. */
+    const val LOCAL_XMTP_ENV = "production"
+
     // Timing constants mirror clippyEngine.ts:17-23.
     const val HEARTBEAT_INTERVAL_MS = 10_000L
     const val PRESENCE_STALE_MS = 35_000L
     const val JOIN_POLL_INTERVAL_MS = 2_000L
     const val JOIN_POLL_MAX_MS = 20_000L
+    const val WAITING_GROUP_TIMEOUT_MS = 35_000L
     const val WINDOW_MINUTES = 60L
 
     /**
@@ -93,7 +100,72 @@ object ShoutboxProtocol {
             else -> trimmed
         }
     }
+
+    /**
+     * Parses a `haven://pair?...` companion pairing URI into a normalized config.
+     * Supports `roomUrl` / `room`, `gunRelay` / `relay`, `xmtpEnv` / `env`,
+     * `agentAddress` / `agent`, and `protocolVersion` / `v`. Returns null when
+     * the URI is not a `haven://pair` link.
+     */
+    fun parsePairingUri(rawUri: String?): CompanionPairingConfig? {
+        val trimmed = rawUri?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        return try {
+            val uri = URI(trimmed)
+            if (!uri.scheme.equals("haven", ignoreCase = true)) return null
+            if (!uri.host.equals("pair", ignoreCase = true)) return null
+            val params = parseQueryParams(uri.rawQuery)
+            val room = normalizeRoomUrl(params["roomUrl"] ?: params["room"])
+            val relay = (params["gunRelay"] ?: params["relay"])
+                ?.trim()
+                ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                ?: DEFAULT_GUN_RELAY
+            val xmtpEnv = (params["xmtpEnv"] ?: params["env"])
+                ?.trim()
+                ?.lowercase()
+                ?.takeIf { it in setOf("production", "dev", "local") }
+                ?: LOCAL_XMTP_ENV
+            val agent = (params["agentAddress"] ?: params["agent"])
+                ?.trim()
+                ?.lowercase()
+                ?.takeIf { it.matches(Regex("^0x[0-9a-f]{40}$")) }
+            val protocolVersion = (params["protocolVersion"] ?: params["v"])
+                ?.trim()
+                ?.toIntOrNull()
+            CompanionPairingConfig(
+                roomUrl = room,
+                gunRelay = relay,
+                xmtpEnv = xmtpEnv,
+                agentAddress = agent,
+                protocolVersion = protocolVersion,
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseQueryParams(rawQuery: String?): Map<String, String> {
+        if (rawQuery.isNullOrBlank()) return emptyMap()
+        val result = linkedMapOf<String, String>()
+        for (pair in rawQuery.split('&')) {
+            val idx = pair.indexOf('=')
+            if (idx <= 0) continue
+            val key = java.net.URLDecoder.decode(pair.substring(0, idx), Charsets.UTF_8.name())
+            val value = java.net.URLDecoder.decode(pair.substring(idx + 1), Charsets.UTF_8.name())
+            if (key.isNotEmpty() && value.isNotEmpty()) result[key] = value
+        }
+        return result
+    }
 }
+
+/** Pairing payload carried by `haven://pair?...` from an `openmausbot` container. */
+data class CompanionPairingConfig(
+    val roomUrl: String = ShoutboxProtocol.DEFAULT_ROOM_URL,
+    val gunRelay: String = ShoutboxProtocol.DEFAULT_GUN_RELAY,
+    val xmtpEnv: String = ShoutboxProtocol.LOCAL_XMTP_ENV,
+    val agentAddress: String? = null,
+    val protocolVersion: Int? = null,
+)
 
 /** One Gun group-window record (`shoutbox-v1/groups/<roomKey>`). */
 data class GroupWindowRecord(
@@ -144,6 +216,10 @@ data class PresenceRecord(
     val address: String?,
     val ts: Long,
     val status: String,
+    /** Optional companion protocol version published by OpenFileBot agents. */
+    val protocolVersion: Int? = null,
+    /** Optional XMTP environment (`production`, `dev`, `local`) published by OpenFileBot agents. */
+    val xmtpEnv: String? = null,
 ) {
     fun isOnlineAt(nowMs: Long): Boolean =
         status == "online" && nowMs - ts < ShoutboxProtocol.PRESENCE_STALE_MS
@@ -159,11 +235,18 @@ data class PresenceRecord(
                 ?.takeIf { it.isNotBlank() }
                 ?.lowercase()
             val status = fields["status"] as? String ?: return null
+            val protocolVersion = numberOrNull(fields["protocolVersion"])?.toInt()
+            val xmtpEnv = (fields["xmtpEnv"] as? String)
+                ?.trim()
+                ?.lowercase()
+                ?.takeIf { it.isNotEmpty() }
             return PresenceRecord(
                 inboxId = inboxId,
                 address = address,
                 ts = numberOrNull(fields["ts"]) ?: 0L,
                 status = status,
+                protocolVersion = protocolVersion,
+                xmtpEnv = xmtpEnv,
             )
         }
     }
