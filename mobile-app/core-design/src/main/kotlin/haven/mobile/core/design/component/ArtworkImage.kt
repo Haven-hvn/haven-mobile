@@ -2,10 +2,12 @@ package haven.mobile.core.design.component
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
@@ -17,6 +19,7 @@ import androidx.compose.ui.unit.Dp
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.domain.MediaKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -25,6 +28,24 @@ const val ARTWORK_THUMB_TARGET_PX = 144
 
 /** Decode width for the 16:9 grid-card plate, which renders much larger than a row glyph. */
 const val ARTWORK_CARD_TARGET_PX = 512
+
+private const val ARTWORK_CACHE_MAX_KB = 16 * 1024
+
+private val artworkCacheVersion = MutableStateFlow(0L)
+
+private val artworkBitmapCache = object : LruCache<String, Bitmap>(ARTWORK_CACHE_MAX_KB) {
+    override fun sizeOf(key: String, value: Bitmap): Int =
+        (value.allocationByteCount / 1024).coerceAtLeast(1)
+}
+
+/**
+ * Signals that a cached artwork file was written or replaced on disk so active
+ * [rememberDecodedArtwork] / [rememberArtworkVisual] observers re-read without
+ * performing file stats on the composition thread.
+ */
+fun notifyArtworkUpdated() {
+    artworkCacheVersion.value = artworkCacheVersion.value + 1L
+}
 
 /**
  * Row leading visual: the item's extracted cover art when its slot holds a decodable file,
@@ -38,8 +59,9 @@ fun ArtworkImage(
     modifier: Modifier = Modifier,
     size: Dp = HavenSpacing.glyph,
     targetPx: Int = ARTWORK_THUMB_TARGET_PX,
+    revision: Int = 0,
 ) {
-    val art = rememberDecodedArtwork(file, targetPx)
+    val art = rememberDecodedArtwork(file, targetPx, revision)
     if (art == null) {
         MediaKindGlyph(kind = kind, modifier = modifier, size = size)
     } else {
@@ -59,8 +81,9 @@ fun ArtworkImage(
  * construction — BitmapFactory on the composition thread would jank every scroll frame.
  */
 @Composable
-fun rememberDecodedArtwork(file: File?, targetPx: Int): Bitmap? {
-    val art by produceState<Bitmap?>(initialValue = null, file, targetPx) {
+fun rememberDecodedArtwork(file: File?, targetPx: Int, revision: Int = 0): Bitmap? {
+    val cacheVersion by artworkCacheVersion.collectAsState()
+    val art by produceState<Bitmap?>(initialValue = null, file?.absolutePath, targetPx, revision, cacheVersion) {
         value = withContext(Dispatchers.IO) { decodeArtworkFile(file, targetPx) }
     }
     return art
@@ -75,8 +98,9 @@ data class ArtworkVisual(val bitmap: Bitmap, val dominant: Color?)
  * pixels are thousands, not millions.
  */
 @Composable
-fun rememberArtworkVisual(file: File?, targetPx: Int): ArtworkVisual? {
-    val visual by produceState<ArtworkVisual?>(initialValue = null, file, targetPx) {
+fun rememberArtworkVisual(file: File?, targetPx: Int, revision: Int = 0): ArtworkVisual? {
+    val cacheVersion by artworkCacheVersion.collectAsState()
+    val visual by produceState<ArtworkVisual?>(initialValue = null, file?.absolutePath, targetPx, revision, cacheVersion) {
         value = withContext(Dispatchers.IO) {
             val bitmap = decodeArtworkFile(file, targetPx) ?: return@withContext null
             val pixels = IntArray(bitmap.width * bitmap.height)
@@ -132,13 +156,21 @@ fun scrimBase(dominant: Color?): Color {
 /** Two-pass file decode: measure, pick a power-of-two sample size, then decode at that size. */
 fun decodeArtworkFile(file: File?, targetPx: Int): Bitmap? {
     if (file == null || !file.exists()) return null
+    val cacheKey = "${file.absolutePath}:${file.lastModified()}:${file.length()}:$targetPx"
+    artworkBitmapCache.get(cacheKey)?.let { cached ->
+        if (!cached.isRecycled) return cached
+    }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
     if (bounds.outWidth <= 0) return null
     val options = BitmapFactory.Options().apply {
         inSampleSize = sampleSizeFor(bounds.outWidth, targetPx)
     }
-    return runCatching { BitmapFactory.decodeFile(file.absolutePath, options) }.getOrNull()
+    val decoded = runCatching { BitmapFactory.decodeFile(file.absolutePath, options) }.getOrNull()
+    if (decoded != null) {
+        artworkBitmapCache.put(cacheKey, decoded)
+    }
+    return decoded
 }
 
 /** Same two passes over bytes (live-player artwork), for callers that never touch disk. */

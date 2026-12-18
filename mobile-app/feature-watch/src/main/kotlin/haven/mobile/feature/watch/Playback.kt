@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as ExoMediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -90,6 +91,11 @@ internal fun rememberPlaybackController(
     queue: List<QueueTrack> = emptyList(),
     streamUri: android.net.Uri? = null,
     playbackSpeed: Float = 1f,
+    mediaId: String? = null,
+    mediaTitle: String? = null,
+    albumTitle: String? = null,
+    artist: String? = null,
+    artworkFile: File? = null,
 ): State<MediaController?> {
     val context = LocalContext.current
     val itemUri = streamUri ?: android.net.Uri.fromFile(checkNotNull(file) { "file or streamUri required" })
@@ -127,7 +133,20 @@ internal fun rememberPlaybackController(
             val currentPath = controller.currentMediaItem?.localConfiguration?.uri?.path
             val alreadyPlayingThisItem = controller.mediaItemCount > 0 && currentPath in desiredPaths
             if (!alreadyPlayingThisItem) {
-                controller.setMediaItem(ExoMediaItem.fromUri(itemUri))
+                val item = ExoMediaItem.Builder()
+                    .setUri(itemUri)
+                    .setMediaId(mediaId ?: identity)
+                    .setMediaMetadata(
+                        buildTrackMediaMetadata(
+                            title = mediaTitle,
+                            albumTitle = albumTitle ?: mediaTitle,
+                            artist = artist,
+                            trackNumber = null,
+                            artworkFile = artworkFile,
+                        ),
+                    )
+                    .build()
+                controller.setMediaItem(item)
                 controller.prepare()
                 controller.playWhenReady = true
             }
@@ -150,10 +169,81 @@ internal fun rememberPlaybackController(
     return controllerState
 }
 
+/** Builds Media3 [MediaMetadata] with optional title, album, artist, track number, and local artwork URI. */
+internal fun buildTrackMediaMetadata(
+    title: String?,
+    albumTitle: String? = null,
+    artist: String? = null,
+    trackNumber: Int? = null,
+    artworkFile: File? = null,
+): MediaMetadata = MediaMetadata.Builder()
+    .apply {
+        title?.takeIf { it.isNotBlank() }?.let(::setTitle)
+        albumTitle?.takeIf { it.isNotBlank() }?.let(::setAlbumTitle)
+        artist?.takeIf { it.isNotBlank() }?.let(::setArtist)
+        trackNumber?.takeIf { it > 0 }?.let(::setTrackNumber)
+        if (artworkFile != null && artworkFile.exists() && artworkFile.length() > 0L) {
+            setArtworkUri(android.net.Uri.fromFile(artworkFile))
+        }
+    }
+    .build()
+
+/**
+ * Returns true when [player]'s current media item belongs to [itemId].
+ * Matches explicit `mediaId` (`<itemId>` or `<itemId>#<chapterIndex>`) so
+ * fallback artwork persistence can never write track A's cover into track B's slot.
+ */
+internal fun playerMatchesItem(player: Player, itemId: String): Boolean {
+    val id = player.currentMediaItem?.mediaId.orEmpty()
+    if (id.isEmpty()) return false
+    return id == itemId || id.startsWith("$itemId#")
+}
+
+/**
+ * Active [MediaMetadata] from [player] as Compose state, refreshed on both
+ * metadata updates and item transitions so track titles, artist, and artwork stay current.
+ */
+@Composable
+internal fun rememberPlayerMediaMetadata(player: Player?): MediaMetadata? {
+    var meta by remember(player) { mutableStateOf(player?.mediaMetadata) }
+    DisposableEffect(player) {
+        if (player == null) {
+            return@DisposableEffect onDispose {}
+        }
+        val listener = object : Player.Listener {
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+                meta = mediaMetadata
+            }
+
+            override fun onMediaItemTransition(mediaItem: ExoMediaItem?, reason: Int) {
+                meta = player.mediaMetadata
+            }
+        }
+        player.addListener(listener)
+        meta = player.mediaMetadata
+        onDispose { player.removeListener(listener) }
+    }
+    return meta
+}
+
 /** Clipped media items for a chapter queue: Media3 handles track ends and next/previous. */
-internal fun queueMediaItems(queue: List<QueueTrack>): List<ExoMediaItem> = queue.map { track ->
+internal fun queueMediaItems(
+    queue: List<QueueTrack>,
+    artworkFileForId: ((String) -> File?)? = null,
+): List<ExoMediaItem> = queue.map { track ->
+    val artwork = artworkFileForId?.invoke(track.albumId)
     ExoMediaItem.Builder()
+        .setMediaId("${track.albumId}#${track.chapterIndex}")
         .setUri(android.net.Uri.fromFile(File(track.filePath)))
+        .setMediaMetadata(
+            buildTrackMediaMetadata(
+                title = track.title,
+                albumTitle = track.album ?: track.albumTitle,
+                artist = track.artist,
+                trackNumber = track.trackNumber ?: track.chapterIndex.takeIf { it >= 0 }?.plus(1),
+                artworkFile = artwork,
+            ),
+        )
         .setClippingConfiguration(
             androidx.media3.common.MediaItem.ClippingConfiguration.Builder()
                 .setStartPositionMs(track.startMs)
@@ -189,14 +279,18 @@ fun queueAlreadyLoaded(timeline: List<Pair<String, Long>>, queue: List<QueueTrac
  * produces a different fingerprint and is applied, as intended.
  */
 @OptIn(UnstableApi::class)
-internal fun ensurePlayQueue(controller: MediaController, queue: List<QueueTrack>) {
+internal fun ensurePlayQueue(
+    controller: MediaController,
+    queue: List<QueueTrack>,
+    artworkFileForId: ((String) -> File?)? = null,
+) {
     if (queue.isEmpty()) return
     val timeline = (0 until controller.mediaItemCount).map { i ->
         val item = controller.getMediaItemAt(i)
         (item.localConfiguration?.uri?.path.orEmpty()) to item.clippingConfiguration.startPositionMs
     }
     if (queueAlreadyLoaded(timeline, queue)) return
-    controller.setMediaItems(queueMediaItems(queue))
+    controller.setMediaItems(queueMediaItems(queue, artworkFileForId))
     controller.prepare()
     controller.playWhenReady = true
 }

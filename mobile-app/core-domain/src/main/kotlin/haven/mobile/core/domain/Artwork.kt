@@ -14,3 +14,28 @@ fun artworkFileFor(cacheDir: java.io.File, itemId: String): java.io.File {
     val safe = itemId.map { c -> if (c.isLetterOrDigit() || c == '-' || c == '_') c else '_' }.joinToString("")
     return java.io.File(java.io.File(cacheDir, "haven-artwork"), "$safe.jpg")
 }
+
+/**
+ * Writes artwork bytes to [target] atomically via a `.part` sibling and rename,
+ * so a truncated or interrupted write never leaves a corrupt cache entry behind.
+ */
+fun writeArtworkAtomically(target: java.io.File, bytes: ByteArray): Boolean {
+    if (bytes.isEmpty()) return false
+    val parent = target.parentFile ?: return false
+    return runCatching {
+        parent.mkdirs()
+        val part = java.io.File(parent, "${target.name}.part")
+        try {
+            part.writeBytes(bytes)
+            if (!part.renameTo(target)) {
+                part.delete()
+                false
+            } else {
+                true
+            }
+        } catch (t: Throwable) {
+            part.delete()
+            throw t
+        }
+    }.getOrDefault(false)
+}

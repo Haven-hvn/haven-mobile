@@ -13,7 +13,18 @@ data class CachedChapterEntity(
     /** Content fingerprint: chapters are trusted while the piece is the same piece. */
     val pieceCid: String,
     val fileSizeBytes: Long,
+    val endMs: Long? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val trackNumber: Int? = null,
 )
 
 /** Chapter as the cache hands it out, mirror-local so this module needs no UI types. */
-data class CachedChapter(val startMs: Long, val title: String)
+data class CachedChapter(
+    val startMs: Long,
+    val title: String,
+    val endMs: Long? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val trackNumber: Int? = null,
+)

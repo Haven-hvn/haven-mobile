@@ -22,8 +22,8 @@ class ChaptersTest {
         val chapters = parseId3Chapters(REAL_FFMPEG_TAG)
 
         assertEquals(2, chapters.size)
-        assertEquals(AudioChapter(startMs = 0L, title = "Track One"), chapters[0])
-        assertEquals(AudioChapter(startMs = 2000L, title = "Track Two"), chapters[1])
+        assertEquals(AudioChapter(startMs = 0L, title = "Track One", endMs = 2000L), chapters[0])
+        assertEquals(AudioChapter(startMs = 2000L, title = "Track Two", endMs = 4000L), chapters[1])
     }
 
     @Test
@@ -101,7 +101,7 @@ class ChaptersTest {
     fun `chapter without a title falls back to its element id`() {
         val tag = tagV3(chapFrameV3("ch7", 1000, 2000, ByteArray(0)))
 
-        assertEquals(AudioChapter(startMs = 1000L, title = "ch7"), parseId3Chapters(tag).single())
+        assertEquals(AudioChapter(startMs = 1000L, title = "ch7", endMs = 2000L), parseId3Chapters(tag).single())
     }
 
     @Test
@@ -157,6 +157,94 @@ class ChaptersTest {
         assertEquals(-1, chapterIndexAt(emptyList(), 1000L))
     }
 
+    @Test
+    fun `chapter subframes extract endMs artist album and track number with top-level fallback`() {
+        val topArtist = frameV4("TPE1", byteArrayOf(0x03) + "Album Artist".toByteArray(Charsets.UTF_8))
+        val topAlbum = frameV4("TALB", byteArrayOf(0x03) + "LP Title".toByteArray(Charsets.UTF_8))
+        val ch0Sub = tit2V4("Intro") +
+            frameV4("TPE1", byteArrayOf(0x03) + "Guest Artist".toByteArray(Charsets.UTF_8)) +
+            frameV4("TRCK", byteArrayOf(0x03) + "1/12".toByteArray(Charsets.UTF_8))
+        val ch1Sub = tit2V4("Main") +
+            frameV4("TRCK", byteArrayOf(0x03) + "2".toByteArray(Charsets.UTF_8))
+        val tag = tagV4(
+            topArtist,
+            topAlbum,
+            chapFrameV4("ch0", 0, 1500, ch0Sub),
+            chapFrameV4("ch1", 1500, -1, ch1Sub),
+        )
+
+        val chapters = parseId3Chapters(tag)
+
+        assertEquals(2, chapters.size)
+        assertEquals(
+            AudioChapter(
+                startMs = 0L,
+                title = "Intro",
+                endMs = 1500L,
+                artist = "Guest Artist",
+                album = "LP Title",
+                trackNumber = 1,
+            ),
+            chapters[0],
+        )
+        assertEquals(
+            AudioChapter(
+                startMs = 1500L,
+                title = "Main",
+                endMs = null,
+                artist = "Album Artist",
+                album = "LP Title",
+                trackNumber = 2,
+            ),
+            chapters[1],
+        )
+        val meta = parseId3TagMetadata(tag)
+        assertEquals("Album Artist", meta.artist)
+        assertEquals("LP Title", meta.album)
+    }
+
+    @Test
+    fun `v24 per-frame unsync and data-length-indicator flags parse cleanly`() {
+        // ÿ is 0xFF in Latin-1; with per-frame unsync (0x0002), FF becomes FF 00.
+        val rawTitle = byteArrayOf(0x00) + "XÿY".toByteArray(Charsets.ISO_8859_1)
+        val unsyncedTitle = rawTitle.flatMap { if (it == 0xFF.toByte()) listOf(it, 0.toByte()) else listOf(it) }.toByteArray()
+        val dli = syncsafe(rawTitle.size)
+        val tit2 = frameV4("TIT2", dli + unsyncedTitle, flags = 0x0003)
+        val tag = tagV4(chapFrameV4("ch0", 0, 5000, tit2))
+
+        val chapter = parseId3Chapters(tag).single()
+        assertEquals("XÿY", chapter.title)
+        assertEquals(5000L, chapter.endMs)
+    }
+
+    @Test
+    fun `readId3Chapters rejects non-ID3 file without reading declared size`(@TempDir dir: Path) {
+        val file = dir.resolve("not-id3.bin").toFile()
+        // Bytes 6..9 look like a valid 8MB syncsafe tag size, but magic is NOT "ID3".
+        val fakeHeader = "XXXX\u0000\u0000".toByteArray(Charsets.ISO_8859_1) + syncsafe(8 * 1024 * 1024)
+        file.writeBytes(fakeHeader + ByteArray(64))
+
+        assertTrue(readId3Chapters(file).isEmpty())
+    }
+
+    @Test
+    fun `duplicate startMs chapters keep distinct chapter indices in queue`() {
+        val album = AlbumTracks(
+            albumId = "a1",
+            albumTitle = "Test Album",
+            filePath = "/tmp/a1.mp3",
+            chapters = listOf(
+                AudioChapter(startMs = 0L, title = "Same"),
+                AudioChapter(startMs = 0L, title = "Same"),
+            ),
+        )
+
+        val queue = buildAlbumQueue(album, shuffled = false, durationMs = 10_000L)
+
+        assertEquals(listOf(0, 1), queue.map { it.chapterIndex })
+        assertEquals(listOf(null, 10_000L), queue.map { it.endMs })
+    }
+
     // ── Fixture builders ────────────────────────────────────────────────────────────
 
     private fun tagHeader(major: Int, flags: Int, bodySize: Int): ByteArray {
@@ -177,8 +265,9 @@ class ChaptersTest {
     private fun frameV3(id: String, data: ByteArray): ByteArray =
         id.toByteArray(Charsets.ISO_8859_1) + u32(data.size) + byteArrayOf(0, 0) + data
 
-    private fun frameV4(id: String, data: ByteArray): ByteArray =
-        id.toByteArray(Charsets.ISO_8859_1) + syncsafe(data.size) + byteArrayOf(0, 0) + data
+    private fun frameV4(id: String, data: ByteArray, flags: Int = 0): ByteArray =
+        id.toByteArray(Charsets.ISO_8859_1) + syncsafe(data.size) +
+            byteArrayOf((flags shr 8).toByte(), flags.toByte()) + data
 
     private fun tit2V3(title: String): ByteArray =
         frameV3("TIT2", byteArrayOf(0x03) + title.toByteArray(Charsets.UTF_8) + byteArrayOf(0))
@@ -195,11 +284,14 @@ class ChaptersTest {
     private fun chapV3(elementId: String, startMs: Int, endMs: Int, title: String): ByteArray =
         chapFrameV3(elementId, startMs, endMs, tit2V3(title))
 
-    private fun chapV4(elementId: String, startMs: Int, endMs: Int, title: String): ByteArray {
+    private fun chapFrameV4(elementId: String, startMs: Int, endMs: Int, subframes: ByteArray): ByteArray {
         val body = elementId.toByteArray(Charsets.ISO_8859_1) + byteArrayOf(0) +
-            u32(startMs) + u32(endMs) + u32(-1) + u32(-1) + tit2V4(title)
+            u32(startMs) + u32(endMs) + u32(-1) + u32(-1) + subframes
         return frameV4("CHAP", body)
     }
+
+    private fun chapV4(elementId: String, startMs: Int, endMs: Int, title: String): ByteArray =
+        chapFrameV4(elementId, startMs, endMs, tit2V4(title))
 
     private fun ctocV3(elementId: String, entries: List<String>): ByteArray {
         var body = elementId.toByteArray(Charsets.ISO_8859_1) + byteArrayOf(0, 0x03, entries.size.toByte())

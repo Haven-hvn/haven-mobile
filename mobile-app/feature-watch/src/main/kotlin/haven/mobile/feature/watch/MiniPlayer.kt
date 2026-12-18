@@ -29,13 +29,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +46,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import haven.mobile.core.design.HavenSpacing
 import haven.mobile.core.design.component.ARTWORK_THUMB_TARGET_PX
@@ -57,7 +53,9 @@ import haven.mobile.core.design.component.MediaKindGlyph
 import haven.mobile.core.design.component.decodeArtworkBytes
 import haven.mobile.core.design.component.decodeArtworkFile
 import haven.mobile.core.design.component.label
+import haven.mobile.core.design.component.notifyArtworkUpdated
 import haven.mobile.core.domain.artworkFileFor
+import haven.mobile.core.domain.writeArtworkAtomically
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -86,6 +84,18 @@ fun MiniPlayerBar(
     val controller by rememberServiceController()
     val isPlaying = rememberIsPlaying(controller)
     val progress = rememberPlaybackProgress(controller)
+    val playerMeta = rememberPlayerMediaMetadata(controller)
+    val matchesTrack = controller?.let { playerMatchesItem(it, track.itemId) } == true
+    val displayTitle = if (matchesTrack) {
+        playerMeta?.title?.toString()?.takeIf { it.isNotBlank() } ?: track.title
+    } else {
+        track.title
+    }
+    val artistLabel = if (matchesTrack) {
+        playerMeta?.artist?.toString()?.takeIf { it.isNotBlank() }
+    } else {
+        null
+    }
 
     // Swipe-up expands, tap expands: the bar rides the finger upward and settles on
     // release — past the threshold (or on a fast upward fling) it opens the viewer,
@@ -139,7 +149,7 @@ fun MiniPlayerBar(
                 Spacer(Modifier.width(HavenSpacing.md))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = track.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -147,7 +157,7 @@ fun MiniPlayerBar(
                     )
                     Text(
                         text = miniPlayerSubtitle(
-                            kindLabel = track.kind.label(),
+                            kindLabel = artistLabel ?: track.kind.label(),
                             playbackSpeed = playbackSpeed,
                             sleepRemainingMinutes = sleepDeadlineMs?.let {
                                 sleepRemainingMinutes(it, System.currentTimeMillis())
@@ -226,12 +236,24 @@ fun MiniPlayerBar(
 @Composable
 private fun MiniPlayerArtwork(track: NowPlayingTrack, player: Player?) {
     val context = LocalContext.current
-    val playerArt = rememberPlayerArtwork(player)
-    val bitmap by produceState<Bitmap?>(initialValue = null, track.artworkPath, playerArt) {
+    val playerMeta = rememberPlayerMediaMetadata(player)
+    val matchesTrack = player != null && playerMatchesItem(player, track.itemId)
+    val playerArt = if (matchesTrack) playerMeta?.artworkData else null
+    val bitmap by produceState<Bitmap?>(
+        initialValue = null,
+        track.itemId,
+        track.artworkPath,
+        playerArt,
+        matchesTrack,
+    ) {
         value = withContext(Dispatchers.IO) {
-            decodeArtworkFile(track.artworkPath?.let(::File), ARTWORK_THUMB_TARGET_PX)
+            val cachedFile = track.artworkPath?.let(::File)
+                ?: artworkFileFor(context.cacheDir, track.itemId)
+            decodeArtworkFile(cachedFile, ARTWORK_THUMB_TARGET_PX)
                 ?: playerArt?.let { bytes ->
-                    persistPlayerArtwork(context.cacheDir, track.itemId, bytes)
+                    if (matchesTrack) {
+                        persistPlayerArtwork(context.cacheDir, track.itemId, bytes)
+                    }
                     decodeArtworkBytes(bytes, ARTWORK_THUMB_TARGET_PX)
                 }
         }
@@ -252,41 +274,14 @@ private fun MiniPlayerArtwork(track: NowPlayingTrack, player: Player?) {
     }
 }
 
-/**
- * Artwork off the live player, as Compose state. The player surface already renders this
- * file's cover, so these bytes are ground truth — whatever the staging-time parser made
- * of the same file is irrelevant here.
- */
-@Composable
-private fun rememberPlayerArtwork(player: Player?): ByteArray? {
-    var art by remember(player) { mutableStateOf(player?.mediaMetadata?.artworkData) }
-
-    DisposableEffect(player) {
-        if (player == null) {
-            return@DisposableEffect onDispose {}
-        }
-        val listener = object : Player.Listener {
-            override fun onMediaMetadataChanged(metadata: MediaMetadata) {
-                art = metadata.artworkData
-            }
-        }
-        player.addListener(listener)
-        art = player.mediaMetadata.artworkData
-        onDispose { player.removeListener(listener) }
-    }
-
-    return art
-}
-
-/** Files one item's player-supplied cover for the next open. Null-safe no-op on failure. */
+/** Files one item's player-supplied cover atomically for the next open. Null-safe no-op on failure. */
 private fun persistPlayerArtwork(cacheDir: File, itemId: String, bytes: ByteArray): File? =
     runCatching {
         val target = artworkFileFor(cacheDir, itemId)
-        if (!target.exists()) {
-            target.parentFile?.mkdirs()
-            target.writeBytes(bytes)
+        if (!target.exists() && writeArtworkAtomically(target, bytes)) {
+            notifyArtworkUpdated()
         }
-        target
+        target.takeIf { it.exists() }
     }.getOrNull()
 
 private val MINI_PLAYER_HEIGHT = 64.dp

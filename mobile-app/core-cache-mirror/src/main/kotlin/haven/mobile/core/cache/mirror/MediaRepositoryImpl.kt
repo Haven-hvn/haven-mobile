@@ -62,8 +62,9 @@ class MediaRepositoryImpl @Inject constructor(
                 HavenMirrorDatabase::class.java,
                 dbName,
             )
-                // The mirror is a cache of Arkiv, so a schema change drops it and the next refresh
-                // rebuilds it. See HavenMirrorDatabase for why there are no migrations.
+                // The mirror is a cache of Arkiv, so older schema changes drop it and the next refresh
+                // rebuilds it; 6->7 adds nullable chapter metadata columns in place.
+                .addMigrations(HavenMirrorDatabase.MIGRATION_6_7)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
             currentWalletAddress = walletAddress.lowercase()
@@ -383,7 +384,16 @@ class MediaRepositoryImpl @Inject constructor(
                     return@runCatching null
                 }
                 if (rows.any { it.chapterIndex == -1 }) emptyList()
-                else rows.map { CachedChapter(it.startMs, it.title) }
+                else rows.map {
+                    CachedChapter(
+                        startMs = it.startMs,
+                        title = it.title,
+                        endMs = it.endMs,
+                        artist = it.artist,
+                        album = it.album,
+                        trackNumber = it.trackNumber,
+                    )
+                }
             }.getOrNull()
         }
 
@@ -395,7 +405,18 @@ class MediaRepositoryImpl @Inject constructor(
                     listOf(CachedChapterEntity(item.id, -1, 0L, "", pieceCid, fileSizeBytes))
                 } else {
                     chapters.mapIndexed { index, chapter ->
-                        CachedChapterEntity(item.id, index, chapter.startMs, chapter.title, pieceCid, fileSizeBytes)
+                        CachedChapterEntity(
+                            albumId = item.id,
+                            chapterIndex = index,
+                            startMs = chapter.startMs,
+                            title = chapter.title,
+                            pieceCid = pieceCid,
+                            fileSizeBytes = fileSizeBytes,
+                            endMs = chapter.endMs,
+                            artist = chapter.artist,
+                            album = chapter.album,
+                            trackNumber = chapter.trackNumber,
+                        )
                     }
                 }
                 getDatabase().chapterDao().replaceForAlbum(item.id, rows)

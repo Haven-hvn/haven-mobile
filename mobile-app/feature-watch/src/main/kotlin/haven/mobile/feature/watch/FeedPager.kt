@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -95,6 +96,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -111,6 +113,8 @@ import androidx.media3.ui.PlayerView
 import haven.mobile.core.domain.HavenChain
 import haven.mobile.core.design.component.AttestationState
 import haven.mobile.core.design.HavenSpacing
+import haven.mobile.core.design.HavenTheme
+import haven.mobile.core.design.component.ARTWORK_CARD_TARGET_PX
 import haven.mobile.core.design.component.FavouriteButton
 import haven.mobile.core.design.component.KeyStatusChip
 import haven.mobile.core.design.component.MediaKindGlyph
@@ -500,6 +504,7 @@ private fun FeedPage(
                         playQueue = playQueue,
                         chromeVisible = chromeVisible,
                         onHideChrome = onHideChrome,
+                        navClearance = navClearance,
                         sleepDeadlineMs = sleepDeadlineMs,
                         onSleepTimerMinutes = onSleepTimerMinutes,
                         playbackSpeed = playbackSpeed,
@@ -515,9 +520,18 @@ private fun FeedPage(
                         file = null,
                         streamUri = content.uri,
                         chapters = chapters,
-                        playQueue = emptyList(),
+                        playQueue = if (chapters.isNotEmpty()) {
+                            playQueue.filter {
+                                it.albumId == ready.item.id &&
+                                    it.filePath.isNotBlank() &&
+                                    File(it.filePath).exists()
+                            }
+                        } else {
+                            emptyList()
+                        },
                         chromeVisible = chromeVisible,
                         onHideChrome = onHideChrome,
+                        navClearance = navClearance,
                         sleepDeadlineMs = sleepDeadlineMs,
                         onSleepTimerMinutes = onSleepTimerMinutes,
                         playbackSpeed = playbackSpeed,
@@ -1378,7 +1392,12 @@ private fun FeedVideoStage(
     }
 }
 
-/** Audio page: the viewer's own now-playing surface, full-bleed, plus the chapter chip. */
+/**
+ * Audio page in the swipe library: takes full advantage of the vertical screen real estate with
+ * a prominent square cover over an ambient dominant-color wash, clear album + active-track
+ * metadata, waveform scrubbing, transport controls, and an inline scrollable track list when
+ * the item carries embedded chapters (respecting the floating rail and bottom nav bar).
+ */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun FeedAudioStage(
@@ -1389,20 +1408,33 @@ private fun FeedAudioStage(
     playQueue: List<QueueTrack>,
     chromeVisible: Boolean = true,
     onHideChrome: () -> Unit = {},
+    navClearance: Dp = FEED_NAV_CLEARANCE,
     sleepDeadlineMs: Long? = null,
     onSleepTimerMinutes: (Int) -> Unit = {},
     playbackSpeed: Float = 1f,
     onCyclePlaybackSpeed: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val artworkFile = remember(item.id) { artworkFileFor(context.cacheDir, item.id) }
     val controller by rememberPlaybackController(
         file = file,
         queue = playQueue,
         streamUri = streamUri,
         playbackSpeed = playbackSpeed,
+        mediaId = item.id,
+        mediaTitle = item.title,
+        albumTitle = item.title,
+        artworkFile = artworkFile,
     )
     LaunchedEffect(controller, playQueue) {
         val c = controller ?: return@LaunchedEffect
-        if (playQueue.isNotEmpty()) ensurePlayQueue(c, playQueue)
+        if (playQueue.isNotEmpty()) {
+            ensurePlayQueue(
+                controller = c,
+                queue = playQueue,
+                artworkFileForId = { id -> artworkFileFor(context.cacheDir, id) },
+            )
+        }
     }
     LaunchedEffect(controller) { controller?.play() }
 
@@ -1411,68 +1443,250 @@ private fun FeedAudioStage(
     // No auto-hide timer (see FeedVideoStage): hiding the shell bars/rail around
     // a playing audio page left no reliable way back to them.
     val wave = remember(item.id) { waveformBuckets(item.id) }
-    val context = LocalContext.current
-    val artworkFile = remember(item.id) { artworkFileFor(context.cacheDir, item.id) }
+    val visual = rememberArtworkVisual(artworkFile, ARTWORK_CARD_TARGET_PX)
+    val ground = ambientGround(visual?.dominant)
     val currentChapter = controller?.let { c ->
         playQueue.getOrNull(c.currentMediaItemIndex)?.chapterIndex?.takeIf { it >= 0 }
     } ?: chapterIndexAt(chapters, progress.positionMs)
+    val activeChapter = chapters.getOrNull(currentChapter)
+    val hasChapters = chapters.isNotEmpty()
+    val railClearance = if (chromeVisible) 72.dp else HavenSpacing.gutter
+    val playerMeta = rememberPlayerMediaMetadata(controller)
+    val matchesItem = controller?.let { playerMatchesItem(it, item.id) } == true
+    val artistLabel = activeChapter?.artist?.takeIf { it.isNotBlank() }
+        ?: if (matchesItem) playerMeta?.artist?.toString()?.takeIf { it.isNotBlank() } else null
+    val trackCountLabel = if (chapters.size == 1) "1 track" else "${chapters.size} tracks"
+    val overlineText = if (hasChapters) {
+        "${item.kind.label()} \u00b7 $trackCountLabel"
+    } else {
+        item.kind.label()
+    }
+    val useQueue = playQueue.isNotEmpty()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AudioPlayerScreen(
-            media = item,
-            controller = controller,
-            progress = progress,
-            isPlaying = isPlaying,
-            isBuffering = progress.isBuffering,
-            wave = wave,
-            artworkFile = artworkFile,
-            onSeek = { ms -> controller?.seekTo(ms) },
-            onSkipPrevious = {
-                val c = controller
-                if (c != null && playQueue.isNotEmpty() && c.hasPreviousMediaItem()) {
-                    c.seekToPreviousMediaItem()
-                } else {
-                    c?.seekTo(0L)
-                }
-            },
-            onSkipNext = {
-                val c = controller
-                if (c != null && playQueue.isNotEmpty() && c.hasNextMediaItem()) {
-                    c.seekToNextMediaItem()
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-            sleepDeadlineMs = sleepDeadlineMs,
-            onSleepTimerMinutes = onSleepTimerMinutes,
-            playbackSpeed = playbackSpeed,
-            onCyclePlaybackSpeed = onCyclePlaybackSpeed,
-        )
-        chapters.getOrNull(currentChapter)?.let { chapter ->
-            Surface(
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ground),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(top = HavenSpacing.lg, bottom = navClearance),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Prominent square album artwork, sized to leave generous room for the inline
+            // track list when chapters exist and filling out heroically for single tracks.
+            AudioArtwork(
+                artwork = visual?.bitmap,
+                playerArt = controller,
+                itemId = item.id,
+                modifier = Modifier.size(if (hasChapters) 172.dp else 256.dp),
+            )
+
+            Spacer(Modifier.height(HavenSpacing.md))
+
+            // Album title, track-count / artist metadata, and active track indicator.
+            Column(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = HavenSpacing.gutter, bottom = 96.dp),
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.55f),
+                    .fillMaxWidth()
+                    .padding(horizontal = HavenSpacing.gutter),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = HavenSpacing.md, vertical = HavenSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape),
-                    )
-                    Spacer(Modifier.width(HavenSpacing.sm))
+                Text(
+                    text = overlineText,
+                    style = HavenTheme.text.overline,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(HavenSpacing.xxs))
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (artistLabel != null) {
+                    Spacer(Modifier.height(HavenSpacing.xxs))
                     Text(
-                        text = chapter.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
+                        text = artistLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (activeChapter != null) {
+                    Spacer(Modifier.height(HavenSpacing.xs))
+                    val trackNum = activeChapter.trackNumber ?: (currentChapter + 1)
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        border = BorderStroke(
+                            HavenSpacing.hairline,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.32f),
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.xxs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                            )
+                            Spacer(Modifier.width(HavenSpacing.xs))
+                            Text(
+                                text = "Track $trackNum \u00b7 ${activeChapter.title}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(HavenSpacing.md))
+
+            WaveformSeekBar(
+                progress = progress,
+                wave = wave,
+                onSeek = { ms -> controller?.seekTo(ms) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = HavenSpacing.gutter),
+            )
+
+            Spacer(Modifier.height(HavenSpacing.sm))
+
+            TransportControls(
+                isPlaying = isPlaying,
+                isBuffering = progress.isBuffering,
+                enabled = controller != null,
+                onToggle = {
+                    controller?.let { player ->
+                        if (player.isPlaying) player.pause() else player.play()
+                    }
+                },
+                onReplay = { controller?.seekTo((controller.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                onForward = { controller?.seekTo(controller.currentPosition + 10_000L) },
+                onPrevious = {
+                    val c = controller
+                    if (c != null && useQueue && c.hasPreviousMediaItem()) {
+                        c.seekToPreviousMediaItem()
+                    } else {
+                        c?.seekTo(0L)
+                    }
+                },
+                onNext = {
+                    val c = controller
+                    if (c != null && useQueue && c.hasNextMediaItem()) {
+                        c.seekToNextMediaItem()
+                    }
+                },
+            )
+
+            val sleepRemaining = sleepDeadlineMs?.let {
+                sleepRemainingMinutes(it, System.currentTimeMillis())
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                TextButton(
+                    onClick = {
+                        onSleepTimerMinutes(
+                            nextSleepMinutes(sleepRemaining?.let(::sleepPresetForRemaining) ?: 0),
+                        )
+                    },
+                ) {
+                    Text(
+                        text = if (sleepRemaining == null) "Sleep: off" else "Sleep: ${sleepRemaining}m left",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Spacer(Modifier.width(HavenSpacing.sm))
+                TextButton(onClick = onCyclePlaybackSpeed) {
+                    Text(
+                        text = "Speed: ${formatPlaybackSpeed(playbackSpeed)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
+            if (hasChapters) {
+                Spacer(Modifier.height(HavenSpacing.xs))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(start = HavenSpacing.gutter, end = railClearance, bottom = HavenSpacing.xs),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
+                    border = BorderStroke(
+                        HavenSpacing.hairline,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    ),
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = HavenSpacing.md,
+                                    end = HavenSpacing.md,
+                                    top = HavenSpacing.sm,
+                                    bottom = HavenSpacing.xs,
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Tracks",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = trackCountLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = HavenSpacing.xs),
+                        ) {
+                            ChapterList(
+                                chapters = chapters,
+                                currentIndex = currentChapter,
+                                showHeader = false,
+                                onSeek = { index, startMs ->
+                                    val c = controller
+                                    val queueIndex = playQueue.indexOfFirst {
+                                        it.albumId == item.id && it.chapterIndex == index
+                                    }
+                                    if (c != null && useQueue && queueIndex >= 0) {
+                                        c.seekTo(queueIndex, 0L)
+                                    } else {
+                                        c?.seekTo(startMs)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -1848,10 +2062,10 @@ private fun FeedDetailsSheet(
                     ChapterList(
                         chapters = chapters,
                         currentIndex = currentChapter,
-                        onSeek = { startMs ->
+                        onSeek = { index, startMs ->
                             val c = serviceController
                             val queueIndex = playQueue.indexOfFirst {
-                                it.albumId == media.id && it.startMs == startMs
+                                it.albumId == media.id && it.chapterIndex == index
                             }
                             if (c != null && playQueue.isNotEmpty() && queueIndex >= 0) {
                                 c.seekTo(queueIndex, 0L)

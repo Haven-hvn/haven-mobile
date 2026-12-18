@@ -71,9 +71,11 @@ import haven.mobile.core.design.HavenTheme
 import haven.mobile.core.design.component.ARTWORK_CARD_TARGET_PX
 import haven.mobile.core.design.component.decodeArtworkBytes
 import haven.mobile.core.design.component.label
+import haven.mobile.core.design.component.notifyArtworkUpdated
 import haven.mobile.core.design.component.rememberArtworkVisual
 import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.artworkFileFor
+import haven.mobile.core.domain.writeArtworkAtomically
 import java.io.File
 
 /**
@@ -127,6 +129,23 @@ internal fun AudioPlayerScreen(
     // rememberArtworkVisual; when there is no picture we still get a neutral void ground.
     val visual = rememberArtworkVisual(artworkFile, ARTWORK_CARD_TARGET_PX)
     val ground = ambientGround(visual?.dominant)
+    val playerMeta = rememberPlayerMediaMetadata(controller)
+    val matchesItem = controller != null && playerMatchesItem(controller, media.id)
+    val displayTitle = if (matchesItem) {
+        playerMeta?.title?.toString()?.takeIf { it.isNotBlank() } ?: media.title
+    } else {
+        media.title
+    }
+    val displaySubtitle = if (matchesItem) {
+        val parts = listOfNotNull(
+            playerMeta?.trackNumber?.takeIf { it > 0 }?.let { "Track $it" },
+            playerMeta?.artist?.toString()?.takeIf { it.isNotBlank() },
+            playerMeta?.albumTitle?.toString()?.takeIf { it.isNotBlank() && it != displayTitle },
+        )
+        if (parts.isNotEmpty()) parts.joinToString(" · ") else null
+    } else {
+        null
+    }
 
     Box(
         modifier = modifier
@@ -158,12 +177,22 @@ internal fun AudioPlayerScreen(
                     )
                     Spacer(Modifier.height(HavenSpacing.xs))
                     Text(
-                        text = media.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (displaySubtitle != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = displaySubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
@@ -237,26 +266,17 @@ internal fun AudioPlayerScreen(
  * a picture, a designed ember-tinted plate with the audio glyph stands in.
  */
 @Composable
-private fun AudioArtwork(
+internal fun AudioArtwork(
     artwork: Bitmap?,
     playerArt: Player?,
     itemId: String,
     modifier: Modifier = Modifier,
 ) {
-    // Live-player bytes are Compose state; re-read on metadata change so a cover that arrives
-    // late (some streams publish it after prepare) still fills the slot.
-    var liveBytes by remember(playerArt) { mutableStateOf(playerArt?.mediaMetadata?.artworkData) }
-    androidx.compose.runtime.DisposableEffect(playerArt) {
-        if (playerArt == null) return@DisposableEffect onDispose {}
-        val listener = object : Player.Listener {
-            override fun onMediaMetadataChanged(metadata: androidx.media3.common.MediaMetadata) {
-                liveBytes = metadata.artworkData
-            }
-        }
-        playerArt.addListener(listener)
-        liveBytes = playerArt.mediaMetadata.artworkData
-        onDispose { playerArt.removeListener(listener) }
-    }
+    // Live-player bytes are Compose state; re-read on metadata/item change so a cover that
+    // arrives late still fills the slot without leaking a previous track's art across items.
+    val liveMeta = rememberPlayerMediaMetadata(playerArt)
+    val matchesItem = playerArt != null && playerMatchesItem(playerArt, itemId)
+    val liveBytes = if (matchesItem) liveMeta?.artworkData else null
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val bitmap by androidx.compose.runtime.produceState<Bitmap?>(
@@ -264,6 +284,7 @@ private fun AudioArtwork(
         artwork,
         liveBytes,
         itemId,
+        matchesItem,
     ) {
         if (artwork != null) {
             value = artwork
@@ -271,12 +292,10 @@ private fun AudioArtwork(
         }
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             liveBytes?.let { bytes ->
-                // File the player's own cover for the next open, then decode it downsampled.
-                runCatching {
+                if (matchesItem) {
                     val target = artworkFileFor(context.cacheDir, itemId)
-                    if (!target.exists()) {
-                        target.parentFile?.mkdirs()
-                        target.writeBytes(bytes)
+                    if (!target.exists() && writeArtworkAtomically(target, bytes)) {
+                        notifyArtworkUpdated()
                     }
                 }
                 decodeArtworkBytes(bytes, ARTWORK_CARD_TARGET_PX)
@@ -348,7 +367,7 @@ private fun AudioArtworkPlaceholder() {
  * the thumb tracks the finger instead of fighting the 500ms snapshot.
  */
 @Composable
-private fun WaveformSeekBar(
+internal fun WaveformSeekBar(
     progress: PlaybackProgress,
     wave: List<Float>,
     onSeek: (Long) -> Unit,
@@ -512,7 +531,7 @@ private fun DrawScope.drawWaveform(
  * the play glyph so the button never lies about state.
  */
 @Composable
-private fun TransportControls(
+internal fun TransportControls(
     isPlaying: Boolean,
     isBuffering: Boolean,
     enabled: Boolean,
@@ -651,7 +670,7 @@ fun ambientTint(dominant: Color?): Color {
 }
 
 @Composable
-private fun ambientGround(dominant: Color?): Brush {
+internal fun ambientGround(dominant: Color?): Brush {
     val tint = ambientTint(dominant)
     val base = MaterialTheme.colorScheme.surface
     return Brush.verticalGradient(

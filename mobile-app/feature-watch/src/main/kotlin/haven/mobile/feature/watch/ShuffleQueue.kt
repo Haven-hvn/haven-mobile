@@ -20,6 +20,12 @@ data class QueueTrack(
     val title: String,
     val startMs: Long,
     val endMs: Long?,
+    /** Track artist from ID3 `TPE1`, if present. */
+    val artist: String? = null,
+    /** Album title from ID3 `TALB`, if present. */
+    val album: String? = null,
+    /** 1-based track number from ID3 `TRCK`, if present. */
+    val trackNumber: Int? = null,
 )
 
 fun buildAlbumQueue(
@@ -53,16 +59,24 @@ private fun tracksOf(album: AlbumTracks, durationMs: Long?): List<QueueTrack> {
             QueueTrack(album.albumId, album.albumTitle, album.filePath, -1, album.albumTitle, 0L, durationMs),
         )
     }
-    val ordered = album.chapters.sortedBy { it.startMs }
-    return ordered.mapIndexed { index, chapter ->
+    // Preserve each chapter's original index so duplicate startMs/title entries never collide.
+    val ordered = album.chapters.withIndex().sortedBy { it.value.startMs }
+    return ordered.mapIndexed { orderIdx, indexed ->
+        val chapter = indexed.value
+        val resolvedEndMs = chapter.endMs
+            ?: ordered.getOrNull(orderIdx + 1)?.value?.startMs
+            ?: durationMs
         QueueTrack(
             albumId = album.albumId,
             albumTitle = album.albumTitle,
             filePath = album.filePath,
-            chapterIndex = album.chapters.indexOf(chapter),
+            chapterIndex = indexed.index,
             title = chapter.title,
             startMs = chapter.startMs,
-            endMs = ordered.getOrNull(index + 1)?.startMs ?: durationMs,
+            endMs = resolvedEndMs?.takeIf { it > chapter.startMs },
+            artist = chapter.artist,
+            album = chapter.album,
+            trackNumber = chapter.trackNumber,
         )
     }
 }

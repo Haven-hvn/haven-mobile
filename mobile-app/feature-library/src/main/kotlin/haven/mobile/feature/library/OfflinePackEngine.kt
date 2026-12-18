@@ -16,6 +16,7 @@ import haven.mobile.core.domain.MediaItem
 import haven.mobile.core.domain.MediaKind
 import haven.mobile.core.domain.MimeSniffer
 import haven.mobile.core.domain.artworkFileFor
+import haven.mobile.core.domain.writeArtworkAtomically
 import haven.mobile.core.domain.gateKeyAcquisition
 import haven.mobile.core.haven.aol.HavenAol
 import haven.mobile.core.haven.aol.hasSessionKey
@@ -353,10 +354,7 @@ class OfflinePackEngine @Inject constructor(
                     runCatching { retriever.release() }
                 }
                 if (bytes != null) {
-                    target.parentFile?.mkdirs()
-                    val part = File(target.parentFile, "${target.name}.part")
-                    part.writeBytes(bytes)
-                    if (!part.renameTo(target)) part.delete()
+                    writeArtworkAtomically(target, bytes)
                 }
             }
         }

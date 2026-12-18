@@ -784,17 +784,19 @@ class WatchViewModel @Inject constructor(
         _chapters.value = emptyList()
         viewModelScope.launch { runCatching { seenStore.markSeen(media.id) } }
         content.value = ContentState.Streaming(uri, pieceCid)
+        val cachedArtwork = artworkFileFor(appContext.cacheDir, media.id)
+            .takeIf { it.exists() && it.length() > 0L }
         nowPlaying.open(
             NowPlayingTrack(
                 itemId = media.id,
                 title = media.title,
                 kind = media.kind,
-                artworkPath = null,
+                artworkPath = cachedArtwork?.absolutePath,
                 walletAddress = walletSession.address.value,
             ),
         )
         logStage("streaming id=${media.id} uri=$uri")
-        if (media.kind == MediaKind.AUDIO) {
+        if (media.kind == MediaKind.AUDIO || media.kind == MediaKind.FILE) {
             // Chapters only if the piece already materialized (a warm-ahead that
             // verified before this settle); the verified-complete callback covers
             // the still-downloading case.
@@ -1066,28 +1068,81 @@ class WatchViewModel @Inject constructor(
     /** Cached chapters if the piece fingerprint still matches, else parse and write through. */
     private suspend fun resolveChapters(media: MediaItem, file: File): List<AudioChapter> {
         mediaRepository.cachedChapters(media, file.length())?.let { cached ->
-            return cached.map { AudioChapter(it.startMs, it.title) }
+            return cached.map {
+                AudioChapter(
+                    startMs = it.startMs,
+                    title = it.title,
+                    endMs = it.endMs,
+                    artist = it.artist,
+                    album = it.album,
+                    trackNumber = it.trackNumber,
+                )
+            }
         }
         val parsed = withContext(Dispatchers.IO) { readId3Chapters(file) }
         mediaRepository.cacheChapters(
             media, file.length(),
-            parsed.map { haven.mobile.core.cache.mirror.CachedChapter(it.startMs, it.title) },
+            parsed.map {
+                haven.mobile.core.cache.mirror.CachedChapter(
+                    startMs = it.startMs,
+                    title = it.title,
+                    endMs = it.endMs,
+                    artist = it.artist,
+                    album = it.album,
+                    trackNumber = it.trackNumber,
+                )
+            },
         )
         return parsed
+    }
+
+    /** Sniffed effective kind when catalogue kind is FILE; otherwise the catalogue kind. */
+    private fun effectiveKindFor(media: MediaItem, file: File): MediaKind {
+        if (media.kind != MediaKind.FILE) return media.kind
+        val head = runCatching {
+            file.inputStream().use { input ->
+                val buffer = ByteArray(haven.mobile.core.domain.MimeSniffer.HEAD_BYTES)
+                var offset = 0
+                while (offset < buffer.size) {
+                    val read = input.read(buffer, offset, buffer.size - offset)
+                    if (read < 0) break
+                    offset += read
+                }
+                if (offset == buffer.size) buffer else buffer.copyOf(offset)
+            }
+        }.getOrDefault(ByteArray(0))
+        return haven.mobile.core.domain.MimeSniffer.presentationKind(media.kind, head)
+    }
+
+    /** Total duration in ms: catalogue `dur_s` when positive, else MediaMetadataRetriever. */
+    private fun resolveDurationMs(media: MediaItem, file: File): Long? {
+        media.durationSeconds?.takeIf { it > 0L }?.let { return it * 1_000L }
+        val retriever = MediaMetadataRetriever()
+        return try {
+            runCatching {
+                retriever.setDataSource(file.absolutePath)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull()
+                    ?.takeIf { it > 0L }
+            }.getOrNull()
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     fun toggleAlbumShuffle() {
         val media = currentMedia ?: return
         val file = currentFile ?: return
+        val durationMs = media.durationSeconds?.takeIf { it > 0L }?.let { it * 1_000L }
         if (_shuffleMode.value == ShuffleMode.ALBUM) {
             publishQueue(
                 ShuffleMode.OFF,
-                buildAlbumQueue(albumTracks(media, file, _chapters.value), shuffled = false),
+                buildAlbumQueue(albumTracks(media, file, _chapters.value), shuffled = false, durationMs = durationMs),
             )
         } else {
             publishQueue(
                 ShuffleMode.ALBUM,
-                buildAlbumQueue(albumTracks(media, file, _chapters.value), shuffled = true),
+                buildAlbumQueue(albumTracks(media, file, _chapters.value), shuffled = true, durationMs = durationMs),
             )
         }
     }
@@ -1097,11 +1152,15 @@ class WatchViewModel @Inject constructor(
         viewModelScope.launch {
             val keepUnlocked = havenCache.storesUnlocked()
             val albums = mutableListOf<AlbumTracks>()
+            val durationsMs = mutableMapOf<String, Long?>()
             for (item in mediaRepository.observeAccessible().first()) {
-                if (item.kind != MediaKind.AUDIO) continue
+                if (item.kind != MediaKind.AUDIO && item.kind != MediaKind.FILE) continue
                 val cid = item.pieceRef?.pieceCid ?: continue
                 val file = (if (keepUnlocked) unlockedStore.find(cid) else null) ?: plaintextSpool.find(cid) ?: continue
+                val effective = withContext(Dispatchers.IO) { effectiveKindFor(item, file) }
+                if (effective != MediaKind.AUDIO) continue
                 albums += albumTracks(item, file, resolveChapters(item, file))
+                durationsMs[item.id] = withContext(Dispatchers.IO) { resolveDurationMs(item, file) }
             }
             if (albums.isEmpty()) {
                 _shuffleNotice.value =
@@ -1109,7 +1168,7 @@ class WatchViewModel @Inject constructor(
                         "offline from the shelf — then Shuffle all plays everything here."
                 return@launch
             }
-            publishQueue(ShuffleMode.GLOBAL, buildGlobalQueue(albums))
+            publishQueue(ShuffleMode.GLOBAL, buildGlobalQueue(albums, durationsMs = durationsMs))
             logStage("global shuffle albums=${albums.size} tracks=${_playQueue.value.size}")
         }
     }
@@ -1163,9 +1222,10 @@ class WatchViewModel @Inject constructor(
         if (effectiveKind == MediaKind.AUDIO && _shuffleMode.value == ShuffleMode.OFF) {
             // A cold open builds the album's natural queue. Publish it so a later collapse/expand
             // reconnects to this exact queue rather than rebuilding (and re-applying) it.
+            val durationMs = withContext(Dispatchers.IO) { resolveDurationMs(media, file) }
             publishQueue(
                 ShuffleMode.OFF,
-                buildAlbumQueue(albumTracks(media, file, _chapters.value), shuffled = false),
+                buildAlbumQueue(albumTracks(media, file, _chapters.value), shuffled = false, durationMs = durationMs),
             )
         }
         if (effectiveKind == MediaKind.VIDEO || effectiveKind == MediaKind.AUDIO) {
@@ -1325,7 +1385,7 @@ class WatchViewModel @Inject constructor(
                         // the track list appears without swapping the playing stream.
                         viewModelScope.launch {
                             runCatching { mediaRepository.noteAccessed(media.id) }
-                            if (media.kind == MediaKind.AUDIO) {
+                            if (media.kind == MediaKind.AUDIO || media.kind == MediaKind.FILE) {
                                 runCatching { materializeStreamAudioExtras(media, piece) }
                             }
                         }
@@ -1371,11 +1431,21 @@ class WatchViewModel @Inject constructor(
             (if (keepUnlocked) unlockedStore.write(piece.pieceCid, plaintext)
             else plaintextSpool.write(piece.pieceCid, plaintext)).getOrNull()
         } ?: return
+        val effectiveKind = withContext(Dispatchers.IO) { effectiveKindFor(media, file) }
+        if (effectiveKind != MediaKind.AUDIO) return
         // The reader swiped on while the verified piece materialized: the file is
         // cached for the next visit, but its chapters/artwork must not publish over
         // the settled page (same guard as `markReady`).
         if (itemId.value != media.id) return
-        _chapters.value = resolveChapters(media, file)
+        val resolvedChapters = resolveChapters(media, file)
+        _chapters.value = resolvedChapters
+        if (_shuffleMode.value == ShuffleMode.OFF) {
+            val durationMs = withContext(Dispatchers.IO) { resolveDurationMs(media, file) }
+            publishQueue(
+                ShuffleMode.OFF,
+                buildAlbumQueue(albumTracks(media, file, resolvedChapters), shuffled = false, durationMs = durationMs),
+            )
+        }
         val artwork = extractEmbeddedArtwork(file, artworkFileFor(appContext.cacheDir, media.id))
         nowPlaying.open(
             NowPlayingTrack(
@@ -1386,7 +1456,7 @@ class WatchViewModel @Inject constructor(
                 walletAddress = walletSession.address.value,
             ),
         )
-        logStage("stream chapters id=${media.id} n=${_chapters.value.size}")
+        logStage("stream chapters id=${media.id} n=${resolvedChapters.size}")
     }
 
     /** Publish a terminal failure and hand the same reason back to the caller. */

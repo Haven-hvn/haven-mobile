@@ -272,9 +272,10 @@ fun WatchScreen(
                         )
 
                         // Seekable FEE streaming: the player range-decrypts from the foc
-                        // piece while it downloads; there is no staged file yet. Audio
-                        // plays as a single stream (no chapter queue until the verified
-                        // piece materializes chapters in the background).
+                        // piece while it downloads; there is no staged file yet. When the
+                        // verified piece materializes chapters in the background, we pass
+                        // any queue tracks that belong to this album and point to a real file
+                        // (otherwise ChapterList still seeks the stream directly by startMs).
                         is ContentState.Streaming -> when (media.kind) {
                             MediaKind.AUDIO -> AudioViewer(
                                 media = media,
@@ -283,7 +284,15 @@ fun WatchScreen(
                                 walletAddress = walletAddress,
                                 diagnostics = diagnostics,
                                 chapters = chapters,
-                                playQueue = emptyList(),
+                                playQueue = if (chapters.isNotEmpty()) {
+                                    playQueue.filter {
+                                        it.albumId == media.id &&
+                                            it.filePath.isNotBlank() &&
+                                            File(it.filePath).exists()
+                                    }
+                                } else {
+                                    emptyList()
+                                },
                                 shuffleMode = shuffleMode,
                                 shuffleNotice = shuffleNotice,
                                 onConsumeShuffleNotice = { viewModel.consumeShuffleNotice() },
@@ -708,11 +717,17 @@ private fun AudioViewer(
     onLaunchToken: (() -> Unit)? = null,
 ) {
     val useQueue = playQueue.isNotEmpty()
+    val context = LocalContext.current
+    val artworkFile = remember(media.id) { artworkFileFor(context.cacheDir, media.id) }
     val controller by rememberPlaybackController(
         file = file,
         queue = playQueue,
         streamUri = streamUri,
         playbackSpeed = playbackSpeed,
+        mediaId = media.id,
+        mediaTitle = media.title,
+        albumTitle = media.title,
+        artworkFile = artworkFile,
     )
 
     // Reconnecting to the service must never restart the album. `ensurePlayQueue` compares the
@@ -723,14 +738,18 @@ private fun AudioViewer(
     // makes it survive the viewer being popped and rebuilt.
     LaunchedEffect(controller, playQueue) {
         val c = controller ?: return@LaunchedEffect
-        if (useQueue) ensurePlayQueue(c, playQueue)
+        if (useQueue) {
+            ensurePlayQueue(
+                controller = c,
+                queue = playQueue,
+                artworkFileForId = { id -> artworkFileFor(context.cacheDir, id) },
+            )
+        }
     }
 
     val progress = rememberPlaybackProgress(controller)
     val isPlaying = rememberIsPlaying(controller)
     val wave = remember(media.id) { waveformBuckets(media.id) }
-    val context = LocalContext.current
-    val artworkFile = remember(media.id) { artworkFileFor(context.cacheDir, media.id) }
     val currentChapter = controller?.let { c ->
         playQueue.getOrNull(c.currentMediaItemIndex)?.chapterIndex?.takeIf { it >= 0 }
     } ?: chapterIndexAt(chapters, progress.positionMs)
@@ -804,9 +823,9 @@ private fun AudioViewer(
             ChapterList(
                 chapters = chapters,
                 currentIndex = currentChapter,
-                onSeek = { startMs ->
+                onSeek = { index, startMs ->
                     val queueIndex = playQueue.indexOfFirst {
-                        it.albumId == media.id && it.startMs == startMs
+                        it.albumId == media.id && it.chapterIndex == index
                     }
                     if (useQueue && queueIndex >= 0) controller?.seekTo(queueIndex, 0L)
                     else controller?.seekTo(startMs)
@@ -829,62 +848,132 @@ private fun AudioViewer(
  * `Column`, not lazy: albums hold a handful of tracks, and this lives inside the viewer's
  * scroll — a nested lazy list would fight it for gestures. Tapping a row seeks the
  * service player, so the list steers the same playback the mini bar mirrors.
+ *
+ * Rows emit `(index, startMs)` so callers with a clipped play queue can match by
+ * `chapterIndex` rather than `startMs` (duplicate `startMs` values won't collide).
  */
 @Composable
 internal fun ChapterList(
     chapters: List<AudioChapter>,
     currentIndex: Int,
-    onSeek: (Long) -> Unit,
+    onSeek: (index: Int, startMs: Long) -> Unit,
+    modifier: Modifier = Modifier,
+    title: String = "Tracks",
+    showHeader: Boolean = true,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = HavenSpacing.gutter),
     ) {
-        Spacer(Modifier.height(HavenSpacing.md))
-        Text(
-            text = "Chapters",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(HavenSpacing.xs))
-        chapters.forEachIndexed { index, chapter ->
-            val current = index == currentIndex
+        if (showHeader) {
+            Spacer(Modifier.height(HavenSpacing.md))
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSeek(chapter.startMs) }
-                    .padding(vertical = HavenSpacing.sm),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = formatPlaybackTime(chapter.startMs),
-                    style = MaterialTheme.typography.bodySmall,
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.width(HavenSpacing.md))
                 Text(
-                    text = chapter.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (current) FontWeight.Bold else null,
-                    color = if (current) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    text = if (chapters.size == 1) "1 track" else "${chapters.size} tracks",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (index < chapters.lastIndex) {
+            Spacer(Modifier.height(HavenSpacing.xs))
+        }
+        chapters.forEachIndexed { index, chapter ->
+            val current = index == currentIndex
+            val trackNum = chapter.trackNumber ?: (index + 1)
+            val durationMs = chapter.endMs?.takeIf { it > chapter.startMs }?.let { it - chapter.startMs }
+                ?: chapters.getOrNull(index + 1)?.startMs?.takeIf { it > chapter.startMs }?.let { it - chapter.startMs }
+            val trailingTime = if (durationMs != null) {
+                formatPlaybackTime(durationMs)
+            } else {
+                formatPlaybackTime(chapter.startMs)
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable { onSeek(index, chapter.startMs) },
+                shape = MaterialTheme.shapes.small,
+                color = if (current) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                } else {
+                    androidx.compose.ui.graphics.Color.Transparent
+                },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = trackNum.toString(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (current) FontWeight.Bold else null,
+                        color = if (current) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.width(24.dp),
+                    )
+                    Spacer(Modifier.width(HavenSpacing.xs))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = chapter.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (current) FontWeight.SemiBold else null,
+                            color = if (current) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val artist = chapter.artist?.takeIf { it.isNotBlank() }
+                        if (artist != null) {
+                            Text(
+                                text = artist,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(HavenSpacing.sm))
+                    Text(
+                        text = trailingTime,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (current) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+            if (index < chapters.lastIndex && !current && index + 1 != currentIndex) {
                 HorizontalDivider(
                     thickness = HavenSpacing.hairline,
                     color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(horizontal = HavenSpacing.sm),
                 )
             }
         }
-        Spacer(Modifier.height(HavenSpacing.md))
+        if (showHeader) {
+            Spacer(Modifier.height(HavenSpacing.md))
+        }
     }
 }
 
