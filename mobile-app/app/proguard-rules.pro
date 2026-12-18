@@ -71,6 +71,10 @@
 -dontwarn okio.**
 -dontwarn org.conscrypt.**
 
+# ── Netty (transitive via web3j / vertx) ─────────────────────────────────────────────────────
+# Netty's Hidden$NettyBlockHoundIntegration references optional Reactor BlockHound SPI.
+-dontwarn reactor.blockhound.**
+
 # ── VetKeys JNI boundary ─────────────────────────────────────────────────────────────────────────
 # The Rust exports link by exact class/method name
 # (Java_haven_mobile_core_haven_aol_vetkeys_VetKeysNative_*); renaming either side breaks
