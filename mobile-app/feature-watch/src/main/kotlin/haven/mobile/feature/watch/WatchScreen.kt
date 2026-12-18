@@ -116,7 +116,6 @@ import haven.mobile.core.domain.isCreatorVerifiable
 import haven.mobile.core.domain.signDisclosureGateLine
 import haven.mobile.core.domain.signingWontOpen
 import haven.mobile.core.domain.signDisclosureHeadline
-import haven.mobile.core.domain.UNAVAILABLE_AUTO_RETURN_MILLIS
 import haven.mobile.core.domain.unavailableReturnNotice
 import haven.mobile.core.domain.WATCH_UNAVAILABLE_NOTICE_KEY
 import haven.mobile.core.domain.artworkFileFor
@@ -328,10 +327,6 @@ fun WatchScreen(
                             if (shouldAutoReturnUnavailable(content)) {
                                 val returnNotice = remember(media.id) {
                                     unavailableReturnNotice(media.id, media.title)
-                                }
-                                LaunchedEffect(media.id, content) {
-                                    delay(UNAVAILABLE_AUTO_RETURN_MILLIS)
-                                    returnUnavailableToLibrary(navController, returnNotice)
                                 }
                                 UnavailableAutoReturn(
                                     message = content.message,
@@ -1552,9 +1547,9 @@ private fun returnUnavailableToLibrary(
 }
 
 /**
- * A transient unavailable notice rather than a dead-end modal. It explains the
- * failure once, gives the reader immediate manual controls, and returns
- * automatically when the timer lapses.
+ * An unavailable notice rather than a dead-end modal. It explains the failure
+ * once and gives the reader manual controls; it never navigates away on a
+ * timer, so the message stays until the reader is done with it.
  */
 @Composable
 private fun UnavailableAutoReturn(
@@ -1589,12 +1584,10 @@ private fun UnavailableAutoReturn(
         )
         Spacer(Modifier.height(HavenSpacing.sm))
         Text(
-            text = "Returning to your library and hiding this item.",
+            text = "Going back will hide this item in your library.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(HavenSpacing.md))
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(HavenSpacing.xl))
         Button(
             onClick = onReturnNow,

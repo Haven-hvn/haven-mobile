@@ -14,13 +14,6 @@ const val WATCH_UNAVAILABLE_NOTICE_KEY = "watch_unavailable_notice"
 const val FEED_LAUNCH_QUERY_KEY = "feed_launch_query"
 
 /**
- * How long the viewer shows an unavailable item before returning. Long enough
- * to read the notice once, short enough that the dead end does not feel like
- * another modal the reader has to dismiss.
- */
-const val UNAVAILABLE_AUTO_RETURN_MILLIS = 4_000L
-
-/**
  * How long the library keeps an automatic suppression notice visible. Long
  * enough to read the outcome and choose “Show hidden,” then it clears itself.
  */

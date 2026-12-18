@@ -37,11 +37,6 @@ class UnavailableReturnTest {
     }
 
     @Test
-    fun `auto-return waits long enough to be read`() {
-        assertEquals(4_000L, UNAVAILABLE_AUTO_RETURN_MILLIS)
-    }
-
-    @Test
     fun `suppression notice stays long enough to offer its way back`() {
         assertEquals(8_000L, UNAVAILABLE_NOTICE_MILLIS)
     }

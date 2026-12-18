@@ -107,7 +107,9 @@ class SettingsRepositoryImpl @Inject constructor(
         /** Automatic (`AUTOMATIC_QUOTA`): foc sizes the cache from free space. */
         private const val DEFAULT_QUOTA_BYTES = 0L
         private const val DEFAULT_TTL_DAYS = 30
-        private const val DEFAULT_CLEAR_ON_DISCONNECT = true
+        // Off by default: disconnecting ends the session, it does not delete
+        // the offline library. Wiping stays available as an explicit opt-in.
+        private const val DEFAULT_CLEAR_ON_DISCONNECT = false
     }
 
     private fun walletLower(): String? = walletSession.address.value?.trim()?.lowercase()?.takeIf { it.isNotBlank() }

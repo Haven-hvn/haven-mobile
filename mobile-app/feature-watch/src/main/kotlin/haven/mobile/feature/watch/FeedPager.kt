@@ -131,8 +131,8 @@ import java.io.File
 
 /**
  * The full-screen vertical feed page area: one media item per screen, swipe up/down to
- * move between items newest-first, video and audio autoplay (with sound) when their page
- * settles.
+ * move between items newest-first, video and audio autoplay (muted by default; sound is
+ * opt-in via the sound pill) when their page settles.
  *
  * One shared [WatchViewModel] drives every page — playback, staging and the now-playing
  * session are singletons in the service, so per-page ViewModels would only fight over
@@ -188,9 +188,10 @@ fun FeedPager(
     val sleepDeadlineMs by viewModel.sleepDeadlineMs.collectAsState()
     val playbackSpeed by viewModel.playbackSpeed.collectAsState()
     val playQueue by viewModel.playQueue.collectAsState()
-    // Feed-wide sound choice: autoplay is with sound by decision, but a mute
-    // must stick across pages - per-stage state blasted the next video on swipe.
-    var feedMuted by rememberSaveable { mutableStateOf(false) }
+    // Feed-wide sound choice: autoplay starts muted so a swipe never blasts
+    // sound uninvited; unmuting sticks across pages - per-stage state would
+    // reset the choice on the next video.
+    var feedMuted by rememberSaveable { mutableStateOf(true) }
     val walletAddress by viewModel.walletSession.address.collectAsState()
     val enabledChains by viewModel.enabledChains.collectAsState()
     val followedOwners by viewModel.followedOwners.collectAsState()
@@ -1084,9 +1085,9 @@ private fun FeedVideoStage(
 
     val progress = rememberPlaybackProgress(controller)
     val isPlaying = rememberIsPlaying(controller)
-    // Autoplay is with sound by decision; this pill is the in-page way back off
-    // it. The choice is hoisted to the feed (feedMuted): muting one video and
-    // swiping must not blast the next one - the pill's promise is persistence.
+    // Autoplay starts muted; this pill is the in-page way to turn sound on.
+    // The choice is hoisted to the feed (feedMuted): changing it on one video
+    // and swiping must not reset it on the next one - the pill's promise is persistence.
     LaunchedEffect(controller, muted) {
         controller?.setVolume(if (muted) 0f else 1f)
     }

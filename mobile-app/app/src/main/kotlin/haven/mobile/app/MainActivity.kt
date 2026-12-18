@@ -153,14 +153,16 @@ class MainActivity : ComponentActivity() {
                     "OpenFileBot closed unexpectedly last time. Your library and settings are " +
                         "stored on this device and are unaffected — tap Continue to carry on.",
                 )
-                .setPositiveButton("Share") { _, _ ->
+                // Continue is the primary action: carrying on is what a reader
+                // who just crashed wants; sharing the log is the optional extra.
+                .setPositiveButton("Continue", null)
+                .setNeutralButton("Share log") { _, _ ->
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, text)
                     }
                     startActivity(Intent.createChooser(intent, "Share crash log"))
                 }
-                .setNegativeButton("Continue", null)
                 .show()
         } catch (e: Throwable) {
             try { StartupTracer.log(this, "maybeShowCrashDialog Throwable", e.stackTraceToString().take(600)) } catch (_: Exception) {}

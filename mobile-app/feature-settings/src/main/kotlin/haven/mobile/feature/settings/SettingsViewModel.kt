@@ -145,7 +145,7 @@ class SettingsViewModel @Inject constructor(
                 walletAddress = null,
                 quotaBytes = DEFAULT_QUOTA_BYTES,
                 ttlDays = DEFAULT_TTL_DAYS,
-                clearOnDisconnect = true,
+                clearOnDisconnect = false,
                 enabledChains = setOf(HavenChain.ETH_SEPOLIA),
                 focNetwork = FocNetworkChoice.CALIBRATION,
                 usage = null,

@@ -92,11 +92,13 @@ fun OnboardingScreen(
     val unlockStep by viewModel.unlockStep.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
 
-    // Navigate only once connected AND both optional steps are settled
-    // (ready, skipped via their own buttons, or nothing-to-do). A returning
-    // user with a stored inbox is Ready immediately and never sees either step.
+    // Navigate once connected and the unlock step is settled (ready, skipped
+    // via its own button, or nothing-to-do). The optional XMTP step never
+    // gates navigation: while its stored-inbox check is still Unknown the
+    // reader goes straight to Library and can join later from the Agent tab.
     LaunchedEffect(uiState, xmtpStep, unlockStep) {
-        val xmtpSettled = xmtpStep is XmtpStepState.Ready || xmtpStep is XmtpStepState.Skipped
+        val xmtpSettled = xmtpStep is XmtpStepState.Ready || xmtpStep is XmtpStepState.Skipped ||
+            xmtpStep is XmtpStepState.Unknown
         if (uiState is OnboardingUiState.Connected && xmtpSettled && unlockStep.settled) onNavigate()
     }
 
