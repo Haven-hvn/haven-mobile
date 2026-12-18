@@ -1,6 +1,7 @@
 package haven.mobile.core.wallet.device
 
 import android.content.Context
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
@@ -69,20 +70,25 @@ class DeviceEntropyVault @Inject constructor(
 
     private fun existingKey(): SecretKey? = (keyStore().getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
 
-    private fun getOrCreateKey(): SecretKey = existingKey() ?: runCatching { generateKey(strongBox = true) }
-        .recoverCatching { if (it is StrongBoxUnavailableException) generateKey(strongBox = false) else throw it }
-        .getOrThrow()
+    private fun getOrCreateKey(): SecretKey = existingKey() ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        runCatching { generateKey(strongBox = true) }
+            .recoverCatching { if (it is StrongBoxUnavailableException) generateKey(strongBox = false) else throw it }
+            .getOrThrow()
+    } else {
+        generateKey(strongBox = false)
+    }
 
     private fun generateKey(strongBox: Boolean): SecretKey {
-        val spec = KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        val builder = KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setRandomizedEncryptionRequired(true)
-            .setIsStrongBoxBacked(strongBox)
-            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setIsStrongBoxBacked(strongBox)
+        }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-            .apply { init(spec) }
+            .apply { init(builder.build()) }
             .generateKey()
     }
 
