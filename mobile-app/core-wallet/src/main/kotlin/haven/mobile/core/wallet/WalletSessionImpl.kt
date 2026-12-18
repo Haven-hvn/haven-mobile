@@ -928,6 +928,7 @@ class WalletSessionImpl @Inject constructor(
                             if (cont.isActive) cont.resumeWithException(e)
                         }
                     }
+                    }
                     } finally {
                         try {
                             registerSessionDelegate()
