@@ -37,6 +37,8 @@ import haven.mobile.core.design.component.AttestationState
 import haven.mobile.core.haven.aol.HavenAol
 import haven.mobile.core.wallet.WalletSession
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -561,6 +563,12 @@ class WatchViewModel @Inject constructor(
      * before the reader explicitly asks to save it.
      */
     fun prepare(media: MediaItem) {
+        // Time-to-first-video clock for this open (see logStage's ttfv= markers).
+        if (content.value !is ContentState.Working && content.value !is ContentState.Ready &&
+            content.value !is ContentState.Streaming
+        ) {
+            markOpenStarted()
+        }
         currentMedia = media
         val current = content.value
         // Streaming belongs here too: it is a live, playing stage, not a state to
@@ -617,14 +625,24 @@ class WatchViewModel @Inject constructor(
                     return@launch
                 }
                 // Value before signature, part one: never ask for a signature
-                // for content no provider can serve. The same probe staging
-                // runs after the tap — running it now means the disclosure
-                // only appears when signing can actually open something.
-                val verdict = gateKeyAcquisition(
-                    items = listOf(media),
-                    isKeyCached = { havenAol.hasSessionKey(it, aesKeyCache, walletSession.address.value) },
-                    isAvailable = havenCache::isAvailable,
-                ).single().second
+                // for content no provider can serve. Running it now means the
+                // disclosure only appears when signing can actually open
+                // something. The read-only balance check (part two, below) is
+                // independent of this probe, so both run concurrently instead
+                // of serially on the time-to-first-video path.
+                val (verdict, gateHeld) = coroutineScope {
+                    val verdictDeferred = async {
+                        gateKeyAcquisition(
+                            items = listOf(media),
+                            isKeyCached = { havenAol.hasSessionKey(it, aesKeyCache, walletSession.address.value) },
+                            isAvailable = havenCache::isAvailable,
+                        ).single().second
+                    }
+                    val heldDeferred = async {
+                        if (media.kind == MediaKind.FILE) null else readGateHeld(media)
+                    }
+                    verdictDeferred.await() to heldDeferred.await()
+                }
                 logStage("pre-disclosure gate id=${media.id} verdict=$verdict")
                 if (verdict == KeyGateVerdict.UNKNOWN) {
                     // Probe couldn't run (offline/airplane): transient, retryable,
@@ -667,7 +685,7 @@ class WatchViewModel @Inject constructor(
                             content.value = current.copy(gateHeld = held)
                         }
                     }
-                } else if (readGateHeld(media) == false) {
+                } else if (gateHeld == false) {
                     // Proven not-held (the read-only balance check succeeded and
                     // fell short): a signature here cannot open the item, so do
                     // not pop the wallet prompt and fail afterwards. Stop at the
@@ -687,8 +705,9 @@ class WatchViewModel @Inject constructor(
                     // dead poster. The availability probe above already ensured
                     // signing is never asked for when no provider can serve the
                     // piece, and the premiere precheck above already diverted
-                    // locked premieres.
-                    stage(media, allowStreaming = true)
+                    // locked premieres. The availability probe just ran
+                    // above in this same open, so staging must not re-probe.
+                    stage(media, allowStreaming = true, availabilityAlreadyProbed = true)
                 }
             } else if (media.kind == MediaKind.FILE) {
                 // The file viewer owns its explicit save action; staging here
@@ -805,7 +824,13 @@ class WatchViewModel @Inject constructor(
      * Runs the pipeline and returns the staged file, publishing each stage as it goes. Both the
      * viewer and SAF export await this same call rather than starting parallel copies of the work.
      */
-    private suspend fun stage(media: MediaItem, allowStreaming: Boolean = false): Result<File> {
+    private suspend fun stage(
+        media: MediaItem,
+        allowStreaming: Boolean = false,
+        // True when prepare() already probed availability for this same open:
+        // re-probing would repeat a network round trip on the first-video path.
+        availabilityAlreadyProbed: Boolean = false,
+    ): Result<File> {
         // No feedLocked refusal here either: see prepare(). The signed unlock
         // (Stage 1) is the authority on access; this pipeline must be allowed
         // to reach it so a misclassified item can still open and a genuinely
@@ -837,7 +862,7 @@ class WatchViewModel @Inject constructor(
         // the raw piece is already cached on disk.
         var key: ByteArray? = null
         if (media.isEncrypted) {
-            if (!havenCache.exists(piece.pieceCid)) {
+            if (!availabilityAlreadyProbed && !havenCache.exists(piece.pieceCid)) {
                 val verdict = gateKeyAcquisition(
                     items = listOf(media),
                     isKeyCached = { havenAol.hasSessionKey(it, aesKeyCache, walletSession.address.value) },
@@ -1397,9 +1422,21 @@ class WatchViewModel @Inject constructor(
      * survives process restart. Timber is a no-op on the JVM
      * without a planted tree, so unit tests stay green.
      */
+    /** Monotonic start of the current open, for time-to-first-video markers. */
+    @Volatile private var openStartedAtMs: Long = 0L
+
+    internal fun markOpenStarted(nowMs: Long = System.currentTimeMillis()) {
+        openStartedAtMs = nowMs
+    }
+
     private fun logStage(msg: String) {
-        timber.log.Timber.tag("HavenWatch").i(msg)
-        _diagnostics.value = (_diagnostics.value + msg).takeLast(DIAGNOSTICS_CAP)
+        // Prefix elapsed time since this open started, so a diagnostics trail
+        // reads as a time-to-first-video waterfall (ttfv=+1234ms ...) without
+        // any new plumbing at the call sites.
+        val started = openStartedAtMs
+        val line = if (started > 0L) "ttfv=+${System.currentTimeMillis() - started}ms $msg" else msg
+        timber.log.Timber.tag("HavenWatch").i(line)
+        _diagnostics.value = (_diagnostics.value + line).takeLast(DIAGNOSTICS_CAP)
         // In-memory only strands the reporter when the process dies before they open
         // the failure: persist the same lines so the next wipe is diagnosable after restart.
         viewModelScope.launch(Dispatchers.IO) {
@@ -1407,7 +1444,7 @@ class WatchViewModel @Inject constructor(
                 val base = appContext.noBackupFilesDir ?: appContext.filesDir
                 base.mkdirs()
                 val file = File(base, "haven-watch.log")
-                file.appendText(msg + "\n")
+                file.appendText(line + "\n")
                 if (file.length() > DIAG_PERSIST_CAP_BYTES) {
                     val keep = file.readLines().takeLast(DIAG_PERSIST_KEEP_LINES)
                     file.writeText(keep.joinToString("\n") + "\n")
