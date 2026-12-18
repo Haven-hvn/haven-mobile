@@ -286,9 +286,10 @@ fun FeedPager(
         viewModel.prepareFeedWindow(latestFeedItems, settledPage)
         // Locked-classified pages open too: feedLocked is a read-only holdings
         // heuristic (failed balance reads and unenabled chains masquerade as
-        // "not held"), and the signed unlock in prepare() is the authority.
+        // "not held"); prepare() runs the precheck/probe and stops at the
+        // disclosure so explicit unlock() remains the authority.
         // Skipping open() here stranded such items on the type-only locked page
-        // with no path to playback at all.
+        // with no path to the disclosure or playback at all.
         viewModel.open(item.id)
         if (item.isFeedPumpPage()) return@LaunchedEffect
         viewModel.prepare(item)

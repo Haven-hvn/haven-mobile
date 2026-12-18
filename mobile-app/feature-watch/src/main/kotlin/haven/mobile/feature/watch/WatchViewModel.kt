@@ -556,11 +556,12 @@ class WatchViewModel @Inject constructor(
     /**
      * Idempotent, so it is safe to drive from a `LaunchedEffect`.
      *
-     * Signs on entry for video/audio: when the item is gated and no session key
-     * exists, the availability probe runs first and then staging signs straight
-     * away (once per uncached gate epoch; the key is cached afterwards). Only
-     * FILE items stop at [ContentState.NeedsSignature], so no file is decrypted
-     * before the reader explicitly asks to save it.
+     * Never pops the wallet: when the item is encrypted and no unlock key is
+     * cached, the premiere precheck, availability probe, and read-only balance
+     * check run and the item stops at [ContentState.NeedsSignature] so the
+     * reader sees the disclosure before signing. Explicit [unlock] is the only
+     * path that may trigger a wallet signature. Cached keys and ungated inline
+     * items still stage and play immediately.
      */
     fun prepare(media: MediaItem) {
         // Time-to-first-video clock for this open (see logStage's ttfv= markers).
@@ -685,29 +686,14 @@ class WatchViewModel @Inject constructor(
                             content.value = current.copy(gateHeld = held)
                         }
                     }
-                } else if (gateHeld == false) {
-                    // Proven not-held (the read-only balance check succeeded and
-                    // fell short): a signature here cannot open the item, so do
-                    // not pop the wallet prompt and fail afterwards. Stop at the
-                    // disclosure, which says signing won't open it and offers the
-                    // buy path instead. An unreadable gate (null) still auto-signs
-                    // below — the signed unlock remains the authority there.
-                    if (itemId.value == media.id) {
-                        content.value = ContentState.NeedsSignature(gateHeld = false)
-                    }
                 } else {
-                    // Auto-sign on open, as before the disclosure gate: settling
-                    // on a video/audio item signs once per uncached gate epoch
-                    // (the unwrapped key is cached afterwards, so swiping through
-                    // same-epoch items never re-prompts), then streams/plays.
-                    // The canister is the authority — a wallet that does not hold
-                    // the gate asset gets its refusal as the Failed state, not a
-                    // dead poster. The availability probe above already ensured
-                    // signing is never asked for when no provider can serve the
-                    // piece, and the premiere precheck above already diverted
-                    // locked premieres. The availability probe just ran
-                    // above in this same open, so staging must not re-probe.
-                    stage(media, allowStreaming = true, availabilityAlreadyProbed = true)
+                    // Never auto-sign on prepare (including feed swipes): stop at
+                    // the disclosure so explicit unlock() is the only path that
+                    // may reconnect or pop the wallet. Cached keys bypass this
+                    // entire branch above and still play immediately.
+                    if (itemId.value == media.id) {
+                        content.value = ContentState.NeedsSignature(gateHeld = gateHeld)
+                    }
                 }
             } else if (media.kind == MediaKind.FILE) {
                 // The file viewer owns its explicit save action; staging here

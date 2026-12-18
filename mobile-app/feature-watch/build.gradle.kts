@@ -52,4 +52,5 @@ dependencies {
     // and Coil's value is a URL + disk cache — neither applies to local decrypted content.
     // DOCUMENT uses the platform android.graphics.pdf.PdfRenderer (see PdfDocument.kt) rather than
     // androidx.pdf:pdf-renderer, which is not published to Google Maven.
+    testImplementation(libs.kotlinx.coroutines.test)
 }
