@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -195,6 +196,21 @@ class TradeViewModel @Inject constructor(
     val enabledChains: StateFlow<Set<HavenChain>> = settingsRepository.enabledChains
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    /** True when the active identity is this device's own (empty, silent-signing) key. */
+    val isDeviceIdentity: StateFlow<Boolean> = walletSession.activeIdentity
+        .map { it?.connector == haven.mobile.core.wallet.WalletSessionImpl.DEVICE_CONNECTOR }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val _recheckNonce = MutableStateFlow(0)
+
+    /** Bumped when the user says they funded the device wallet; balance re-reads follow. */
+    val recheckNonce: StateFlow<Int> = _recheckNonce
+
+    fun recheckBalances() {
+        _recheckNonce.value += 1
+        refreshLaunches()
+    }
+
     private val launches = MutableStateFlow<List<LaunchStage>>(emptyList())
     private val libraryItems = MutableStateFlow<List<MediaItem>>(emptyList())
 
@@ -284,12 +300,54 @@ private fun TradeConnectErrorText(error: String?) {
     }
 }
 
+/**
+ * Intent-triggered load-up for an empty device wallet: shown where the buy
+ * panel would be when the reader arrived to unlock something. The device key
+ * cannot trade, so the ask is a transfer in — the token and shortfall the
+ * unlock needs, sent to this address from any other wallet or exchange.
+ */
+@Composable
+private fun DeviceLoadUpPanel(
+    address: String,
+    needText: String?,
+    onSentIt: () -> Unit,
+) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    Spacer(Modifier.height(HavenSpacing.md))
+    Text(
+        text = "Load up this device wallet",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    Spacer(Modifier.height(HavenSpacing.sm))
+    Text(
+        text = (needText ?: "This wallet starts empty. Send the gate token this unlock needs to its address.") +
+            " It signs unlocks by itself once the tokens arrive — no wallet app involved.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(HavenSpacing.sm))
+    MonoIdentifier(value = address, full = true)
+    Spacer(Modifier.height(HavenSpacing.sm))
+    Row {
+        OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(address)) }) {
+            Text("Copy address")
+        }
+        Spacer(Modifier.width(HavenSpacing.sm))
+        Button(onClick = onSentIt) {
+            Text("I've sent it — check again")
+        }
+    }
+}
+
 @Composable
 fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltViewModel()) {
     val tokens by viewModel.tokens.collectAsState()
     val stages by viewModel.stages.collectAsState()
     var expandedStageId by remember { mutableStateOf<String?>(null) }
     val walletAddress by viewModel.walletSession.address.collectAsState()
+    val isDeviceIdentity by viewModel.isDeviceIdentity.collectAsState()
+    val recheckNonce by viewModel.recheckNonce.collectAsState()
     val isLive by viewModel.walletSession.isLive.collectAsState()
     val connectError by viewModel.connectError.collectAsState()
     val connecting by viewModel.connecting.collectAsState()
@@ -339,7 +397,8 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
     }
 
     // Price the shortfall: tokens still needed x current quote = pre-filled ETH cost.
-    LaunchedEffect(selected?.address, selected?.chain, unlockRequirement?.requiredUnits, walletAddress) {
+    // recheckNonce re-runs this after the user funds a device wallet.
+    LaunchedEffect(selected?.address, selected?.chain, unlockRequirement?.requiredUnits, walletAddress, recheckNonce) {
         val token = selected ?: return@LaunchedEffect
         val req = unlockRequirement ?: return@LaunchedEffect
         val chain = token.chain ?: return@LaunchedEffect
@@ -554,7 +613,13 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                         }
                         if (expandedStageId == stage.id) {
                             Spacer(Modifier.height(HavenSpacing.sm))
-                            if (walletAddress != null && stage.gateToken.isNotBlank()) {
+                            if (isDeviceIdentity && walletAddress != null && stage.gateToken.isNotBlank()) {
+                                DeviceLoadUpPanel(
+                                    address = walletAddress!!,
+                                    needText = "Send this stage's gate token to this device wallet to take part.",
+                                    onSentIt = { viewModel.recheckBalances() },
+                                )
+                            } else if (walletAddress != null && stage.gateToken.isNotBlank()) {
                                 TradePanel(
                                     wallet = viewModel.walletSession,
                                     address = walletAddress!!,
@@ -606,7 +671,15 @@ fun TradeScreen(navController: NavController, viewModel: TradeViewModel = hiltVi
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(HavenSpacing.sm))
-                if (walletAddress != null) {
+                if (isDeviceIdentity && walletAddress != null) {
+                    // Intent shown, wallet empty by construction: ask for a
+                    // transfer in instead of a trade this key cannot sign.
+                    DeviceLoadUpPanel(
+                        address = walletAddress!!,
+                        needText = unlockEstimateText,
+                        onSentIt = { viewModel.recheckBalances() },
+                    )
+                } else if (walletAddress != null) {
                     TradePanel(
                         wallet = viewModel.walletSession,
                         address = walletAddress!!,
