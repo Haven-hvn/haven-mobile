@@ -1587,8 +1587,8 @@ private fun FeedAudioStage(
                         if (player.isPlaying) player.pause() else player.play()
                     }
                 },
-                onReplay = { controller?.seekTo((controller.currentPosition - 10_000L).coerceAtLeast(0L)) },
-                onForward = { controller?.seekTo(controller.currentPosition + 10_000L) },
+                onReplay = { controller?.let { c -> c.seekTo((c.currentPosition - 10_000L).coerceAtLeast(0L)) } },
+                onForward = { controller?.let { c -> c.seekTo(c.currentPosition + 10_000L) } },
                 onPrevious = {
                     val c = controller
                     if (c != null && useQueue && c.hasPreviousMediaItem()) {
