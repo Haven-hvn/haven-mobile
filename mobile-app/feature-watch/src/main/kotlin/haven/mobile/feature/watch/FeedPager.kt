@@ -476,12 +476,18 @@ private fun FeedPage(
             return@Box
         }
         val effectiveKind = (content as? ContentState.Ready)?.presentationKind ?: item.kind
-        val liveAudio = content is ContentState.Streaming && item.kind == MediaKind.AUDIO ||
-            content is ContentState.Ready && effectiveKind == MediaKind.AUDIO
         val liveVideo = content is ContentState.Streaming && item.kind == MediaKind.VIDEO ||
             content is ContentState.Ready && effectiveKind == MediaKind.VIDEO
+        // Known audio items (and FILE items sniffed as audio once Ready) keep the
+        // top-centered audio stage layout across unsettled/pre-ready states so
+        // metadata never flashes bottom-left before jumping to FeedAudioStage.
+        val isAudioPage = effectiveKind == MediaKind.AUDIO
 
-        FeedPoster(item)
+        if (isAudioPage) {
+            FeedAudioPoster(item = ready?.item ?: item, navClearance = navClearance)
+        } else {
+            FeedPoster(item)
+        }
 
         if (isSettled && ready != null && content != null) {
             when (content) {
@@ -685,7 +691,7 @@ private fun FeedPage(
             // and rail clear the sections bar instead of sitting behind it.
             FeedMetaOverlay(
                 item = ready?.item ?: item,
-                showText = !liveAudio,
+                showText = !isAudioPage,
                 // Title hugs the bottom stack: directly above the slim seekbar row on
                 // video (row height + gap), or just above the sections bar otherwise.
                 bottomInset = (if (liveVideo) 56.dp else HavenSpacing.lg) + navClearance,
@@ -733,6 +739,63 @@ private fun FeedPoster(item: MediaItem) {
         } else {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 MediaKindGlyph(kind = item.kind, size = 96.dp)
+            }
+        }
+    }
+}
+
+/**
+ * Audio poster aligned with [FeedAudioStage]: renders the ambient ground, square cover art,
+ * kind overline, and centered title while unsettled or waiting for Ready/Streaming so swiping
+ * between audio items never jumps from the bottom-left overlay to the top-center stage.
+ */
+@Composable
+private fun FeedAudioPoster(item: MediaItem, navClearance: Dp) {
+    val context = LocalContext.current
+    val artworkFile = remember(item.id) { artworkFileFor(context.cacheDir, item.id) }
+    val visual = rememberArtworkVisual(artworkFile, ARTWORK_CARD_TARGET_PX)
+    val ground = ambientGround(visual?.dominant)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ground),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(top = HavenSpacing.lg, bottom = navClearance),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AudioArtwork(
+                artwork = visual?.bitmap,
+                playerArt = null,
+                itemId = item.id,
+                modifier = Modifier.size(256.dp),
+            )
+            Spacer(Modifier.height(HavenSpacing.md))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = HavenSpacing.gutter),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = item.kind.label(),
+                    style = HavenTheme.text.overline,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(HavenSpacing.xxs))
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
