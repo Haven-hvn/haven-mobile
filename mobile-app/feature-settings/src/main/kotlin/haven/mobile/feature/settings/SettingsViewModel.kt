@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -79,6 +80,29 @@ class SettingsViewModel @Inject constructor(
     private val securityCleanup: SecurityCleanup,
     private val walletSession: WalletSession,
 ) : ViewModel() {
+
+    /** True when the active identity is this device's own key (haven-wear style). */
+    val isDeviceIdentity: StateFlow<Boolean> = walletSession.activeIdentity
+        .map { it?.connector == haven.mobile.core.wallet.WalletSessionImpl.DEVICE_CONNECTOR }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    /** Recovery words while the export dialog is open; null otherwise, never persisted. */
+    private val _recoveryWords = MutableStateFlow<List<String>?>(null)
+    val recoveryWords: StateFlow<List<String>?> = _recoveryWords
+
+    /** Load the device identity's recovery words (screen lock already confirmed by UI). */
+    fun revealRecoveryWords() {
+        viewModelScope.launch {
+            walletSession.deviceRecoveryWords()
+                .onSuccess { _recoveryWords.value = it }
+                .onFailure { message.value = it.message ?: "Couldn't export the recovery phrase." }
+        }
+    }
+
+    /** Drop the words from memory as soon as the export surface closes. */
+    fun clearRecoveryWords() {
+        _recoveryWords.value = null
+    }
 
     private val usage = MutableStateFlow<CacheUsage?>(null)
     private val working = MutableStateFlow(false)

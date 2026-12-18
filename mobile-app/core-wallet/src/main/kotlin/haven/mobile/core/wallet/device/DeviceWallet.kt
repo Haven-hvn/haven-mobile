@@ -34,6 +34,9 @@ class DeviceWallet @Inject constructor(
     private val _address = MutableStateFlow(prefs.getString(KEY_ADDRESS, null))
     val address: StateFlow<String?> = _address.asStateFlow()
 
+    /** True when a device wallet already exists (never creates one). */
+    fun hasWallet(): Boolean = vault.exists()
+
     /** Creates the device wallet if absent, and returns its address. Idempotent. */
     suspend fun ensureCreated(): String = withContext(Dispatchers.Default) {
         lock.withLock {

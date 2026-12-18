@@ -420,6 +420,13 @@ class WalletSessionImpl @Inject constructor(
         return Result.success(address)
     }
 
+    override suspend fun deviceRecoveryWords(): Result<List<String>> {
+        if (!activeIsDevice() || !deviceWallet.hasWallet()) {
+            return Result.failure(WalletError.SigningFailed("No device identity is active."))
+        }
+        return runCatching { deviceWallet.recoveryWords() }
+    }
+
     override suspend fun reconnect(): Result<String> = connect()
 
     override suspend fun renameIdentity(address: String, label: String): Result<Unit> {

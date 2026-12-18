@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -37,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -220,6 +222,8 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val identityState by identityViewModel.uiState.collectAsState()
+    val isDeviceIdentity by viewModel.isDeviceIdentity.collectAsState()
+    val recoveryWords by viewModel.recoveryWords.collectAsState()
     // Settings search query (section-granular filter, see SETTINGS_SECTION_KEYWORDS).
     var settingsQuery by rememberSaveable { mutableStateOf("") }
     val settingsListState = rememberLazyListState()
@@ -262,6 +266,63 @@ fun SettingsScreen(
     }
 
     var pending by rememberSaveable { mutableStateOf(PendingAction.NONE) }
+
+    // Recovery-phrase export: the system screen-lock prompt gates the reveal,
+    // and the phrase dialog runs under FLAG_SECURE with no copy path at all.
+    var exportError by remember { mutableStateOf<String?>(null) }
+    val confirmLockLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            viewModel.revealRecoveryWords()
+        }
+    }
+    val activity = context as? android.app.Activity
+    DisposableEffect(recoveryWords != null) {
+        if (recoveryWords != null) {
+            activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (recoveryWords != null) {
+                activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                viewModel.clearRecoveryWords()
+            }
+        }
+    }
+    recoveryWords?.let { words ->
+        AlertDialog(
+            onDismissRequest = { viewModel.clearRecoveryWords() },
+            title = { Text("Recovery phrase") },
+            text = {
+                Column {
+                    Text(
+                        text = "Anyone with these words controls this device identity. " +
+                            "Write them down offline; never share or photograph them.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(HavenSpacing.md))
+                    words.chunked(3).forEachIndexed { rowIndex, row ->
+                        Row {
+                            row.forEachIndexed { colIndex, word ->
+                                val index = rowIndex * 3 + colIndex + 1
+                                Text(
+                                    text = "$index. $word",
+                                    style = HavenTheme.text.mono,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(HavenSpacing.xs))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.clearRecoveryWords() }) { Text("Done") }
+            },
+        )
+    }
 
     // Slider positions are local while dragging so the thumb tracks the finger at 60fps; the
     // value is committed to DataStore once, on release.
@@ -678,6 +739,41 @@ fun SettingsScreen(
                     checked = state.clearOnDisconnect,
                     onCheckedChange = viewModel::setClearOnDisconnect,
                 )
+                if (isDeviceIdentity) {
+                    Spacer(Modifier.height(HavenSpacing.md))
+                    OutlinedButton(
+                        onClick = {
+                            val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+                            @Suppress("DEPRECATION")
+                            val intent = keyguard?.createConfirmDeviceCredentialIntent(
+                                "Export recovery phrase",
+                                "Confirm your screen lock to show the 12 words for this device identity.",
+                            )
+                            if (intent == null) {
+                                exportError = "Set a screen lock first — the phrase is only shown after it."
+                            } else {
+                                exportError = null
+                                confirmLockLauncher.launch(intent)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Export recovery phrase")
+                    }
+                    Text(
+                        text = "The 12 words that recover this device identity in any Ethereum wallet. " +
+                            "Shown only after your screen lock, never copied.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    exportError?.let { error ->
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(HavenSpacing.md))
                 Button(
                     onClick = { pending = PendingAction.DISCONNECT },

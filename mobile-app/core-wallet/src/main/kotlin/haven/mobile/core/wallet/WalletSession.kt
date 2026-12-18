@@ -66,6 +66,14 @@ interface WalletSession {
     suspend fun connectDeviceIdentity(): Result<String> =
         Result.failure(UnsupportedOperationException("device identity not supported by this session"))
 
+    /**
+     * The active device identity's 12 recovery words. Callers must have
+     * confirmed the device screen lock first and must show the result only
+     * on a FLAG_SECURE surface, off the clipboard and out of logs.
+     */
+    suspend fun deviceRecoveryWords(): Result<List<String>> =
+        Result.failure(UnsupportedOperationException("no device identity on this session"))
+
     /** Re-establishes a live session for the active (stored) identity. */
     suspend fun reconnect(): Result<String> = connect()
 
