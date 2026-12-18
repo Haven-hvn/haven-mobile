@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.TouchApp
@@ -340,6 +341,7 @@ fun FeedPager(
                 viewModel = viewModel,
                 onTrade = onTrade,
                 onOpenDetails = { detailsItem = it },
+                hasNext = index < feedItems.lastIndex,
                 onToggleFilters = onToggleFilters,
                 filtersHighlighted = filtersHighlighted,
                 onOpenShelf = onOpenShelf,
@@ -412,6 +414,7 @@ private fun FeedPage(
     viewModel: WatchViewModel,
     onTrade: (MediaItem) -> Unit,
     onOpenDetails: (MediaItem) -> Unit,
+    hasNext: Boolean = false,
     chromeVisible: Boolean = true,
     onToggleChrome: () -> Unit = {},
     onShowChrome: () -> Unit = {},
@@ -502,6 +505,8 @@ private fun FeedPage(
                         streamUri = null,
                         chapters = chapters,
                         playQueue = playQueue,
+                        hasNext = hasNext,
+                        onOpenTracks = { onOpenDetails(ready.item) },
                         chromeVisible = chromeVisible,
                         onHideChrome = onHideChrome,
                         navClearance = navClearance,
@@ -529,6 +534,8 @@ private fun FeedPage(
                         } else {
                             emptyList()
                         },
+                        hasNext = hasNext,
+                        onOpenTracks = { onOpenDetails(ready.item) },
                         chromeVisible = chromeVisible,
                         onHideChrome = onHideChrome,
                         navClearance = navClearance,
@@ -1395,8 +1402,10 @@ private fun FeedVideoStage(
 /**
  * Audio page in the swipe library: takes full advantage of the vertical screen real estate with
  * a prominent square cover over an ambient dominant-color wash, clear album + active-track
- * metadata, waveform scrubbing, transport controls, and an inline scrollable track list when
- * the item carries embedded chapters (respecting the floating rail and bottom nav bar).
+ * metadata, waveform scrubbing, transport controls, and a compact non-scrolling preview of up to
+ * 4 tracks windowed around the active track (with a button to open the full scrollable track list
+ * in the details sheet). Avoiding an inner scroll container keeps vertical swipes smooth anywhere
+ * on the page for the enclosing [VerticalPager].
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -1406,6 +1415,8 @@ private fun FeedAudioStage(
     streamUri: Uri?,
     chapters: List<AudioChapter>,
     playQueue: List<QueueTrack>,
+    hasNext: Boolean = false,
+    onOpenTracks: () -> Unit = {},
     chromeVisible: Boolean = true,
     onHideChrome: () -> Unit = {},
     navClearance: Dp = FEED_NAV_CLEARANCE,
@@ -1622,12 +1633,20 @@ private fun FeedAudioStage(
             }
 
             if (hasChapters) {
+                val windowStart = if (chapters.size <= TRACK_PREVIEW_LIMIT) {
+                    0
+                } else {
+                    val anchor = if (currentChapter >= 0) currentChapter else 0
+                    (anchor - 1).coerceIn(0, chapters.size - TRACK_PREVIEW_LIMIT)
+                }
+                val previewEnd = (windowStart + TRACK_PREVIEW_LIMIT).coerceAtMost(chapters.size)
+                val previewChapters = chapters.subList(windowStart, previewEnd)
+
                 Spacer(Modifier.height(HavenSpacing.xs))
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .padding(start = HavenSpacing.gutter, end = railClearance, bottom = HavenSpacing.xs),
+                        .padding(start = HavenSpacing.gutter, end = railClearance),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
                     border = BorderStroke(
@@ -1635,16 +1654,15 @@ private fun FeedAudioStage(
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                     ),
                 ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.xs),
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(
-                                    start = HavenSpacing.md,
-                                    end = HavenSpacing.md,
-                                    top = HavenSpacing.sm,
-                                    bottom = HavenSpacing.xs,
-                                ),
+                                .padding(horizontal = HavenSpacing.xs, vertical = HavenSpacing.xxs),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1659,34 +1677,120 @@ private fun FeedAudioStage(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState())
-                                .padding(bottom = HavenSpacing.xs),
-                        ) {
-                            ChapterList(
-                                chapters = chapters,
-                                currentIndex = currentChapter,
-                                showHeader = false,
-                                onSeek = { index, startMs ->
-                                    val c = controller
-                                    val queueIndex = playQueue.indexOfFirst {
-                                        it.albumId == item.id && it.chapterIndex == index
-                                    }
-                                    if (c != null && useQueue && queueIndex >= 0) {
-                                        c.seekTo(queueIndex, 0L)
-                                    } else {
-                                        c?.seekTo(startMs)
-                                    }
+                        Spacer(Modifier.height(HavenSpacing.xxs))
+                        previewChapters.forEachIndexed { localIndex, chapter ->
+                            val originalIndex = windowStart + localIndex
+                            val current = originalIndex == currentChapter
+                            val trackNum = chapter.trackNumber ?: (originalIndex + 1)
+                            val durationMs = chapter.endMs?.takeIf { it > chapter.startMs }?.let { it - chapter.startMs }
+                                ?: chapters.getOrNull(originalIndex + 1)?.startMs?.takeIf { it > chapter.startMs }?.let { it - chapter.startMs }
+                            val trailingTime = if (durationMs != null) {
+                                formatPlaybackTime(durationMs)
+                            } else {
+                                formatPlaybackTime(chapter.startMs)
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable {
+                                        val c = controller
+                                        val queueIndex = playQueue.indexOfFirst {
+                                            it.albumId == item.id && it.chapterIndex == originalIndex
+                                        }
+                                        if (c != null && useQueue && queueIndex >= 0) {
+                                            c.seekTo(queueIndex, 0L)
+                                        } else {
+                                            c?.seekTo(chapter.startMs)
+                                        }
+                                    },
+                                shape = MaterialTheme.shapes.small,
+                                color = if (current) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                                } else {
+                                    Color.Transparent
                                 },
-                            )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = HavenSpacing.sm, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = trackNum.toString(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (current) FontWeight.Bold else null,
+                                        color = if (current) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.width(24.dp),
+                                    )
+                                    Spacer(Modifier.width(HavenSpacing.xs))
+                                    Text(
+                                        text = chapter.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (current) FontWeight.SemiBold else null,
+                                        color = if (current) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(HavenSpacing.sm))
+                                    Text(
+                                        text = trailingTime,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (current) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        if (chapters.size > TRACK_PREVIEW_LIMIT) {
+                            TextButton(
+                                onClick = onOpenTracks,
+                                modifier = Modifier.align(Alignment.End),
+                            ) {
+                                Text(
+                                    text = "Show all ${chapters.size} tracks",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
                         }
                     }
                 }
-            } else {
-                Spacer(Modifier.weight(1f))
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            if (hasNext) {
+                Row(
+                    modifier = Modifier.padding(bottom = HavenSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(HavenSpacing.xxs))
+                    Text(
+                        text = "Swipe for next",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    )
+                }
             }
         }
     }
@@ -2108,6 +2212,7 @@ private fun FeedDetailsSheet(
 }
 
 private const val POSTER_ARTWORK_PX = 1024
+private const val TRACK_PREVIEW_LIMIT = 4
 
 /** Double-tap seek deltas for the feed video stage: asymmetric podcast-style. */
 private const val SEEK_FORWARD_MS = 60_000L
