@@ -385,6 +385,28 @@ fun OnboardingScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            // Device identity (haven-wear style): a key created on this phone,
+            // signing unlocks silently — no wallet app needed at all. Gate
+            // tokens must be held by its address, shown after it is created.
+            Spacer(Modifier.height(HavenSpacing.md))
+            OutlinedButton(
+                onClick = { viewModel.connectDevice() },
+                enabled = uiState !is OnboardingUiState.Connecting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(30.dp),
+            ) {
+                Text("Use this device — no wallet app", style = MaterialTheme.typography.titleSmall)
+            }
+            Text(
+                text = "Creates a key on this phone that signs unlocks silently. " +
+                    "Send the gate tokens you hold to its address to open your library.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         Spacer(Modifier.height(HavenSpacing.lg))

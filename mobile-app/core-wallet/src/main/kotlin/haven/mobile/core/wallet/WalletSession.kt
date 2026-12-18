@@ -58,6 +58,14 @@ interface WalletSession {
     /** Connects a wallet that is not the active one, adding/activating its identity. */
     suspend fun connectNewIdentity(): Result<String> = connect()
 
+    /**
+     * Creates (or reuses) this device's own wallet and activates it as an
+     * identity, haven-wear style: silent local signing, no wallet app, no
+     * transactions. Default failure: sessions without a device key.
+     */
+    suspend fun connectDeviceIdentity(): Result<String> =
+        Result.failure(UnsupportedOperationException("device identity not supported by this session"))
+
     /** Re-establishes a live session for the active (stored) identity. */
     suspend fun reconnect(): Result<String> = connect()
 

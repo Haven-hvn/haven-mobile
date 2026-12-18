@@ -30,6 +30,7 @@ dependencies {
     implementation("io.github.haven-hvn:foc-cache:0.8.0")
     implementation(libs.kotlinx.coroutines)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.web3j.crypto)
     implementation("com.google.dagger:hilt-android:2.61")
     ksp("com.google.dagger:hilt-compiler:2.61")
     implementation(platform("com.reown:android-bom:1.6.14"))

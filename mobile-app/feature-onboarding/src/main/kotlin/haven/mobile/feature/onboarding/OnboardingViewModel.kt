@@ -269,6 +269,23 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
+    /** Device identity (haven-wear style): no wallet app, silent signing. */
+    fun connectDevice() {
+        connectJob?.cancel()
+        connectJob = viewModelScope.launch {
+            _uiState.value = OnboardingUiState.Connecting
+            val result = walletSession.connectDeviceIdentity()
+            val address = result.getOrNull()
+            if (result.isSuccess && address != null) {
+                _uiState.value = OnboardingUiState.Connected(address)
+            } else {
+                _uiState.value = OnboardingUiState.Error(
+                    result.exceptionOrNull()?.message ?: "Couldn't create a device identity"
+                )
+            }
+        }
+    }
+
     fun connect() {
         connectJob?.cancel()
         connectJob = viewModelScope.launch {

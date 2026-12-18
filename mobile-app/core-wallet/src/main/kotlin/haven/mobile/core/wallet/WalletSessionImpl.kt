@@ -35,7 +35,16 @@ class WalletSessionImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val config: WalletConfig,
     private val walletDataStore: WalletDataStore,
+    private val deviceWallet: haven.mobile.core.wallet.device.DeviceWallet,
 ) : WalletSession {
+
+    /** Connector tag marking an identity backed by this device's own key. */
+    private fun activeIsDevice(): Boolean =
+        _activeIdentity.value?.connector == DEVICE_CONNECTOR
+
+    companion object {
+        const val DEVICE_CONNECTOR = "device"
+    }
 
     private val _address = MutableStateFlow<String?>(null)
     override val address: StateFlow<String?> = _address.asStateFlow()
@@ -56,7 +65,13 @@ class WalletSessionImpl @Inject constructor(
         try { if (isInitialized) AppKit.getAccount()?.address else null } catch (_: Exception) { null }
 
     private fun refreshLive() {
-        _isLive.value = IdentityAddress.same(liveAccountAddress(), _address.value) && _address.value != null
+        // A device identity is always live: its key is on this device and
+        // signs locally, with no WalletConnect session to lose.
+        _isLive.value = if (activeIsDevice()) {
+            _address.value != null
+        } else {
+            IdentityAddress.same(liveAccountAddress(), _address.value) && _address.value != null
+        }
     }
 
     /** Points the browsing flows at [address] (already in [_identities]) and persists the registry. */
@@ -394,6 +409,17 @@ class WalletSessionImpl @Inject constructor(
         return connect()
     }
 
+    override suspend fun connectDeviceIdentity(): Result<String> {
+        val address = runCatching { deviceWallet.ensureCreated() }
+            .getOrElse { return Result.failure(it) }
+        if (liveAccountAddress() != null && !IdentityAddress.same(liveAccountAddress(), address)) {
+            endLiveSession()
+        }
+        activate(address, connector = DEVICE_CONNECTOR)
+        diag("DEVICE: device identity active $address (silent local signing, no transactions)")
+        return Result.success(address)
+    }
+
     override suspend fun reconnect(): Result<String> = connect()
 
     override suspend fun renameIdentity(address: String, label: String): Result<Unit> {
@@ -423,6 +449,10 @@ class WalletSessionImpl @Inject constructor(
     }
 
     override suspend fun signTypedDataV4(json: String, chainId: Long): Result<String> = withContext(ioDispatcher) {
+        if (activeIsDevice()) {
+            // Silent local signing, policy-checked inside DeviceWallet.
+            return@withContext deviceWallet.signTypedDataV4(json, chainId)
+        }
         if (config.projectId.isBlank()) {
             return@withContext Result.failure(WalletError.AppKitNotInitialized)
         }
@@ -574,6 +604,9 @@ class WalletSessionImpl @Inject constructor(
     }
 
     override suspend fun signMessage(message: String): Result<String> = withContext(ioDispatcher) {
+        if (activeIsDevice()) {
+            return@withContext deviceWallet.signMessage(message)
+        }
         if (config.projectId.isBlank()) {
             return@withContext Result.failure(WalletError.AppKitNotInitialized)
         }
@@ -720,6 +753,13 @@ class WalletSessionImpl @Inject constructor(
 
     override suspend fun sendTransaction(to: String, data: String, chainId: Long, valueHex: String): Result<String> =
         withContext(Dispatchers.IO) {
+            if (activeIsDevice()) {
+                // The device key never sends transactions (haven-wear rule):
+                // trading stays with an external wallet identity.
+                return@withContext Result.failure(
+                    WalletError.TransactionFailed("This device identity doesn't send transactions. Switch to a connected wallet to trade.")
+                )
+            }
             val addr = try {
                 AppKit.getAccount()?.address
             } catch (e: Exception) {
