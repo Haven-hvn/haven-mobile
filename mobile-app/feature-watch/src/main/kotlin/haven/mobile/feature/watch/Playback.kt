@@ -271,12 +271,69 @@ fun queueFingerprint(queue: List<QueueTrack>): List<Pair<String, Long>> =
 fun queueAlreadyLoaded(timeline: List<Pair<String, Long>>, queue: List<QueueTrack>): Boolean =
     timeline == queueFingerprint(queue)
 
+/** Where playback resumes inside a newly installed [queue]: item index plus offset within its clip. */
+data class QueueResumeTarget(val index: Int, val positionMs: Long)
+
+/**
+ * Maps an absolute position in the playing item to the chapter track that
+ * contains it in [queue], or null when [queue] is for different content.
+ *
+ * The playing item may be a single whole file or a `havenfee://` stream
+ * (neither timeline path matches the queue's staged file), so ownership is
+ * proved by media id first (`<albumId>` or `<albumId>#<chapterIndex>`, as set
+ * by [rememberPlaybackController] and [queueMediaItems]) and by file path
+ * second. With neither proof the queue is different content and must start
+ * from its beginning, so this returns null.
+ */
+fun queueResumeTarget(
+    queue: List<QueueTrack>,
+    currentMediaId: String?,
+    currentFilePath: String?,
+    absolutePositionMs: Long,
+): QueueResumeTarget? {
+    if (queue.isEmpty()) return null
+    val position = absolutePositionMs.coerceAtLeast(0L)
+    val mediaAlbum = currentMediaId?.substringBefore('#')?.takeIf { it.isNotBlank() }
+    val byAlbum = queue.withIndex().filter { it.value.albumId == mediaAlbum }
+    val byFile = queue.withIndex().filter {
+        !currentFilePath.isNullOrBlank() && it.value.filePath == currentFilePath
+    }
+    val candidates = when {
+        byAlbum.isNotEmpty() -> byAlbum
+        byFile.isNotEmpty() -> byFile
+        else -> return null
+    }
+    val containing = candidates.firstOrNull { (_, track) ->
+        position >= track.startMs && (track.endMs == null || position < track.endMs)
+    }
+    if (containing != null) {
+        return QueueResumeTarget(containing.index, position - containing.value.startMs)
+    }
+    val first = candidates.minByOrNull { it.value.startMs } ?: return null
+    if (position < first.value.startMs) return QueueResumeTarget(first.index, 0L)
+    val last = candidates.maxByOrNull { it.value.startMs } ?: return null
+    val offset = position - last.value.startMs
+    val clamped = last.value.endMs?.let { end ->
+        offset.coerceAtMost((end - last.value.startMs - 1L).coerceAtLeast(0L))
+    } ?: offset
+    return QueueResumeTarget(last.index, clamped)
+}
+
 /**
  * Apply [queue] to the service player only when its timeline does not already match it. On a cold
  * start the player holds a single whole-file item, so the fingerprint differs and the clipped queue
  * is installed. On a reconnect (mini bar expand) the player still holds the same clipped queue, so
  * this is a no-op and the current track and position survive untouched. An explicit shuffle change
  * produces a different fingerprint and is applied, as intended.
+ *
+ * Installing a queue must not restart playback from 0:00. That was the bug
+ * when a streaming album's chapters materialised in the background
+ * (the post-stream materialisation in WatchViewModel): the track list arrived,
+ * this swapped the playing stream for the staged file's clipped queue, and
+ * `setMediaItems` + `prepare()` reset the playhead. When the queue is the
+ * playing item's own (see [queueResumeTarget]), resume at the same absolute
+ * position and keep the prior play/pause intent; a queue for different
+ * content still starts from its beginning.
  */
 @OptIn(UnstableApi::class)
 internal fun ensurePlayQueue(
@@ -290,9 +347,28 @@ internal fun ensurePlayQueue(
         (item.localConfiguration?.uri?.path.orEmpty()) to item.clippingConfiguration.startPositionMs
     }
     if (queueAlreadyLoaded(timeline, queue)) return
-    controller.setMediaItems(queueMediaItems(queue, artworkFileForId))
+    val items = queueMediaItems(queue, artworkFileForId)
+    val currentIndex = controller.currentMediaItemIndex
+    // Clipped items report a clip-relative position; adding the clip's start
+    // gives the absolute position in the underlying file. Unclipped whole
+    // files and streams have a 0 clip start, so this is their position as-is.
+    val absolutePositionMs = timeline.getOrNull(currentIndex)?.second?.plus(
+        controller.currentPosition.coerceAtLeast(0L),
+    ) ?: controller.currentPosition.coerceAtLeast(0L)
+    val resume = queueResumeTarget(
+        queue = queue,
+        currentMediaId = controller.currentMediaItem?.mediaId,
+        currentFilePath = timeline.getOrNull(currentIndex)?.first,
+        absolutePositionMs = absolutePositionMs,
+    )
+    val wasPlayWhenReady = controller.playWhenReady
+    if (resume != null) {
+        controller.setMediaItems(items, resume.index, resume.positionMs)
+    } else {
+        controller.setMediaItems(items)
+    }
     controller.prepare()
-    controller.playWhenReady = true
+    controller.playWhenReady = wasPlayWhenReady
 }
 
 /**

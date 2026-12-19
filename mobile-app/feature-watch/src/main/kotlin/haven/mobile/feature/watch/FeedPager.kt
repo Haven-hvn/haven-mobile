@@ -483,7 +483,14 @@ private fun FeedPage(
         val isAudioPage = effectiveKind == MediaKind.AUDIO
 
         if (isAudioPage) {
-            FeedAudioPoster(item = ready?.item ?: item, navClearance = navClearance)
+            // The poster is only a placeholder: once the settled page's live
+            // stage renders, it owns the cover and title. Leaving the poster
+            // underneath showed both through the stage's translucent ambient
+            // ground — a larger cover behind the smaller one, and the title twice.
+            val liveStage = content is ContentState.Ready || content is ContentState.Streaming
+            if (audioPosterVisible(isSettled = isSettled, stageLive = liveStage)) {
+                FeedAudioPoster(item = ready?.item ?: item, navClearance = navClearance)
+            }
         } else {
             FeedPoster(item)
         }
@@ -741,6 +748,15 @@ private fun FeedPoster(item: MediaItem) {
         }
     }
 }
+
+/**
+ * Whether the placeholder audio poster should render: it stands in while a
+ * page is unsettled or still preparing, and must go away once the settled
+ * page's live stage ([ContentState.Ready] / [ContentState.Streaming]) renders
+ * its own cover and title on top of it.
+ */
+internal fun audioPosterVisible(isSettled: Boolean, stageLive: Boolean): Boolean =
+    !(isSettled && stageLive)
 
 /**
  * Audio poster aligned with [FeedAudioStage]: renders the ambient ground, square cover art,

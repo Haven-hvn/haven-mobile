@@ -62,6 +62,66 @@ class PlaybackQueueTest {
     }
 
     @Test
+    fun `late chapter queue resumes a playing stream at its absolute position`() {
+        // Streaming starts as one havenfee:// item (mediaId = album id, timeline
+        // path is not the staged file); chapters materialise later and publish
+        // this file queue. 150s in belongs in track 2 (120s..300s), 30s into it.
+        val target = queueResumeTarget(
+            queue = albumQueue(),
+            currentMediaId = "album-1",
+            currentFilePath = "/stream/piece-cid",
+            absolutePositionMs = 150_000L,
+        )
+        assertEquals(QueueResumeTarget(index = 1, positionMs = 30_000L), target)
+    }
+
+    @Test
+    fun `late chapter queue resumes a playing whole file at its absolute position`() {
+        val target = queueResumeTarget(
+            queue = albumQueue(),
+            currentMediaId = "album-1",
+            currentFilePath = "/files/album.mp3",
+            absolutePositionMs = 305_000L,
+        )
+        assertEquals(QueueResumeTarget(index = 2, positionMs = 5_000L), target)
+    }
+
+    @Test
+    fun `resume target at an exact chapter start is that chapter at zero`() {
+        val target = queueResumeTarget(
+            queue = albumQueue(),
+            currentMediaId = "album-1#0",
+            currentFilePath = "/files/album.mp3",
+            absolutePositionMs = 120_000L,
+        )
+        assertEquals(QueueResumeTarget(index = 1, positionMs = 0L), target)
+    }
+
+    @Test
+    fun `a queue for a different album has no resume target`() {
+        val target = queueResumeTarget(
+            queue = albumQueue(),
+            currentMediaId = "album-9",
+            currentFilePath = "/files/other.mp3",
+            absolutePositionMs = 150_000L,
+        )
+        assertEquals(null, target)
+    }
+
+    @Test
+    fun `resume in a multi-album queue stays on the playing album`() {
+        val other = QueueTrack("album-2", "Other", "/files/other.mp3", 0, "Other intro", 0L, 120_000L)
+        val queue = listOf(other, albumQueue()[1], albumQueue()[0])
+        val target = queueResumeTarget(
+            queue = queue,
+            currentMediaId = "album-1",
+            currentFilePath = "/files/album.mp3",
+            absolutePositionMs = 150_000L,
+        )
+        assertEquals(QueueResumeTarget(index = 1, positionMs = 30_000L), target)
+    }
+
+    @Test
     fun `chapterless single-track album matches its cold-start item`() {
         val wholeFile = listOf(
             QueueTrack("album-1", "Album", "/files/album.mp3", -1, "Album", 0L, null),
