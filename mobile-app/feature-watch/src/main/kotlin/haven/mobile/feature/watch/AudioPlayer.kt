@@ -136,9 +136,10 @@ internal fun AudioPlayerScreen(
     } else {
         media.title
     }
+    // No "Track N" here: the highlighted row in the track list below already
+    // shows which track is playing, so the subtitle carries only artist/album.
     val displaySubtitle = if (matchesItem) {
         val parts = listOfNotNull(
-            playerMeta?.trackNumber?.takeIf { it > 0 }?.let { "Track $it" },
             playerMeta?.artist?.toString()?.takeIf { it.isNotBlank() },
             playerMeta?.albumTitle?.toString()?.takeIf { it.isNotBlank() && it != displayTitle },
         )
@@ -175,14 +176,19 @@ internal fun AudioPlayerScreen(
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                     )
-                    Spacer(Modifier.height(HavenSpacing.xs))
-                    Text(
-                        text = displayTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // The watch screen's top bar already shows the album title,
+                    // so repeat it here only when this is a different string —
+                    // the current track's title on a chaptered album.
+                    if (displayTitle != media.title) {
+                        Spacer(Modifier.height(HavenSpacing.xs))
+                        Text(
+                            text = displayTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (displaySubtitle != null) {
                         Spacer(Modifier.height(2.dp))
                         Text(

@@ -50,7 +50,6 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -704,7 +703,6 @@ private fun FeedPage(
                 item = ready?.item ?: item,
                 onToggleFavourite = { viewModel.toggleFavourite(ready?.item ?: item) },
                 onShare = { shareMedia(context, item) },
-                onComments = { onOpenDetails(item) },
                 onDetails = { onOpenDetails(item) },
                 onToggleFilters = onToggleFilters,
                 filtersHighlighted = filtersHighlighted,
@@ -1021,7 +1019,6 @@ private fun FeedRail(
     modifier: Modifier = Modifier,
     onToggleFavourite: () -> Unit,
     onShare: () -> Unit,
-    onComments: () -> Unit,
     onDetails: () -> Unit,
     onToggleFilters: () -> Unit = {},
     filtersHighlighted: Boolean = false,
@@ -1034,16 +1031,6 @@ private fun FeedRail(
     ) {
         RailItem(label = "Save") {
             FavouriteButton(isFavourite = item.isFavourite, onToggle = onToggleFavourite)
-        }
-        RailItem(label = "Comments") {
-            RailIconButton(contentDescription = "Comments", onClick = onComments) {
-                Icon(
-                    imageVector = Icons.Outlined.ChatBubbleOutline,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
         }
         RailItem(label = "Share") {
             ShareButton(onClick = onShare)
@@ -1465,8 +1452,8 @@ private fun FeedVideoStage(
 
 /**
  * Audio page in the swipe library: takes full advantage of the vertical screen real estate with
- * a prominent square cover over an ambient dominant-color wash, clear album + active-track
- * metadata, waveform scrubbing, transport controls, and a compact non-scrolling preview of up to
+ * a prominent square cover over an ambient dominant-color wash, album title and artist,
+ * waveform scrubbing, transport controls, and a compact non-scrolling preview of up to
  * 4 tracks windowed around the active track (with a button to open the full scrollable track list
  * in the details sheet). Avoiding an inner scroll container keeps vertical swipes smooth anywhere
  * on the page for the enclosing [VerticalPager].
@@ -1530,12 +1517,9 @@ private fun FeedAudioStage(
     val matchesItem = controller?.let { playerMatchesItem(it, item.id) } == true
     val artistLabel = activeChapter?.artist?.takeIf { it.isNotBlank() }
         ?: if (matchesItem) playerMeta?.artist?.toString()?.takeIf { it.isNotBlank() } else null
-    val trackCountLabel = if (chapters.size == 1) "1 track" else "${chapters.size} tracks"
-    val overlineText = if (hasChapters) {
-        "${item.kind.label()} \u00b7 $trackCountLabel"
-    } else {
-        item.kind.label()
-    }
+    // The track count appears exactly once on this page: on the "Show all N
+    // tracks" button below, where it says how much the preview is hiding.
+    val overlineText = item.kind.label()
     val useQueue = playQueue.isNotEmpty()
 
     Box(
@@ -1561,7 +1545,8 @@ private fun FeedAudioStage(
 
             Spacer(Modifier.height(HavenSpacing.md))
 
-            // Album title, track-count / artist metadata, and active track indicator.
+            // Album title and artist only. Which track is playing is shown by
+            // the highlighted row in the track list below, not repeated here.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1594,37 +1579,6 @@ private fun FeedAudioStage(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                if (activeChapter != null) {
-                    Spacer(Modifier.height(HavenSpacing.xs))
-                    val trackNum = activeChapter.trackNumber ?: (currentChapter + 1)
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        border = BorderStroke(
-                            HavenSpacing.hairline,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.32f),
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.xxs),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(MaterialTheme.colorScheme.primary, CircleShape),
-                            )
-                            Spacer(Modifier.width(HavenSpacing.xs))
-                            Text(
-                                text = "Track $trackNum \u00b7 ${activeChapter.title}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
                 }
             }
 
@@ -1733,11 +1687,6 @@ private fun FeedAudioStage(
                             Text(
                                 text = "Tracks",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = trackCountLabel,
-                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -2008,7 +1957,9 @@ private fun FeedDocumentStage(file: File) {
  * The details sheet: everything the viewer used to carry below the media — provenance,
  * chapters, read-only comments — plus the states that have no page of their own
  * (signature disclosure, premiere sheet, file export, full document). Playback itself stays
- * on the page behind the sheet.
+ * on the page behind the sheet, and the sheet does not repeat the page's title: it opens
+ * with provenance, tracks and comments instead. This is the rail's one sheet, so there
+ * is no separate Comments entry — comments are the section at its bottom.
  */
 @Composable
 private fun FeedDetailsSheet(
@@ -2151,12 +2102,8 @@ private fun FeedDetailsSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = HavenSpacing.gutter, vertical = HavenSpacing.md),
         ) {
-            Text(
-                text = media.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(HavenSpacing.xs))
+            // No title here: the page behind the sheet already shows it, so the
+            // sheet starts with the facts the page doesn't carry.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Default.VerifiedUser,

@@ -481,48 +481,53 @@ fun WatchScreen(
     }
 }
 
+/** What a comment card says when there is no readable text to show. Pure, so the copy is tested. */
+internal fun commentBodyText(comment: BoardComment): String = comment.text ?: when {
+    comment.sealed -> "Sealed comment \u2014 this app can't open it."
+    comment.hasMedia -> "This comment is only a media attachment, which the app doesn't show."
+    else -> "This comment has no text."
+}
+
+/** "Reply to 0x1234\u2026abcd" for a comment answering one in the same thread, else null. */
+internal fun commentReplyLabel(comment: BoardComment, byKey: Map<String, BoardComment>): String? =
+    comment.parentRef?.let { byKey[it] }?.let { parent -> "Reply to ${shortAddress(parent.author)}" }
+
 /**
  * Read-only board comments under the open item.
  *
  * Renders nothing when the last refresh found no comments — most items sit under an empty
- * section the reader never sees. Replies indent under the comment they answer; sealed bodies
- * show as sealed (this app cannot unseal them) and attachments say so without opening.
- * Capped-height scroll of its own: the viewer above keeps its full-screen scroll.
+ * section the reader never sees. The header counts the comments and says in plain words
+ * where they come from and why there is no composer (posting from the app is a later
+ * product decision, not a broken control). Replies indent and name the author they
+ * answer; sealed bodies and attachments say what they are instead of pretending to
+ * be comment text. Capped-height scroll of its own where the caller gives it one:
+ * the viewer above keeps its full-screen scroll.
  */
 @Composable
 internal fun CommentsSection(comments: List<BoardComment>) {
     if (comments.isEmpty()) return
-    val keys = comments.map { it.key }.toSet()
+    val byKey = comments.associateBy { it.key }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = HavenSpacing.md),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Comments",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            // The tag states the contract instead of letting an absent composer look broken:
-            // discussion is read-only in this app, by product decision.
-            Surface(
-                shape = MaterialTheme.shapes.extraSmall,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(HavenSpacing.hairline, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Text(
-                    text = "Read-only",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = HavenSpacing.sm, vertical = HavenSpacing.xxs),
-                )
-            }
-        }
+        Text(
+            text = if (comments.size == 1) "1 comment" else "${comments.size} comments",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(HavenSpacing.xxs))
+        Text(
+            text = "Posted to this item's public board. You can read them here \u2014 " +
+                "posting from the app isn't available yet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Spacer(Modifier.height(HavenSpacing.sm))
         comments.forEach { comment ->
-            val isReply = comment.parentRef != null && comment.parentRef in keys
+            val replyLabel = commentReplyLabel(comment, byKey)
+            val isReply = replyLabel != null
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -537,20 +542,23 @@ internal fun CommentsSection(comments: List<BoardComment>) {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (replyLabel != null) {
+                        Text(
+                            text = replyLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Spacer(Modifier.height(HavenSpacing.xxs))
                     Text(
-                        text = comment.text ?: when {
-                            comment.sealed -> "Sealed to members"
-                            comment.hasMedia -> "Media attachment"
-                            else -> "(no text)"
-                        },
+                        text = commentBodyText(comment),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     if (comment.text != null && comment.hasMedia) {
                         Spacer(Modifier.height(HavenSpacing.xxs))
                         Text(
-                            text = "Media attachment",
+                            text = "Also has a media attachment, which the app doesn't show.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -876,11 +884,6 @@ internal fun ChapterList(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = if (chapters.size == 1) "1 track" else "${chapters.size} tracks",
-                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
